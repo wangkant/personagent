@@ -7,15 +7,15 @@ body:
       value: |
         Thanks for reporting. Check [When the bot goes quiet](https://github.com/wangkant/personagent/blob/main/docs/deploy.md#when-the-bot-goes-quiet) first; most silent bots are one of its ten items.
 
-        If the bot **said the wrong thing**, use the "Persona report" form instead.
+        If the bot **said the wrong thing**, use the "Persona report" form instead. If you want something it **does not do yet**, use "Feature request".
 
-        Never paste API keys, tokens or real chat logs. Black out QQ numbers and names.
+        Never paste API keys, tokens or real chat logs. Redact names and IDs.
   - type: input
     id: version
     attributes:
       label: Version
       description: The output of `personagent --version`.
-      placeholder: personagent 1.0.0
+      placeholder: personagent 1.5.0
     validations:
       required: true
   - type: dropdown
@@ -23,12 +23,13 @@ body:
     attributes:
       label: How you installed it
       options:
+        - The one-line installer (install.ps1 or install.sh)
         - uvx personagent
         - uv tool install personagent
         - pipx install personagent
         - pip install personagent
+        - Source ZIP and start.bat
         - git clone
-        - Downloaded ZIP
         - Other
     validations:
       required: true
@@ -49,15 +50,21 @@ body:
     attributes:
       label: Chat platform and connector
       options:
-        - Terminal only (personagent chat)
-        - QQ through AstrBot and NapCat
-        - Another platform through AstrBot
-        - Satori
-        - Matrix
+        - No chat platform (the local page or personagent chat)
+        - A platform personagent connects itself (QQ, WeChat, Telegram, Discord and others)
+        - A platform through the AstrBot personagent manages
+        - An AstrBot I run myself
+        - The Satori or Matrix connector from integrations/
         - My own connector
         - The deprecated /v1/onebot route
     validations:
       required: true
+  - type: input
+    id: platform_name
+    attributes:
+      label: Which platform (optional)
+      description: The platform the problem shows on, and NapCat if you use it.
+      placeholder: Telegram
   - type: textarea
     id: what
     attributes:

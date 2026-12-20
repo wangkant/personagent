@@ -8,6 +8,8 @@ body:
         One request per issue, please. Several small ones are easier to answer, and to close, as separate issues.
 
         If the bot **said the wrong thing**, use the "Persona report" form instead. If something **does not work**, use "Bug report".
+
+        Never paste API keys, tokens or real chat logs. Redact names and IDs.
   - type: textarea
     id: problem
     attributes:
