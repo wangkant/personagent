@@ -18,6 +18,7 @@ import asyncio
 import contextlib
 import functools
 import itertools
+import json
 import logging
 import os
 import shutil
@@ -31,12 +32,12 @@ import httpx
 
 from persona_agent import access, candidates, channels, decision_log, evidence, home, langs, paths, promotion
 from persona_agent.access import ADMIN_MODE
-from persona_agent.agent import Agent
+from persona_agent.agent import Agent, PersonaCardDamaged
 from persona_agent.connector import ConnectorSink, current_sink
 from persona_agent.decision import (GATED_MODES, ONLY_WHEN_CALLED, choose_group_mode,
                                     is_pass_sentinel, pacing_skip)
 from persona_agent.endpoints import model_problem
-from persona_agent.llm import _error_text, _status_of
+from persona_agent.llm import UnreadableAnswer, _error_text, _status_of
 from persona_agent.memstore import MemoryFileDamaged
 from persona_agent.prompt import BUFFERED_LINE_CHARS
 from persona_agent.settings import AgentSettings
@@ -86,6 +87,10 @@ _TEXT = {
                         "{memory} does not show it."),
         "no_key": ("No model key yet. Run {init} to choose a model and "
                    "key, or {demo} to watch it work without one."),
+        "card_damaged": ("The reply style file {path} cannot be read ({why}). "
+                         "Correct it or move it elsewhere, then start again."),
+        "state_damaged": ("The trial's own file {path} is damaged; the live bot is not "
+                          "affected. Delete the folder {folder} to start the trial clean."),
         "bye": "Goodbye.",
         "reset": "(started over: this chat and what the trial learned have been cleared)",
         "nothing_to_quote": "(no reply from {name} is waiting to be quoted)",
@@ -206,6 +211,9 @@ _TEXT = {
                         "此处记下的内容仅保存在试用中，{memory} 不会显示这些内容。"),
         "no_key": ("尚未配置模型密钥。请运行 {init} 选择模型并填写密钥；"
                    "也可以运行 {demo}，无需密钥即可查看演示。"),
+        "card_damaged": "回复风格文件 {path} 无法读取（{why}）。请修正该文件或将其移至别处，然后重新启动。",
+        "state_damaged": ("试用自身的文件 {path} 已损坏；正式运行的角色不受影响。"
+                          "删除文件夹 {folder} 即可让试用重新开始。"),
         "bye": "再见。",
         "reset": "（已重新开始：本聊天及试用中学到的内容均已清空）",
         "nothing_to_quote": "（当前没有可引用的{name}的回复）",
@@ -332,6 +340,10 @@ class Failure:
 def describe_failure(exc: BaseException) -> Failure:
     if isinstance(exc, (httpx.TransportError, OSError, asyncio.TimeoutError)):
         return Failure("unreachable")
+    if isinstance(exc, UnreadableAnswer):
+        # A web page where the model should be is the address or the network
+        # in between; an answer that came blank or cut off is the provider's.
+        return Failure("unreachable" if exc.page else "server")
     status = _status_of(exc)
     kind = Agent._classify_api_error(exc)
     if kind == "fatal_auth":
@@ -1090,6 +1102,16 @@ def _admin_id() -> str:
     return min(access.identity_from_env().admins, default="") or "1969"
 
 
+def _damaged_state(state: Path) -> Path | None:
+    """The file in the trial's folder that is not JSON any more, if one is."""
+    for path in sorted(state.glob("*.json")):
+        try:
+            json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return path
+    return None
+
+
 def build_agent(lang: str, trigger: int) -> tuple[Agent, Path]:
     """The live configuration, with every state file in the trial folder."""
     state = paths.runtime_dir() / TRIAL_DIR
@@ -1118,6 +1140,20 @@ def build_agent(lang: str, trigger: int) -> tuple[Agent, Path]:
             from persona_agent import memory_admin
             # The damaged file is the trial's own copy, never the live memory.
             print(memory_admin.damaged_sentence(error, trial=state), file=sys.stderr)
+            raise SystemExit(1) from None
+        except PersonaCardDamaged as error:
+            # The card is in the home folder: clearing the trial would not mend it.
+            print(text_for(lang)["card_damaged"].format(
+                path=error.path, why=clip(error.cause, 80)), file=sys.stderr)
+            raise SystemExit(1) from None
+        except json.JSONDecodeError:
+            # One of the trial's own state files, which the program writes. Any
+            # other cause keeps its traceback: that one is a fault to report.
+            damaged = _damaged_state(state)
+            if damaged is None:
+                raise
+            print(text_for(lang)["state_damaged"].format(path=damaged, folder=state),
+                  file=sys.stderr)
             raise SystemExit(1) from None
     finally:
         if saved is None:

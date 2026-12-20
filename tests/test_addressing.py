@@ -69,6 +69,32 @@ def test_the_persona_card_gives_the_character_its_nicknames(tmp, monkeypatch) ->
           and "下周搬家" in parsed[1], str(parsed))
 
 
+def test_a_card_an_editor_saved_with_a_bom_still_loads(tmp, monkeypatch) -> None:
+    """The page reads the card as utf-8-sig; the agent read it as utf-8 and
+    stopped on the mark some editors put first."""
+    (tmp / "persona.card.json").write_text('{"aliases": ["Lu"]}', encoding="utf-8-sig")
+    monkeypatch.setattr(agent_module, "ROOT", tmp)
+    monkeypatch.setenv("PERSONA_CARD_FILE", "persona.card.json")
+    a = isolated_agent(tmp / "state", qq_bot_id="1", persona_name="Luna",
+                       qq_onebot_url=CLOSED_ONEBOT_URL)
+    check("the nickname is read through the mark", a.persona_aliases == ("Lu",),
+          str(a.persona_aliases))
+
+
+def test_a_card_that_is_not_json_names_its_file(tmp, monkeypatch) -> None:
+    card = tmp / "persona.card.json"
+    card.write_text('{"aliases": ["Lu",]}', encoding="utf-8")
+    monkeypatch.setattr(agent_module, "ROOT", tmp)
+    monkeypatch.setenv("PERSONA_CARD_FILE", "persona.card.json")
+    with pytest.raises(agent_module.PersonaCardDamaged) as stop:
+        isolated_agent(tmp / "state", qq_bot_id="1", persona_name="Luna",
+                       qq_onebot_url=CLOSED_ONEBOT_URL)
+    check("the file to correct is named", stop.value.path == card
+          and str(stop.value).startswith(f"{card} is not valid JSON ("), str(stop.value))
+    check("still a ValueError, and not one a JSON handler would take for a state file",
+          isinstance(stop.value, ValueError) and not isinstance(stop.value, json.JSONDecodeError))
+
+
 def test_no_card_means_no_nicknames(tmp, monkeypatch) -> None:
     monkeypatch.setattr(agent_module, "ROOT", tmp)
     monkeypatch.setenv("PERSONA_CARD_FILE", "persona.card.json")

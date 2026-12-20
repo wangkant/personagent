@@ -121,6 +121,61 @@ def test_the_memory_command_is_translated_in_every_language() -> None:
                   sorted(set(re.findall(r"\{\d\}", sentences[english]))) == slots)
 
 
+@pytest.mark.parametrize("code", [code for code in langs.CODES if code != "en"])
+def test_what_points_a_stranger_onward_is_said_in_every_language(code: str, tmp_path, monkeypatch) -> None:
+    """The sentences are asked of the code that prints them: a reworded one
+    that lost its catalog entry would come back in English."""
+    import types
+    import urllib.error
+
+    from persona_agent import cli, doctor, health, pageaccess, services, welcome
+
+    docs = Path(langs.__file__).resolve().parents[1] / "docs"
+    page = f"deploy.{'zh-CN' if code == 'zh' else code}.md"
+    monkeypatch.setenv("AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(pageaccess, "in_container", lambda: False)
+    remote = types.SimpleNamespace(remote=True, host="192.0.2.7")
+    unpaid = urllib.error.HTTPError("https://api.example.com/v1/chat/completions", 402, "x", {}, None)
+    row = {"remote": True, "host": "0.0.0.0", "port": 8090, "password": False, "hashed": False, "problems": []}
+
+    def said() -> dict:
+        return {"--help: a command's own help": cli._parser().epilog.splitlines()[-4],
+                "where to read on": cli.pointers()[0], "where to report": cli.pointers()[1],
+                "the report line of a failed start": cli.report_line(),
+                "doctor: an empty balance": langs.term(health.failure_sentence(unpaid)),
+                "doctor: the API row": doctor.chat_api_row({"enabled": False, "key": False})[1],
+                "doctor: the tools row": doctor.tools_row({"servers": 0})[1],
+                "doctor: the page row": doctor.page_row(row)[1],
+                "no display": services.no_display_hint(tmp_path),
+                "plain HTTP": welcome.remote_lines(remote, 8090)[1]}
+
+    monkeypatch.setenv("AGENT_LANG", "en")
+    english = said()
+    check("en: a command's own help", english["--help: a command's own help"]
+          == "`personagent <command> --help` lists a command's options.", repr(english))
+    for name, anchor in (("no display", "the-page-from-another-device"), ("plain HTTP", "reaching-the-page-safely")):
+        heading = "### " + anchor.replace("-", " ").capitalize()
+        check(f"en: {name} links a heading docs/deploy.md has",
+              f"/docs/deploy.md#{anchor} " in english[name]
+              and heading in (docs / "deploy.md").read_text(encoding="utf-8").splitlines(), english[name])
+    check("the troubleshooting link is a heading docs/guide.md has",
+          cli.TROUBLESHOOTING_URL.endswith("/docs/guide.md#troubleshooting")
+          and "## Troubleshooting" in (docs / "guide.md").read_text(encoding="utf-8").splitlines())
+    monkeypatch.setenv("AGENT_LANG", code)
+    there = said()
+    for name, sentence in there.items():
+        check(f"{code}: {name} is translated", sentence != english[name], sentence)
+    for name in ("where to read on", "where to report", "the report line of a failed start"):
+        check(f"{code}: {name} keeps its link", there[name].endswith(english[name].rsplit(" ", 1)[1]), there[name])
+    check(f"{code}: an empty balance names the service", "api.example.com" in there["doctor: an empty balance"]
+          and "402" in there["doctor: an empty balance"])
+    for name in ("no display", "plain HTTP"):
+        check(f"{code}: {name} links this language's page, which exists",
+              there[name].rstrip(".").split()[-1].endswith(f"/docs/{page}") or f"/docs/{page} " in there[name],
+              there[name])
+    check(f"docs/{page} exists", (docs / page).is_file())
+
+
 def test_a_damaged_file_reads_as_one_translated_sentence(monkeypatch) -> None:
     monkeypatch.setenv("AGENT_LANG", "ja")
     text = langs.term("The memory file D:/home/runtime/memory.json is damaged and was left "

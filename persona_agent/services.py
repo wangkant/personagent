@@ -624,6 +624,18 @@ def main(argv: list[str] | None = None, prog: str = "personagent up") -> int:
     return 0 if code == 2 and os.environ.get(SERVICE_ENV) == "launchd" else code
 
 
+def no_display_hint(home: Path) -> str:
+    """Where the setup page is on a computer without a display, and the page that
+    says how to open it from another device (an installed copy has no docs/)."""
+    from .service import DOCS
+    from .setup_wizard import command
+
+    served = command("up --page", home)
+    return langs.term(f"On a computer without a display, `{served}` serves the setup page instead; "
+                      f"{DOCS}#the-page-from-another-device shows how to open it from another device.",
+                      keep=(served,))
+
+
 def _up(argv: list[str] | None, prog: str) -> int:
     parser = argparse.ArgumentParser(
         prog=prog, description=langs.term("Start personagent and its connected platforms together"),
@@ -647,8 +659,7 @@ def _up(argv: list[str] | None, prog: str) -> int:
     if not env_get(home / ".env", "LLM_API_KEY"):
         from .setup_wizard import command
         print(langs.term(f"Finish the setup first: {command('start', home)}"))
-        print(langs.term(f"On a computer without a display, `{command('up --page', home)}` serves the setup "
-                         f"page instead; docs/deploy.md shows how to open it from another device."))
+        print(no_display_hint(home))
         return 2
     damaged = _memory_problem(home)
     if damaged:

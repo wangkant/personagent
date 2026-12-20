@@ -107,6 +107,7 @@ def test_the_plan_matches_the_command_the_page_shows(monkeypatch, tmp_path) -> N
     kind, commands = updates.plan()
     assert kind == "pip" and commands == [[updates._python(), "-m", "pip", "install", "-U", "personagent"]]
     (tmp_path / "uv-receipt.toml").write_text("", encoding="utf-8")
+    monkeypatch.setattr(updates, "_uv", lambda: "uv")
     assert updates.plan() == ("uv-tool", [["uv", "tool", "upgrade", "personagent"]])
     monkeypatch.setattr(updates.langs, "under_uvx", lambda: True)
     assert updates.plan() == ("uvx", [])
@@ -191,6 +192,35 @@ def test_the_helper_waits_for_a_real_process_to_end() -> None:
     assert update_helper.gone(child.pid, 0.1) is False
     assert update_helper.gone(child.pid, 10) is True
     child.wait()
+
+
+def test_the_helper_names_the_folder_the_reopened_app_writes_to(tmp_path, monkeypatch) -> None:
+    named = []
+    monkeypatch.setattr(update_helper, "LOG_DIR", ".")
+    monkeypatch.setattr(update_helper, "reopen", lambda command: named.append(update_helper.LOG_DIR))
+    monkeypatch.setattr(update_helper, "gone", lambda pid, seconds: True)
+    desktop = tmp_path / "runtime" / "desktop"
+    desktop.mkdir(parents=True)
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps({"pid": 0, "log": str(desktop / "update.log"), "result": str(desktop / "result.json"),
+                                "relaunch": ["app", "start"], "commands": []}), encoding="utf-8")
+    assert update_helper.main([str(path)]) == 0
+    assert named == [str(desktop)], "beside update.log"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="on Windows the app is reopened without streams and keeps its own log")
+def test_the_reopened_app_writes_to_a_private_log_in_a_session_of_its_own(tmp_path, monkeypatch) -> None:
+    """It used to inherit the helper's /dev/null, so a start that failed after an update left no trace."""
+    monkeypatch.setattr(update_helper, "LOG_DIR", str(tmp_path))
+    update_helper.reopen([sys.executable, "-c", "import os, sys; print('own session', os.getsid(0) == os.getpid(), "
+                                                "flush=True); sys.stderr.write('could not start')"])
+    log = tmp_path / "app.log"
+    deadline = time.time() + 20
+    while "could not start" not in log.read_text(encoding="utf-8") and time.time() < deadline:
+        time.sleep(0.05)
+    said = log.read_text(encoding="utf-8")
+    assert "own session True" in said and "could not start" in said
+    assert log.stat().st_mode & 0o777 == 0o600, "`start` prints the page's link there"
 
 
 def test_someone_who_asks_is_told_even_with_the_daily_check_off(page, monkeypatch) -> None:

@@ -177,8 +177,8 @@ class DeploymentTests(unittest.TestCase):
             root = Path(temp)
             (root / '.env').write_text('SERVER_HOST=127.0.0.2\nSERVER_PORT=8129\n', encoding='utf-8')
             code = ("import uvicorn, json; "
-                    "uvicorn.Server.run=lambda self, *a, **k: print(json.dumps("
-                    "{'host': self.config.host, 'port': self.config.port})); "
+                    "uvicorn.Server.run=lambda self, *a, **k: (setattr(self, 'started', True), print(json.dumps("
+                    "{'host': self.config.host, 'port': self.config.port}))); "
                     "from persona_agent.server import main; main()")
             env = {**os.environ, 'PYTHONPATH': str(ROOT), 'AGENT_HOME': temp}
             for key in ('SERVER_HOST', 'SERVER_PORT', 'PYTHON_DOTENV_DISABLED'):

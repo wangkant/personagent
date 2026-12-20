@@ -18,7 +18,17 @@ On macOS, open Terminal (in Applications > Utilities); on Linux, any terminal. P
 curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | sh
 ```
 
-The first run takes a few minutes. It installs personagent, opens it, and on Windows puts a personagent icon on the desktop and in the Start menu; on macOS it leaves `personagent.command` on the desktop, and on Linux an entry in the application menu. Where PyPI or GitHub is slow to reach, the installer uses mirrors in mainland China by itself; `PERSONAGENT_MIRROR=cn` before the command makes it use them from the start, and `off` never. If `raw.githubusercontent.com` itself cannot be reached, the same two files are served at `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1` and `.../install.sh`. Run the same line again to update, and `uv tool uninstall personagent` to remove the program; your home folder stays.
+The first run takes a few minutes. It installs personagent, opens it, and on Windows puts a personagent icon on the desktop and in the Start menu; on macOS it leaves `personagent.command` on the desktop, and on Linux an entry in the application menu. Where PyPI or GitHub is slow to reach, the installer uses mirrors in mainland China by itself. If `raw.githubusercontent.com` itself cannot be reached, the same two files are served at `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1` and `.../install.sh`. Run the same line again to update, and `uv tool uninstall personagent` to remove the program; your home folder stays.
+
+The installer takes its settings from environment variables: `PERSONAGENT_MIRROR` (`cn` uses the mirrors from the start, `off` never), `PERSONAGENT_VERSION=1.5.0` (installs that version instead of the newest, which is also how to go back to an earlier one), `PERSONAGENT_NO_START=1` (does not open personagent at the end) and `PERSONAGENT_NO_MODIFY_PATH=1` (leaves `PATH` as it is). The shell that runs the script has to see them: on Windows set the variable first, and on macOS and Linux put it before `sh`, not before `curl`.
+
+```powershell
+$env:PERSONAGENT_MIRROR = 'cn'; irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 | iex
+```
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | PERSONAGENT_MIRROR=cn sh
+```
 
 With Python 3.10 or later already installed, you can install from PyPI instead:
 
@@ -27,13 +37,20 @@ python -m pip install personagent
 personagent
 ```
 
-With [uv](https://docs.astral.sh/uv/), `uvx personagent` runs it without a separate install step.
+On macOS and Linux the command is `python3`. If pip answers `externally-managed-environment`, use the installer line above, `uv tool install personagent` or `pipx install personagent` instead.
 
-On Windows the page opens in a window of its own. On macOS and Linux it opens in your browser; `pip install "personagent[app]"` gives it a window there too.
+With [uv](https://docs.astral.sh/uv/), `uvx personagent` runs it without a separate install step. This page writes commands as `personagent ...`. If you did not install it, put `uvx` in front.
+
+On Windows the page opens in a window of its own. On macOS and Linux it opens in your browser, and in a window too once the `app` extra is installed. The command for that depends on how you installed personagent:
+
+- with the installer line or `uv tool install`: `uv tool install --python 3.12 "personagent[app]"`. The installer line installs personagent without the extra, so run this again after you update with it.
+- with pipx: `pipx inject personagent pywebview`, and on Linux `pipx inject personagent "pywebview[qt]"`.
+- with uvx: start it as `uvx --from "personagent[app]" personagent` each time.
+- with pip: `python3 -m pip install "personagent[app]"`.
 
 A coding agent can do the setup for you: ask it to read [setup-for-agents.md](setup-for-agents.md) and set up personagent.
 
-On Windows you can also download the source ZIP, unpack it and double-click `start.bat`. It creates its own Python environment in the folder, fetching Python first when the computer has none, and opens the same page. The first time, it also puts a personagent icon on your desktop and in the Start menu.
+On Windows you can also download the source ZIP (**Source code (zip)** on the [latest release](https://github.com/wangkant/personagent/releases/latest) page), unpack it and double-click `start.bat`. It creates its own Python environment in the folder, fetching Python first when the computer has none, and opens the same page. The first time, it also puts a personagent icon on your desktop and in the Start menu. The unpacked folder is also the home folder, where your settings, character and memory are kept, so unpack it somewhere it can stay.
 
 To run it from a clone, give it a venv of its own: `python -m venv .venv`, then `.venv/bin/python -m pip install -e .` and `.venv/bin/python -m persona_agent`. On Windows the interpreter is `.venv\Scripts\python.exe`, or you can double-click `start.bat`.
 
@@ -79,6 +96,23 @@ If a QR code expires, request a new one. If a download fails, retry it without r
 
 Open personagent again. Your settings are kept, and connected apps resume on their own. If it is already running, opening it again brings its window back. Keep it open while you use it: the processes it started stop with it, whether you click **Quit** or close the window, and anything a crash left behind is stopped at the next start. On Windows, `personagent shortcut` puts an icon on your desktop and in the Start menu that opens it without a terminal. Also on Windows, **Run in the background** in the App view lets closing the window leave personagent running behind an icon in the notification area, and the character keeps answering.
 
+Your settings (`.env`), the character (`persona.txt`), its memory and the app logins are kept in one home folder. However you installed it (installer, pip, pipx, uv or uvx), that is the `personagent` folder in your user folder: `~/personagent`, on Windows `C:\Users\<name>\personagent`. A copy run from the source ZIP or a clone keeps them in its own folder instead, and the Docker image in the volume `personagent-data`. `--home DIR` or `AGENT_HOME` names another folder, and when personagent is started in a folder that already holds both `.env` and `persona.txt`, it uses that folder rather than `~/personagent`. **Your data** in the App view opens the home folder. The [full guide](guide.md#install-and-the-home-folder) gives the exact order.
+
 When a newer version is on PyPI, the Chat view shows a notice with a link to the release notes and the update command for the way this copy was installed. A copy unpacked from the source ZIP gets a link to download the new source from the release page instead. **Update and reopen** in the App view installs the update for most installations. personagent asks pypi.org at most once a day, and the request carries only its version number. Set `UPDATE_CHECK_ENABLED=false` in `.env` to turn the check off.
 
-If you prefer the command line, use `personagent start --terminal`, `personagent init --terminal`, `personagent up`, or the `chat`, `demo` (no key needed), `run` and `connect` commands. They keep your existing `.env`, edited persona and learned memories. The [full guide](guide.md) covers the other platforms.
+To update a copy unpacked from the source ZIP, quit personagent, copy the contents of the folder inside the new ZIP over the old folder, and start it again with `start.bat`. `.env`, `persona.txt`, `runtime/`, `platforms/` and `backups/` are not in the ZIP, so your settings, character, memory and app logins stay. Files you changed in `data/` are replaced by the shipped ones, so copy them elsewhere first.
+
+## In a terminal
+
+Everything the page does is also available from a terminal:
+
+- `personagent init --terminal` asks the page's setup questions in the terminal.
+- `personagent chat` is a practice group chat with the character, and `personagent chat --dm` a one-to-one chat. What it learns there is kept apart from the live character.
+- `personagent demo` plays a scripted demo and needs no key.
+- `personagent doctor` checks the setup and every service it depends on. Run it first when something does not work.
+
+`personagent start --terminal` shows a menu in the terminal instead of the page, and `personagent up`, `run` and `connect` are for running it without the page, for example on a server. All of them keep your existing `.env`, edited persona and learned memories. The [full guide](guide.md#terminal-commands) lists every command and covers the other platforms.
+
+## Questions and problems
+
+When something does not work, open **App** on the page and click **Run check**, or run `personagent doctor` in a terminal. The guide's [Troubleshooting](guide.md#troubleshooting) covers the usual causes. To ask or report, open [a new issue](https://github.com/wangkant/personagent/issues/new/choose) and pick one of the four forms: **Question**, **Bug report**, **Persona report** (the character said something it should not have) or **Feature request**.

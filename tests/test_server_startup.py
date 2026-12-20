@@ -158,7 +158,7 @@ def test_a_blank_server_host_means_loopback(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(server, "_LISTEN", dict(server._LISTEN))
     monkeypatch.setattr(server, "_bind_problem", lambda host, port: None)
     import uvicorn
-    monkeypatch.setattr(uvicorn.Server, "run", lambda self: started.append(self))
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self: (setattr(self, "started", True), started.append(self)))
     server.main(port=5)
     assert started[0].config.host == "127.0.0.1"
 
@@ -356,7 +356,7 @@ def test_the_startup_refusal_path_is_wired_into_main(monkeypatch, tmp_path, caps
     monkeypatch.setattr(server, "_bind_problem", lambda host, port: "port 1 is taken")
 
     import uvicorn
-    monkeypatch.setattr(uvicorn.Server, "run", lambda self: started.append(self))
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self: (setattr(self, "started", True), started.append(self)))
     with pytest.raises(SystemExit):
         server.main(host="127.0.0.1", port=1)
     assert not started
@@ -366,3 +366,18 @@ def test_the_startup_refusal_path_is_wired_into_main(monkeypatch, tmp_path, caps
     server.main(host="127.0.0.1", port=5)
     assert started and server._LISTEN == {"host": "127.0.0.1", "port": 5}
     assert started[0].config.app == "persona_agent.server:app"
+
+
+def test_a_start_that_failed_does_not_end_as_a_success(monkeypatch, tmp_path) -> None:
+    """An older uvicorn only returns from run() when the startup failed; a
+    service manager must still see an error, and not the refusal status 2."""
+    monkeypatch.setattr(server, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "ROOT", tmp_path)  # the memory files startup_problem reads
+    monkeypatch.setattr(server, "_LISTEN", dict(server._LISTEN))
+    monkeypatch.setattr(server, "_bind_problem", lambda host, port: None)
+
+    import uvicorn
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self: None)  # returned without having started
+    with pytest.raises(SystemExit) as stop:
+        server.main(host="127.0.0.1", port=5)
+    assert stop.value.code == server.STARTUP_FAILED == 3

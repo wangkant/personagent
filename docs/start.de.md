@@ -18,7 +18,17 @@ irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 | ie
 curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | sh
 ```
 
-Der erste Durchlauf dauert einige Minuten. Er installiert personagent und öffnet es; unter Windows legt er ein personagent-Symbol auf dem Desktop und im Startmenü an, unter macOS die Datei `personagent.command` auf dem Desktop und unter Linux einen Eintrag im Anwendungsmenü. Sind PyPI oder GitHub nur langsam erreichbar, verwendet das Installationsprogramm selbstständig Spiegelserver in Festlandchina; mit `PERSONAGENT_MIRROR=cn` vor dem Befehl nutzt es sie von Anfang an, mit `off` nie. Ist `raw.githubusercontent.com` selbst nicht erreichbar, stehen dieselben beiden Dateien unter `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1` und `.../install.sh` bereit. Führen Sie dieselbe Zeile erneut aus, um zu aktualisieren, und `uv tool uninstall personagent`, um das Programm zu entfernen; Ihr personagent-Ordner bleibt erhalten.
+Der erste Durchlauf dauert einige Minuten. Er installiert personagent und öffnet es; unter Windows legt er ein personagent-Symbol auf dem Desktop und im Startmenü an, unter macOS die Datei `personagent.command` auf dem Desktop und unter Linux einen Eintrag im Anwendungsmenü. Sind PyPI oder GitHub nur langsam erreichbar, verwendet das Installationsprogramm selbstständig Spiegelserver in Festlandchina. Ist `raw.githubusercontent.com` selbst nicht erreichbar, stehen dieselben beiden Dateien unter `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1` und `.../install.sh` bereit. Führen Sie dieselbe Zeile erneut aus, um zu aktualisieren, und `uv tool uninstall personagent`, um das Programm zu entfernen; Ihr personagent-Ordner bleibt erhalten.
+
+Das Installationsprogramm liest seine Einstellungen aus Umgebungsvariablen: `PERSONAGENT_MIRROR` (`cn` nutzt die Spiegelserver von Anfang an, `off` nie), `PERSONAGENT_VERSION=1.5.0` (installiert diese Version statt der neuesten; so kehren Sie auch zu einer älteren zurück), `PERSONAGENT_NO_START=1` (öffnet personagent am Ende nicht) und `PERSONAGENT_NO_MODIFY_PATH=1` (lässt `PATH` unverändert). Die Shell, die das Skript ausführt, muss sie sehen: Setzen Sie die Variable unter Windows vorher, und stellen Sie sie unter macOS und Linux vor `sh`, nicht vor `curl`.
+
+```powershell
+$env:PERSONAGENT_MIRROR = 'cn'; irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 | iex
+```
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | PERSONAGENT_MIRROR=cn sh
+```
 
 Ist bereits Python 3.10 oder neuer installiert, können Sie stattdessen von PyPI installieren:
 
@@ -27,13 +37,20 @@ python -m pip install personagent
 personagent
 ```
 
-Mit [uv](https://docs.astral.sh/uv/) startet `uvx personagent` das Programm ohne gesonderten Installationsschritt.
+Unter macOS und Linux lautet der Befehl `python3`. Antwortet pip mit `externally-managed-environment`, verwenden Sie stattdessen die Installationszeile oben, `uv tool install personagent` oder `pipx install personagent`.
 
-Unter Windows öffnet sich die Seite in einem eigenen Fenster. Unter macOS und Linux öffnet sie sich in Ihrem Browser; mit `pip install "personagent[app]"` erhält sie auch dort ein eigenes Fenster.
+Mit [uv](https://docs.astral.sh/uv/) startet `uvx personagent` das Programm ohne gesonderten Installationsschritt. Diese Seite gibt Befehle als `personagent ...` an. Wenn Sie personagent nicht installiert haben, stellen Sie `uvx` voran.
+
+Unter Windows öffnet sich die Seite in einem eigenen Fenster. Unter macOS und Linux öffnet sie sich in Ihrem Browser; sobald das Extra `app` installiert ist, erhält sie auch dort ein eigenes Fenster. Der Befehl dafür hängt davon ab, wie Sie personagent installiert haben:
+
+- mit der Installationszeile oder `uv tool install`: `uv tool install --python 3.12 "personagent[app]"`. Die Installationszeile installiert personagent ohne das Extra; führen Sie diesen Befehl daher erneut aus, nachdem Sie damit aktualisiert haben.
+- mit pipx: `pipx inject personagent pywebview`, unter Linux `pipx inject personagent "pywebview[qt]"`.
+- mit uvx: Starten Sie es jedes Mal mit `uvx --from "personagent[app]" personagent`.
+- mit pip: `python3 -m pip install "personagent[app]"`.
 
 Ein Programmierassistent kann die Einrichtung für Sie übernehmen: Bitten Sie ihn, [setup-for-agents.md](setup-for-agents.md) zu lesen und personagent einzurichten.
 
-Unter Windows können Sie auch das Quellcode-ZIP herunterladen, entpacken und `start.bat` doppelklicken. Das Skript legt im Ordner eine eigene Python-Umgebung an, wobei es zuerst Python herunterlädt, falls auf dem Computer keines vorhanden ist, und öffnet dieselbe Seite. Beim ersten Start legt es außerdem ein personagent-Symbol auf Ihrem Desktop und im Startmenü an.
+Unter Windows können Sie auch das Quellcode-ZIP (**Source code (zip)** beim [neuesten Release](https://github.com/wangkant/personagent/releases/latest)) herunterladen, entpacken und `start.bat` doppelklicken. Das Skript legt im Ordner eine eigene Python-Umgebung an, wobei es zuerst Python herunterlädt, falls auf dem Computer keines vorhanden ist, und öffnet dieselbe Seite. Beim ersten Start legt es außerdem ein personagent-Symbol auf Ihrem Desktop und im Startmenü an. Der entpackte Ordner ist zugleich der personagent-Ordner, in dem Ihre Einstellungen, die Figur und ihr Gedächtnis liegen; entpacken Sie ihn deshalb an einen Ort, an dem er bleiben kann.
 
 Um personagent aus einem Klon zu starten, richten Sie eine eigene virtuelle Umgebung ein: `python -m venv .venv`, dann `.venv/bin/python -m pip install -e .` und `.venv/bin/python -m persona_agent`. Unter Windows lautet der Interpreter `.venv\Scripts\python.exe`; alternativ doppelklicken Sie `start.bat`.
 
@@ -79,6 +96,23 @@ Wenn ein QR-Code abläuft, fordern Sie einen neuen an. Schlägt ein Download feh
 
 Öffnen Sie personagent erneut. Ihre Einstellungen bleiben erhalten, und verbundene Plattformen setzen ihren Betrieb selbstständig fort. Läuft personagent bereits, holt erneutes Öffnen sein Fenster wieder in den Vordergrund. Lassen Sie es geöffnet, solange Sie es verwenden: Die von ihm gestarteten Prozesse werden mit ihm beendet, unabhängig davon, ob Sie auf **Beenden** klicken oder das Fenster schließen, und was ein Absturz hinterlassen hat, wird beim nächsten Start beendet. Unter Windows legt `personagent shortcut` ein Symbol auf Ihrem Desktop und im Startmenü an, das personagent ohne Terminal öffnet. Ebenfalls unter Windows können Sie mit **Im Hintergrund ausführen** in der Ansicht **App** festlegen, dass personagent nach dem Schließen des Fensters hinter einem Symbol im Infobereich weiterläuft; die Figur antwortet dann weiterhin.
 
+Ihre Einstellungen (`.env`), die Figur (`persona.txt`), ihr Gedächtnis und die Plattform-Anmeldungen liegen in einem einzigen personagent-Ordner. Unabhängig von der Installationsart (Installationsprogramm, pip, pipx, uv oder uvx) ist das der Ordner `personagent` in Ihrem Benutzerordner: `~/personagent`, unter Windows `C:\Users\<Name>\personagent`. Eine Kopie, die aus dem Quellcode-ZIP oder aus einem Klon läuft, verwendet stattdessen ihren eigenen Ordner, und das Docker-Image das Volume `personagent-data`. Mit `--home DIR` oder `AGENT_HOME` geben Sie einen anderen Ordner an, und wenn personagent in einem Ordner gestartet wird, der bereits sowohl `.env` als auch `persona.txt` enthält, verwendet es diesen Ordner statt `~/personagent`. **Ihre Daten** in der Ansicht **App** öffnet den Ordner. Die genaue Reihenfolge steht in der [vollständigen Anleitung](guide.de.md#installation-und-der-personagent-ordner).
+
 Wenn auf PyPI eine neuere Version verfügbar ist, zeigt die Ansicht **Chat** einen Hinweis mit einem Link zu den Versionshinweisen und dem Update-Befehl für die Installationsart dieser Kopie. Eine aus dem Quellcode-ZIP entpackte Kopie erhält stattdessen einen Link, über den der neue Quellcode von der Release-Seite heruntergeladen werden kann. Bei den meisten Installationen installiert **Aktualisieren und neu öffnen** in der Ansicht **App** das Update. personagent fragt pypi.org höchstens einmal täglich ab, und die Anfrage enthält nur die eigene Versionsnummer. Setzen Sie `UPDATE_CHECK_ENABLED=false` in `.env`, um die Prüfung zu deaktivieren.
 
-Wenn Sie die Kommandozeile bevorzugen, verwenden Sie `personagent start --terminal`, `personagent init --terminal`, `personagent up` oder die Befehle `chat`, `demo` (kein Schlüssel erforderlich), `run` und `connect`. Sie übernehmen Ihre bestehende `.env`, Ihre bearbeitete Persona und die gelernten Erinnerungen. Die [vollständige Anleitung](guide.de.md) behandelt die übrigen Plattformen.
+Um eine aus dem Quellcode-ZIP entpackte Kopie zu aktualisieren, beenden Sie personagent, kopieren Sie den Inhalt des Ordners aus dem neuen ZIP über den alten Ordner und starten Sie es wieder mit `start.bat`. `.env`, `persona.txt`, `runtime/`, `platforms/` und `backups/` sind nicht im ZIP enthalten; Ihre Einstellungen, die Figur, das Gedächtnis und die Plattform-Anmeldungen bleiben also erhalten. Dateien, die Sie in `data/` geändert haben, werden durch die mitgelieferten ersetzt; kopieren Sie sie deshalb vorher an einen anderen Ort.
+
+## Im Terminal
+
+Alles, was die Seite kann, steht auch im Terminal zur Verfügung:
+
+- `personagent init --terminal` stellt die Einrichtungsfragen der Seite im Terminal.
+- `personagent chat` ist ein Übungsgruppenchat mit der Figur, `personagent chat --dm` ein Einzelgespräch. Was sie dort lernt, bleibt von der Figur im echten Betrieb getrennt.
+- `personagent demo` spielt eine vorgefertigte Demo ab und braucht keinen Schlüssel.
+- `personagent doctor` prüft die Konfiguration und jeden Dienst, von dem personagent abhängt. Führen Sie es zuerst aus, wenn etwas nicht funktioniert.
+
+`personagent start --terminal` zeigt statt der Seite ein Menü im Terminal, und `personagent up`, `run` und `connect` dienen dem Betrieb ohne die Seite, etwa auf einem Server. Alle übernehmen Ihre bestehende `.env`, Ihre bearbeitete Persona und die gelernten Erinnerungen. Die [vollständige Anleitung](guide.de.md#terminal-befehle) führt alle Befehle auf und behandelt die übrigen Plattformen.
+
+## Fragen und Probleme
+
+Wenn etwas nicht funktioniert, öffnen Sie auf der Seite **App** und klicken Sie auf **Prüfung starten**, oder führen Sie im Terminal `personagent doctor` aus. Der Abschnitt [Fehlerbehebung](guide.de.md#fehlerbehebung) der Anleitung nennt die häufigsten Ursachen. Um eine Frage zu stellen oder etwas zu melden, öffnen Sie [ein neues Issue](https://github.com/wangkant/personagent/issues/new/choose) und wählen Sie eines der vier Formulare: **Question** (Frage), **Bug report** (etwas funktioniert nicht), **Persona report** (die Figur hat etwas gesagt, das sie nicht hätte sagen sollen) oder **Feature request** (Funktionswunsch).

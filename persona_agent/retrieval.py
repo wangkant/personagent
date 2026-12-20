@@ -13,7 +13,7 @@ from itertools import chain
 
 from .storage import num as _num
 from . import channels, embeddings, people, ranking, timewords
-from .endpoints import embedding_endpoint
+from .endpoints import embedding_endpoint, is_loopback
 from .textproc import (
     _clean_prompt_source,
     _example_field,
@@ -93,7 +93,9 @@ class Retrieval:
             base_url=self.base_url, api_key=self.api_key,
             embedding_base_url=self.embedding_base_url,
             embedding_api_key=self.embedding_api_key)
-        async with self._http(timeout=embeddings.BATCH_TIMEOUT_S) as client:
+        # An embedding model on this computer is asked directly, like the chat model.
+        async with (self._local_http(timeout=embeddings.BATCH_TIMEOUT_S) if is_loopback(url)
+                    else self._http(timeout=embeddings.BATCH_TIMEOUT_S)) as client:
             return await asyncio.wait_for(
                 embeddings.fetch(client, url, key, self.embedding_model, texts),
                 timeout_s)

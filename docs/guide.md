@@ -4,7 +4,7 @@ English · [简体中文](guide.zh-CN.md) · [繁體中文](guide.zh-TW.md) · [
 
 This guide covers setting personagent up, putting it in your chats, teaching it and looking after it. The [README](../README.md) is the short version, and [Getting started](start.md) walks through the local page screen by screen.
 
-1. [Install and the home folder](#install-and-the-home-folder)
+1. [Install and the home folder](#install-and-the-home-folder): [Update and remove, by route](#update-and-remove-by-route)
 2. [The local page](#the-local-page): [Advanced settings](#advanced-settings) · [The App view](#the-app-view)
 3. [See it first: the demo](#see-it-first-the-demo)
 4. [Terminal commands](#terminal-commands): [setup](#set-up-in-the-terminal) · [connect a platform](#connect-a-platform-in-the-terminal) · [chat](#chat-in-the-terminal) · [run the service](#run-the-service)
@@ -34,6 +34,7 @@ personagent
 
 | Route | Command |
 |---|---|
+| The one-line installer, which needs no Python | In PowerShell on Windows: `irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 \| iex`. On macOS and Linux: `curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh \| sh`. It fetches uv and installs personagent with `uv tool install`. [Getting started](start.md#open-it) describes it |
 | Run without installing | `uvx personagent` (part of [uv](https://docs.astral.sh/uv/), which also fetches Python for you) |
 | A permanent `personagent` command | `uv tool install personagent` or `pipx install personagent` |
 | Windows, from the source ZIP | unpack it and double-click `start.bat` |
@@ -44,17 +45,44 @@ personagent runs on Python 3.10–3.14. `start.bat` creates `.venv`, installs th
 The **home folder** holds the settings (`.env`), the character (`persona.txt`), what it learns (`runtime/`) and the chat platforms (`platforms/`). `platforms/` contains the managed AstrBot and `direct.json`, which stores the credentials of the platforms personagent connects itself. personagent uses the first of these folders:
 
 1. the folder given with `--home DIR` or `AGENT_HOME`. `--home` can go before or after the command, as in `personagent chat --home D:\bot`.
-2. the clone, when you run from one.
+2. the clone or the unpacked source ZIP, when you run from one.
 3. the current folder, if it holds both `.env` and `persona.txt`.
-4. `~/personagent`, created on first setup.
+4. `~/personagent`, created on first setup. This is the `personagent` folder in your user folder: `C:\Users\<name>\personagent` on Windows, `/Users/<name>/personagent` on macOS and `/home/<name>/personagent` on Linux.
+
+To see which folder is in use, open **App** on the local page: **Your data** shows its path and opens it. In a terminal, `personagent run` prints it when it starts, and `personagent chat` prints the path of `runtime/trial/` inside it.
 
 To run several characters from one install, give each one its own home.
 
 This guide writes commands as `personagent ...`. If you did not install it, put `uvx` in front. In a clone, `.venv/bin/python -m persona_agent ...` does the same (on Windows, `.venv\Scripts\python.exe -m persona_agent ...`).
 
+### Update and remove, by route
+
+When a newer version is on PyPI, the page, `personagent up` and `personagent doctor` name the update command for your installation. `personagent chat` does not check. Quit personagent before you update. Updating and uninstalling leave the home folder as it is, except with the source ZIP or a clone, where the program's folder is also the home.
+
+| Installed with | Update | Remove the program | Home folder, unless you chose one |
+|---|---|---|---|
+| The one-line installer, or `uv tool install` | run the installer line again, or `uv tool upgrade personagent` | `uv tool uninstall personagent` | `~/personagent` |
+| `pipx install` | `pipx upgrade personagent` | `pipx uninstall personagent` | `~/personagent` |
+| `python -m pip install` | `python -m pip install -U personagent` | `python -m pip uninstall personagent` | `~/personagent` |
+| `uvx`, which installs nothing | `uvx personagent@latest` | nothing to uninstall | `~/personagent` |
+| The source ZIP | download the new source from the [releases page](https://github.com/wangkant/personagent/releases) and replace the program's files by hand, keeping your own files in the folder | delete the folder, and the home with it | the unpacked folder |
+| A clone | `git pull`, then `.venv/bin/python -m pip install -e .` again | delete the folder, and the home with it | the clone |
+| [Docker](deploy.md#docker) | `docker compose pull && docker compose up -d` | `docker compose down` | the `personagent-data` volume, which is `/data` in the container |
+
+Under uvx, plain `uvx personagent` keeps starting the version uv fetched earlier. Add `@latest` to fetch the newest one, as in `uvx personagent@latest chat`. `uv tool install personagent` gives you a permanent command and uses the same home folder.
+
+On most installations the App view can install the update itself; see [Version and updates](#version-and-updates). [Removing personagent](#removing-personagent) lists what else to remove.
+
 ## The local page
 
-`personagent` (or `personagent start`) serves a page that only this computer can reach. On Windows it opens in a window of its own. On macOS and Linux it opens in the browser, or in a window too once `pip install "personagent[app]"` has added [pywebview](https://pywebview.flowrl.com/), with Qt on Linux. The page has six views, listed in the sidebar in this order:
+`personagent` (or `personagent start`) serves a page that only this computer can reach. On Windows it opens in a window of its own. On macOS and Linux it opens in the browser, or in a window too once the `app` extra has added [pywebview](https://pywebview.flowrl.com/), with Qt on Linux. The command for the extra depends on how you installed personagent:
+
+- the one-line installer or `uv tool install`: `uv tool install --python 3.12 "personagent[app]"`. The installer line installs personagent without the extra, so repeat this command after you run that line again.
+- pipx: `pipx inject personagent pywebview`, or on Linux `pipx inject personagent "pywebview[qt]"`.
+- pip: `python -m pip install "personagent[app]"`.
+- uvx: start it with `uvx --from "personagent[app]" personagent`.
+
+The page has six views, listed in the sidebar in this order:
 
 - **Chat** is a one-to-one chat with the character on the page. The same agent that serves your chat platforms answers it. In this chat you are the admin. Stickers and pictures the character sends appear in the chat, and a picture that is no longer stored shows a short note in its place. Messages the character sends after its reply, such as the answer to a memory command sent while it was replying or a message it starts itself, appear within a few seconds while the Chat view is open. Both stay in the chat's history. When the model does not answer, the page says so in place of a reply and offers **Send again**. **Memory commands** below the message box lists the [memory commands](#memory-commands), and selecting one inserts it into the message box. **Forget this page's chats** forgets everything the character remembers from this chat together with what the page's earlier chats remembered, and starts a new chat; what it remembers from chats on connected apps is kept, and the forget cannot be undone. It needs the data behind [Activity](#activity). **New chat** starts a new chat and keeps what the character remembers.
 - **Activity** shows the chats the character is in, what it said lately, what it remembers and what it learned. See [Activity](#activity).
@@ -67,7 +95,7 @@ This guide writes commands as `personagent ...`. If you did not install it, put 
 
 Running `personagent` again brings back the page that is already open. `--browser` opens the page in the browser instead of a window, and `--no-browser` prints the link and opens nothing. On Windows, `personagent shortcut` puts an icon on the desktop and in the Start menu that opens the window with no terminal behind it, and `personagent shortcut --remove` takes it away. The App view does the same.
 
-When a newer personagent is on PyPI, the Chat view shows a notice with the command that updates your installation, whether it came from pip, uvx, uv tool, pipx or a Git clone. For an unpacked source ZIP, the notice links to the release page instead. The terminal prints the same command. Closing the notice hides it for that version, and **N available** under the version number brings it back. `personagent up` and `personagent doctor` report a new version too. The page and `up` ask pypi.org at most once a day, in the background. `doctor` asks right away when the last answer is more than a day old. Set `UPDATE_CHECK_ENABLED=false` to turn the check off. The App view can also install the update itself; see [Version and updates](#version-and-updates).
+When a newer personagent is on PyPI, the Chat view shows a notice with the command that updates your installation, whether it came from the one-line installer, pip, uvx, uv tool, pipx or a Git clone. For an unpacked source ZIP, the notice links to the release page instead. The terminal prints the same command, and [Update and remove, by route](#update-and-remove-by-route) lists the commands. Closing the notice hides it for that version, and **N available** under the version number brings it back. `personagent up` and `personagent doctor` report a new version too. The page and `up` ask pypi.org at most once a day, in the background. `doctor` asks right away when the last answer is more than a day old. Set `UPDATE_CHECK_ENABLED=false` to turn the check off. The App view can also install the update itself; see [Version and updates](#version-and-updates).
 
 The page starts the agent and the connected platforms in the background, so keep its window open while you use them. Everything it started stops with it, whether you click **Quit**, press Ctrl+C or close the window. While an app is connected, closing the window asks first. On Windows you can instead have closing the window leave personagent running; see [Run in the background](#run-in-the-background). If an earlier run crashed and left processes behind, the next start stops them first.
 
@@ -98,7 +126,7 @@ Once a model is set up, **Character & settings** ends with **Advanced settings**
 - **Settings to review**: problems found in `.env`, such as a missing model key, a setting personagent does not read, an empty value or a byte order mark;
 - **Logs**: the last lines of each log in `runtime/desktop/` (the character, AstrBot, platform connections, downloads and installation, the app, Practice and the last update). Recognizable keys and tokens are hidden, but chat content can appear. **Show more lines** shows up to 200 lines, and **Open the logs folder** opens the folder.
 
-**Model use.** personagent counts every model request it makes, per model and per day, from the usage the model service reports: requests, tokens, and the cost where the service reports it, as OpenRouter does. The App view shows today and the last 7 days, and splits today's requests by purpose, such as replies, learning, memory tidy-up and the model check at start-up. `personagent doctor` prints the totals, and `doctor --json` adds them as `model_use`. The counts are kept for 8 days in `runtime/model_usage.json`. personagent writes that file in the background, at most once a minute and once more when it stops, so that counting never delays a reply. A request is one call to the model service, and one message usually leads to several: the reply itself, at times a decision whether to look something up on the web, in a group at times the decision whether to speak, and later the judging of the reaction to the reply. Each start of the character, including the restart after a save, adds a model check. Because the file is written at most once a minute, a forced stop can lose the counts of the last minute.
+**Model use.** personagent counts every model request it makes, per model and per day, from the usage the model service reports: requests, tokens, and the cost where the service reports it, as OpenRouter does. The App view shows today and the last 7 days, and splits today's requests by purpose, such as replies, learning, memory tidy-up and the model check at start-up. `personagent doctor` prints the totals, and `doctor --json` adds them as `model_use`. The counts are kept for 8 days in `runtime/model_usage.json`. personagent writes that file in the background, at most once a minute and once more when it stops, so that counting never delays a reply. A request is one call to the model service, and one message usually leads to several: the reply itself, at times a decision whether to look something up on the web, in a group at times the decision whether to speak, and later the judging of the reaction to the reply. Each start of the character, including the restart after a save, adds a model check. Because the file is written at most once a minute, a forced stop can lose the counts of the last minute. `personagent chat` and the practice group are not in this count: they keep their own in `runtime/trial/`, which neither the App view nor `doctor` shows. The test requests that `personagent doctor` sends are not counted either.
 
 #### Run in the background
 
@@ -188,7 +216,7 @@ Every command takes `--help`.
 
 `personagent init --terminal` asks the same questions as the page, in the language you pick first, and explains each term in one line:
 
-- **The AI service.** The presets match the page. The default is OpenRouter's `openrouter/free`, which hands each request to one of its free models. The key costs nothing. A key from **Sign in with OpenRouter** (or the terminal's code sign-in) is an ordinary OpenRouter key labelled `personagent`: it is saved in `.env` like a pasted one, and until you remove it at [openrouter.ai/keys](https://openrouter.ai/keys) it can spend the credit of that account, though the free models need none. The limit is 20 requests a minute and 50 a day, or 1000 a day once you have bought at least 10 credits. Every model call counts, not only replies, and the day resets at midnight UTC. Once it runs out the character says it cannot answer right now, and `runtime/desktop/agent.log` has OpenRouter's reason. The model changes between requests, so the character's voice varies more than on one chosen model, and some free providers keep what they receive. For a steadier character, use a paid model with the same key. If OpenRouter is hard to reach where you are, Zhipu's `glm-4.7-flash` is free too. For Ollama, name a model you have already pulled. Ollama needs no key.
+- **The AI service.** The presets match the page. The default is OpenRouter's `openrouter/free`, which hands each request to one of its free models. The key costs nothing. A key from **Sign in with OpenRouter** (or the terminal's code sign-in) is an ordinary OpenRouter key labelled `personagent`: it is saved in `.env` like a pasted one, and until you remove it at [openrouter.ai/keys](https://openrouter.ai/keys) it can spend the credit of that account, though the free models need none. The limit is 20 requests a minute and 50 a day, or 1000 a day once you have bought at least 10 credits. Every model call counts, not only replies, and the day resets at midnight UTC. Once it runs out the character says it cannot answer right now, and `runtime/desktop/agent.log` has OpenRouter's reason; [Troubleshooting](#troubleshooting) covers this and the other ways a model call fails. The model changes between requests, so the character's voice varies more than on one chosen model, and some free providers keep what they receive. For a steadier character, use a paid model with the same key. If OpenRouter is hard to reach where you are, Zhipu's `glm-4.7-flash` is free too. For Ollama, name a model you have already pulled. Ollama needs no key.
 - **The key.** Input is hidden by default. You can choose to show it, which also reveals the saved key when you reconfigure. The wizard tests the key with one small request. If the request fails, it shows the address it called, the HTTP status and a likely fix.
 - **The character.** A name, and one of seven ready characters (dry-witted friend, warm listener, gamer, bookworm, and three the community already draws: the DeepSeek whale girl, the GPT dragon girl and the Claude lady) or a plain one to write yourself. Pick one of the last three without choosing a name and the character takes its personification's name: GPT-chan, DeepSeek-chan or Claude-chan (GPT娘 and so on in Chinese, GPTちゃん in Japanese, GPT쨩 in Korean). The local page shows its animated portrait. Once you have written your own persona, clicking a portrait under **Character & settings** changes only the picture. **Use my own picture** there takes a PNG, JPEG or WebP file of up to 2 MB, keeps it in the home as `avatar.png` (or `.jpg`, `.webp`) and shows it only on the local page.
 - **Chat platforms.** Optional, and you can skip this step the first time. The setup names the ten platforms personagent connects itself, which you connect afterwards with [`personagent connect <platform>`](#connect-a-platform-in-the-terminal). For the other platforms it can connect AstrBot, and download and install it first. See [Bridges you run yourself](#bridges-you-run-yourself).
@@ -927,6 +955,14 @@ A backup is an unencrypted zip that holds the key, the memory, what the characte
 
 **In a terminal, run `personagent doctor`.** It checks the configuration and names misspelled or renamed settings. It then probes each service personagent depends on. The probes send tiny requests and may cost a little credit. `--json` prints the same results as JSON. `--fix` renames settings retired in 1.0 and saves the old file as `.env.bak`.
 
+**The character does not answer, or `personagent chat` prints `[error: ...]`.** A model call failed. The page says so in place of a reply, and **Logs** in the App view has the model service's reason. `personagent chat` prints the cause and the HTTP status in one line. The usual causes are:
+
+1. The key or the account was refused (HTTP 401 or 403). Check `LLM_API_KEY` in `.env` in the home folder, or enter the key again under **Character & settings** or with `personagent init`. HTTP 402 means the account's balance is used up: top it up at the model service.
+2. The service's limit is reached (HTTP 429). On OpenRouter's free models the limit is 20 requests a minute and 50 a day, every model call counts, and the day resets at midnight UTC; [Set up in the terminal](#set-up-in-the-terminal) has the details. Wait for the reset, or choose a paid model. Some services also answer 429 when the balance is used up.
+3. The model service could not be reached. Check `LLM_BASE_URL` and the network. Behind a proxy, set `HTTPS_PROXY=http://host:port` in the shell or in `.env` in the home folder, then restart personagent.
+
+`personagent doctor` tests the same key, address and model. **Model use** in the App view counts the live character's requests, not those of `personagent chat`.
+
 **A platform will not connect.** When the platform refuses the credentials, the page says why, and so does `personagent connect <platform>` in a terminal. Check them in the platform's console, and for Discord, confirm that Message Content Intent is on. You can request a new QR code when one expires, and retry a failed AstrBot download. A platform that cannot be reached for about two minutes is shown as **Retrying** with the reason, and returns to connected by itself; in mainland China, Telegram and Discord need an HTTP proxy, set in the system settings or in `HTTPS_PROXY`, followed by a restart. A platform that keeps refusing the bot's requests is named the same way. Under each connected platform the page says who the character answers there, with a link to the reply settings that limit it. **Platform connections** in the App view shows the state of each platform personagent connects itself. Logs from everything the page or `personagent up` started are in `runtime/desktop/` in the home folder, and the App view shows them under **Logs**.
 
 **It runs but never replies.** The three most common causes are:
@@ -943,15 +979,21 @@ The deployment guide has [the full checklist](deploy.md#when-the-bot-goes-quiet)
 
 **A setting has no effect.** Restart the process that reads it, check the spelling, and save `.env` as UTF-8 without a BOM. Shell environment variables override `.env`. Booleans are `true` or `false`. `PERSONA_TZ_OFFSET_HOURS` sets the character's time zone: the night window and the dates of what it remembers follow it. When it is blank (the default), personagent uses UTC+8 with `AGENT_LANG=zh` or `zh-TW` and this machine's time zone otherwise. Set a number to choose another offset.
 
+**Nothing here helped.** Open [a new issue](https://github.com/wangkant/personagent/issues/new/choose) and pick the form that fits: **Question** if you are not sure what is wrong or how to do something, **Bug report** if something fails, **Persona report** if a reply is out of character, **Feature request** for something personagent does not do yet. A bug report asks for the version, the way you installed it and the output of `personagent doctor`. `doctor` hides keys, but check the output before pasting.
+
 ## Removing personagent
 
 1. If the character is connected to a coding assistant, remove it first under **Connect apps** → **Coding assistants**, or with `personagent connect claude-code --remove` (likewise `codex` and `dsh`).
-2. On Windows, in the App view, click **Remove icon** under **Desktop and Start menu icon**, and turn off **Start personagent after signing in to Windows**.
-3. Click **Quit** in the page.
-4. Uninstall the package with `python -m pip uninstall personagent`, or `uv tool uninstall personagent` if you installed it with uv. A copy unpacked from the source ZIP is removed by deleting its folder.
-5. Delete the home folder: by default the `personagent` folder in your user folder, or the one you gave with `--home`. It holds the key, the memory, the platform logins and `backups/`.
-6. Delete any backups you saved to the Desktop or Documents.
-7. Revoke the API key on the model service's key page, and remove the bot from its groups on each platform.
+2. If you ran `personagent service install` on Linux or macOS, run `personagent service remove` now, while the program is still installed. It stops the service and deletes its file: `~/.config/systemd/user/personagent.service` on Linux, `~/Library/LaunchAgents/com.github.wangkant.personagent.plist` on macOS. On Linux, `install` also ran `loginctl enable-linger`, which `remove` leaves on; `loginctl disable-linger` turns it off.
+3. On Windows, in the App view, click **Remove icon** under **Desktop and Start menu icon**, and turn off **Start personagent after signing in to Windows**.
+4. Click **Quit** in the page, or press Ctrl+C where `personagent up` or `personagent run` is running. With Docker, run `docker compose down`.
+5. Uninstall the program with the command for your installation in [Update and remove, by route](#update-and-remove-by-route): `uv tool uninstall personagent` after the one-line installer or `uv tool install`, `pipx uninstall personagent` for pipx, `python -m pip uninstall personagent` for pip. uvx installed nothing. A copy unpacked from the source ZIP is removed by deleting its folder.
+6. Delete the launcher the one-line installer made: `personagent.command` on the desktop on macOS, or `~/.local/share/applications/personagent.desktop` on Linux (under `$XDG_DATA_HOME/applications` if `XDG_DATA_HOME` is set).
+7. Delete the home folder: by default the `personagent` folder in your user folder, or the one you gave with `--home`. It holds the key, the memory, the platform logins and `backups/`. With Docker the home is a volume: `docker compose down -v` deletes it, or `docker rm -f personagent` and then `docker volume rm personagent-data` if you started the container with `docker run`.
+8. Delete any backups you saved to the Desktop or Documents.
+9. Revoke the API key on the model service's key page, and remove the bot from its groups on each platform.
+
+The one-line installer also added things that are not part of personagent. When it found no uv 0.8 or later, it put `uv` in `~/.local/bin`. uv downloaded Python 3.12 if it found none on the computer, and the folder that holds the `personagent` command was added to `PATH`. Remove them only if nothing else uses uv; [uv's documentation](https://docs.astral.sh/uv/getting-started/installation/#uninstallation) lists the steps.
 
 ## Upgrading from 0.x
 
@@ -965,4 +1007,4 @@ The direct OneBot route (`/v1/onebot`) is deprecated but kept through 1.x. The s
 
 - [Getting started](start.md) · [Deployment guide](deploy.md) · [Chinese step-by-step guide (QQ by scan, and troubleshooting)](deploy.zh-CN.md)
 - Connectors: [AstrBot plugin](../integrations/astrbot/astrbot_plugin_personagent/README.md) · [Satori](../integrations/satori/README.md) · [Matrix](../integrations/matrix/README.md) · [protocol](connectors.md)
-- [Every setting](../.env.example) · [Changelog](../CHANGELOG.md) · [Contributing](../.github/CONTRIBUTING.md) · [Security policy](../.github/SECURITY.md)
+- [Every setting](../.env.example) · [Changelog](../CHANGELOG.md) · [Contributing](../.github/CONTRIBUTING.md) · [Security policy](../.github/SECURITY.md) · [Ask a question or report a problem](https://github.com/wangkant/personagent/issues/new/choose)

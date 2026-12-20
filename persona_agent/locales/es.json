@@ -483,5 +483,7 @@
 "Paste a key instead.": "Pegue una clave en su lugar.",
 "New chats on {name} wait for your approval: whoever writes to the bot receives a short code, and `{list}` shows the requests. To answer everyone without approval instead, run `{open}`.": "Los chats nuevos de {name} esperan su aprobación: quien escriba al bot recibe un código corto, y `{list}` muestra las solicitudes. Para responder a todos sin aprobación, ejecute `{open}`.",
 "  it searched the web first": "  antes de responder, buscó en la web",
-"  it used the tool {name} first": "  antes de responder, usó la herramienta {name}"
+"  it used the tool {name} first": "  antes de responder, usó la herramienta {name}",
+"The reply style file {path} cannot be read ({why}). Correct it or move it elsewhere, then start again.": "No se puede leer el archivo de estilo de respuesta {path} ({why}). Corríjalo o muévalo a otro lugar y vuelva a iniciar.",
+"The trial's own file {path} is damaged; the live bot is not affected. Delete the folder {folder} to start the trial clean.": "El archivo {path}, propio de la prueba, está dañado; el bot en producción no se ve afectado. Elimine la carpeta {folder} para empezar la prueba de cero."
 }

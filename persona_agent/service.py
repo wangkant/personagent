@@ -79,8 +79,18 @@ def _systemd_path(path: Path) -> str:
     return str(path).replace("%", "%%")
 
 
+def _path() -> str:
+    """The PATH of the terminal that installs the service. launchd and systemd
+    start with a short one of their own, where the programs a tool needs
+    (uvx, npx) are not found although the terminal finds them."""
+    path = os.environ.get("PATH", "")
+    # Nothing a unit line or a plist string cannot carry.
+    return "" if any(ord(char) < 32 for char in path) else path
+
+
 def unit(home: Path) -> str:
     argv, cwd = command(home)
+    path = _path()
     return "\n".join([
         "[Unit]",
         f"Description=personagent ({_systemd_path(Path(home).resolve())})",
@@ -91,6 +101,9 @@ def unit(home: Path) -> str:
         f"WorkingDirectory={_systemd_path(cwd)}",
         "ExecStart=" + " ".join(_systemd_word(word) for word in argv),
         "Environment=PYTHONUNBUFFERED=1",
+        # % would be expanded here too; $ is expanded in ExecStart only.
+        *(['Environment="PATH=' + path.replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"') + '"']
+          if path else []),
         # The log and every file it writes stay readable by this user only.
         "UMask=0077",
         "Restart=on-failure",
@@ -137,11 +150,13 @@ def label(home: Path) -> str:
 def plist(home: Path) -> bytes:
     argv, cwd = command(home)
     log = str(log_path(home))
+    path = _path()
     return plistlib.dumps({
         "Label": label(home),
         "ProgramArguments": argv,
         "WorkingDirectory": str(cwd),
-        "EnvironmentVariables": {"PYTHONUNBUFFERED": "1", "PERSONAGENT_SERVICE": "launchd"},
+        "EnvironmentVariables": {"PYTHONUNBUFFERED": "1", "PERSONAGENT_SERVICE": "launchd",
+                                 **({"PATH": path} if path else {})},
         "RunAtLoad": True,
         # Started again when it ends with an error, not after a clean stop.
         "KeepAlive": {"SuccessfulExit": False},
@@ -328,6 +343,9 @@ def _install(home: Path, kind: str, path: Path, plan: list[list[str]]) -> int:
     if kind == "macos":
         print(langs.term("A LaunchAgent runs while you are logged in: on a Mac that serves others, turn on "
                          "automatic login."))
+    if _path():
+        print(langs.term("The service keeps this terminal's PATH, so the programs your tools need are found "
+                         "there too. When PATH changes, run `personagent service install` again."))
     return 0
 
 

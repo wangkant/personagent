@@ -483,5 +483,7 @@
 "Paste a key instead.": "代わりにキーを貼り付けてください。",
 "New chats on {name} wait for your approval: whoever writes to the bot receives a short code, and `{list}` shows the requests. To answer everyone without approval instead, run `{open}`.": "{name} の新しいチャットはあなたの承認を待ちます。ボットにメッセージを送った人には短いコードが届き、`{list}` で申請を確認できます。代わりに承認なしで全員に返信するには、`{open}` を実行してください。",
 "  it searched the web first": "  返信の前にウェブ検索をしました",
-"  it used the tool {name} first": "  返信の前にツール {name} を使いました"
+"  it used the tool {name} first": "  返信の前にツール {name} を使いました",
+"The reply style file {path} cannot be read ({why}). Correct it or move it elsewhere, then start again.": "返信スタイルのファイル {path} を読み込めません（{why}）。修正するか別の場所へ移動してから、もう一度起動してください。",
+"The trial's own file {path} is damaged; the live bot is not affected. Delete the folder {folder} to start the trial clean.": "試用専用のファイル {path} が破損しています。本番のボットには影響ありません。フォルダー {folder} を削除すると、試用を最初から始められます。"
 }

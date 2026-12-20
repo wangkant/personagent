@@ -18,7 +18,17 @@ irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 | ie
 curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | sh
 ```
 
-首次运行需要几分钟。安装程序会安装并打开 personagent；在 Windows 上还会在桌面和开始菜单中添加 personagent 图标，在 macOS 上会在桌面放置 `personagent.command`，在 Linux 上会在应用程序菜单中添加一项。PyPI 或 GitHub 访问不畅时，安装程序会自动改用中国大陆的镜像；在命令前设置 `PERSONAGENT_MIRROR=cn` 可从一开始就使用镜像，设置为 `off` 则始终不使用。如果无法访问 `raw.githubusercontent.com`，可改用 `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1` 和 `.../install.sh`，内容相同。再次运行同一条命令即可更新；运行 `uv tool uninstall personagent` 可卸载程序，主目录会保留。
+首次运行需要几分钟。安装程序会安装并打开 personagent；在 Windows 上还会在桌面和开始菜单中添加 personagent 图标，在 macOS 上会在桌面放置 `personagent.command`，在 Linux 上会在应用程序菜单中添加一项。PyPI 或 GitHub 访问不畅时，安装程序会自动改用中国大陆的镜像。如果无法访问 `raw.githubusercontent.com`，可改用 `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1` 和 `.../install.sh`，内容相同。再次运行同一条命令即可更新；运行 `uv tool uninstall personagent` 可卸载程序，主目录会保留。
+
+安装程序通过环境变量读取设置：`PERSONAGENT_MIRROR`（`cn` 表示从一开始就使用镜像，`off` 表示始终不使用）、`PERSONAGENT_VERSION=1.5.0`（安装指定的版本而不是最新版本，也可用来退回较早的版本）、`PERSONAGENT_NO_START=1`（安装完成后不打开 personagent）和 `PERSONAGENT_NO_MODIFY_PATH=1`（不修改 `PATH`）。变量必须让运行脚本的那个 shell 读到：在 Windows 上先设置变量；在 macOS 和 Linux 上写在 `sh` 之前，而不是 `curl` 之前。
+
+```powershell
+$env:PERSONAGENT_MIRROR = 'cn'; irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 | iex
+```
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | PERSONAGENT_MIRROR=cn sh
+```
 
 如已安装 Python 3.10 或更高版本，也可以从 PyPI 安装：
 
@@ -27,13 +37,20 @@ python -m pip install personagent
 personagent
 ```
 
-如已安装 [uv](https://docs.astral.sh/uv/)，可直接运行 `uvx personagent`，无需单独安装。
+在 macOS 和 Linux 上，命令是 `python3`。如果 pip 提示 `externally-managed-environment`，请改用上面的安装命令、`uv tool install personagent` 或 `pipx install personagent`。
 
-在 Windows 上，页面在独立窗口中打开。在 macOS 和 Linux 上，页面在浏览器中打开；运行 `pip install "personagent[app]"` 后也可在独立窗口中打开。
+如已安装 [uv](https://docs.astral.sh/uv/)，可直接运行 `uvx personagent`，无需单独安装。本页的命令都写成 `personagent ...`。如未安装，请在命令前加上 `uvx`。
+
+在 Windows 上，页面在独立窗口中打开。在 macOS 和 Linux 上，页面在浏览器中打开；安装可选依赖 `app` 后也可在独立窗口中打开。所用的命令取决于 personagent 的安装方式：
+
+- 通过上面的安装命令或 `uv tool install` 安装：`uv tool install --python 3.12 "personagent[app]"`。安装命令装上的 personagent 不含这项可选依赖，因此用它更新之后，请再运行一次这条命令。
+- 通过 pipx 安装：`pipx inject personagent pywebview`；在 Linux 上是 `pipx inject personagent "pywebview[qt]"`。
+- 通过 uvx 运行：每次都用 `uvx --from "personagent[app]" personagent` 启动。
+- 通过 pip 安装：`python3 -m pip install "personagent[app]"`。
 
 也可以交由 AI 编程助手完成：请其阅读 [setup-for-agents.md](setup-for-agents.md)，然后代为安装并设置 personagent。
 
-在 Windows 上也可以下载源码 ZIP，解压后双击 `start.bat`。该脚本会在文件夹中建立独立的 Python 环境（电脑上没有 Python 时会先自动获取），然后打开同一个本地页面。首次运行时，还会在桌面和开始菜单中添加 personagent 图标。
+在 Windows 上也可以下载源码 ZIP（[最新发布页](https://github.com/wangkant/personagent/releases/latest)上的「Source code (zip)」），解压后双击 `start.bat`。该脚本会在文件夹中建立独立的 Python 环境（电脑上没有 Python 时会先自动获取），然后打开同一个本地页面。首次运行时，还会在桌面和开始菜单中添加 personagent 图标。解压出的文件夹同时也是主目录，设置、角色和记忆都保存在其中，因此请解压到可以长期保留的位置。
 
 从 Git 仓库运行时，请为其单独创建一个虚拟环境：先运行 `python -m venv .venv`，再运行 `.venv/bin/python -m pip install -e .` 和 `.venv/bin/python -m persona_agent`。Windows 上的解释器是 `.venv\Scripts\python.exe`，也可以直接双击 `start.bat`。
 
@@ -79,6 +96,23 @@ QQ 机器人连接后，可在手机 QQ 的「联系人 → 机器人」中找�
 
 再次打开 personagent 即可。配置将保留，已连接的平台会自动恢复。如果 personagent 已在运行，再次打开会将其窗口切换到前台。使用期间请保持其运行：无论是点击「退出」还是关闭窗口，由其启动的进程都会一并结束；意外崩溃后残留的进程会在下次启动时清理。在 Windows 上，`personagent shortcut` 会在桌面和开始菜单中添加图标，点击即可打开，无需使用终端。同样在 Windows 上，启用「应用」视图中的「后台运行」后，关闭窗口时 personagent 将继续在通知区域图标中运行，角色照常回复消息。
 
+设置（`.env`）、角色（`persona.txt`）、记忆和平台登录信息都保存在同一个主目录中。无论以哪种方式安装（安装命令、pip、pipx、uv 或 uvx），主目录都是用户目录下的 `personagent` 文件夹，即 `~/personagent`，在 Windows 上是 `C:\Users\你的用户名\personagent`。通过源码 ZIP 或 Git 仓库运行时，主目录是该文件夹本身；使用 Docker 镜像时，主目录在 `personagent-data` 卷中。`--home 目录` 或 `AGENT_HOME` 可指定其他文件夹；如果启动 personagent 时所在的文件夹中已同时有 `.env` 和 `persona.txt`，则使用该文件夹，而不是 `~/personagent`。「应用」视图中的「你的数据」可打开主目录。确切的选用顺序见[完整手册](guide.zh-CN.md#安装和主目录)。
+
 PyPI 上发布新版本时，「开始聊天」视图会显示提示，提供更新说明的链接以及与当前安装方式对应的更新命令；如通过解压源码 ZIP 运行，提示会引导你前往发布页下载新版本源码。对于大多数安装方式，「应用」视图中的「更新并重新打开」可直接完成更新。personagent 每天最多向 pypi.org 查询一次，请求中仅包含其版本号。在 `.env` 中设置 `UPDATE_CHECK_ENABLED=false` 即可关闭此项检查。
 
-习惯使用命令行的用户可以使用 `personagent start --terminal`、`personagent init --terminal`、`personagent up`，以及 `chat`、`demo`（不需要密钥）、`run` 和 `connect` 命令。这些命令会保留现有的 `.env`、修改过的人设和已学到的记忆。其他平台的接入方法请参阅[完整手册](guide.zh-CN.md)。
+如通过解压源码 ZIP 运行，更新时请先退出 personagent，把新 ZIP 中那个文件夹里的内容复制到原文件夹并覆盖，再用 `start.bat` 重新启动。`.env`、`persona.txt`、`runtime/`、`platforms/` 和 `backups/` 不在 ZIP 中，因此设置、角色、记忆和平台登录信息都会保留。`data/` 中修改过的文件会被新版本自带的文件替换，请先另存一份。
+
+## 在终端中使用
+
+页面上的功能在终端中同样可用：
+
+- `personagent init --terminal`：在终端中以问答方式完成与页面相同的设置。
+- `personagent chat`：与角色进行模拟群聊；`personagent chat --dm` 改为一对一私聊。在这里学到的内容与正式运行的角色分开保存。
+- `personagent demo`：播放预设脚本的演示，不需要密钥。
+- `personagent doctor`：检查配置及其依赖的每个服务。遇到问题时请先运行它。
+
+`personagent start --terminal` 以终端菜单代替页面；`personagent up`、`run` 和 `connect` 用于不使用页面的场合，例如在服务器上运行。这些命令都会保留现有的 `.env`、修改过的人设和已学到的记忆。全部命令以及其他平台的接入方法见[完整手册](guide.zh-CN.md#终端命令)。
+
+## 提问与反馈
+
+遇到问题时，在页面上打开「应用」并点击「开始检查」，或在终端中运行 `personagent doctor`。常见原因见手册的[常见问题](guide.zh-CN.md#常见问题)。如需提问或反馈，请[新建 issue](https://github.com/wangkant/personagent/issues/new/choose)，并从四个表单中选择一个：「Question」（提问）、「Bug report」（功能异常）、「Persona report」（角色说了不该说的话）或「Feature request」（功能建议）。

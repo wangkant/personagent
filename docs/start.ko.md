@@ -18,7 +18,17 @@ macOS에서는 터미널(응용 프로그램 > 유틸리티)을, Linux에서는 
 curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | sh
 ```
 
-처음 실행할 때는 몇 분 걸립니다. personagent를 설치하고 연 뒤, Windows에서는 바탕 화면과 시작 메뉴에 personagent 아이콘을, macOS에서는 바탕 화면에 `personagent.command`를, Linux에서는 애플리케이션 메뉴에 항목을 만듭니다. PyPI나 GitHub 접속이 느리면 설치 프로그램이 자동으로 중국 본토의 미러를 사용합니다. 명령 앞에 `PERSONAGENT_MIRROR=cn`을 붙이면 처음부터 미러를 사용하고, `off`로 하면 사용하지 않습니다. `raw.githubusercontent.com` 자체에 접속할 수 없다면 같은 두 파일이 `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1`과 `.../install.sh`에서도 제공됩니다. 업데이트하려면 같은 줄을 다시 실행하고, 프로그램을 제거하려면 `uv tool uninstall personagent`를 실행하십시오. personagent 폴더는 그대로 남습니다.
+처음 실행할 때는 몇 분 걸립니다. personagent를 설치하고 연 뒤, Windows에서는 바탕 화면과 시작 메뉴에 personagent 아이콘을, macOS에서는 바탕 화면에 `personagent.command`를, Linux에서는 애플리케이션 메뉴에 항목을 만듭니다. PyPI나 GitHub 접속이 느리면 설치 프로그램이 자동으로 중국 본토의 미러를 사용합니다. `raw.githubusercontent.com` 자체에 접속할 수 없다면 같은 두 파일이 `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1`과 `.../install.sh`에서도 제공됩니다. 업데이트하려면 같은 줄을 다시 실행하고, 프로그램을 제거하려면 `uv tool uninstall personagent`를 실행하십시오. personagent 폴더는 그대로 남습니다.
+
+설치 프로그램의 설정은 환경 변수로 지정합니다. `PERSONAGENT_MIRROR`(`cn`이면 처음부터 미러를 사용하고, `off`이면 사용하지 않습니다), `PERSONAGENT_VERSION=1.5.0`(최신 버전 대신 지정한 버전을 설치하며, 이전 버전으로 되돌릴 때도 씁니다), `PERSONAGENT_NO_START=1`(끝난 뒤 personagent를 열지 않습니다), `PERSONAGENT_NO_MODIFY_PATH=1`(`PATH`를 바꾸지 않습니다)이 있습니다. 변수는 스크립트를 실행하는 셸에 전달되어야 합니다. Windows에서는 변수를 먼저 설정하고, macOS와 Linux에서는 `curl` 앞이 아니라 `sh` 앞에 적으십시오.
+
+```powershell
+$env:PERSONAGENT_MIRROR = 'cn'; irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 | iex
+```
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | PERSONAGENT_MIRROR=cn sh
+```
 
 Python 3.10 이상이 이미 설치되어 있다면 대신 PyPI에서 설치할 수도 있습니다.
 
@@ -27,13 +37,20 @@ python -m pip install personagent
 personagent
 ```
 
-[uv](https://docs.astral.sh/uv/)가 있으면 `uvx personagent`로 따로 설치하지 않고 실행할 수 있습니다.
+macOS와 Linux에서는 명령이 `python3`입니다. pip가 `externally-managed-environment`라고 답하면 대신 위의 설치 줄, `uv tool install personagent` 또는 `pipx install personagent`를 사용하십시오.
 
-Windows에서는 페이지가 전용 창에서 열립니다. macOS와 Linux에서는 브라우저에서 열리고, `pip install "personagent[app]"`을 설치하면 거기서도 창으로 열 수 있습니다.
+[uv](https://docs.astral.sh/uv/)가 있으면 `uvx personagent`로 따로 설치하지 않고 실행할 수 있습니다. 이 페이지는 명령을 `personagent ...`로 적습니다. 설치하지 않았다면 앞에 `uvx`를 붙이십시오.
+
+Windows에서는 페이지가 전용 창에서 열립니다. macOS와 Linux에서는 브라우저에서 열리고, 선택적 의존성 `app`을 설치하면 거기서도 창으로 열립니다. 이를 위한 명령은 personagent를 설치한 방식에 따라 다릅니다.
+
+- 위의 설치 줄 또는 `uv tool install`로 설치한 경우: `uv tool install --python 3.12 "personagent[app]"`. 설치 줄은 이 선택적 의존성 없이 personagent를 설치하므로, 그 줄로 업데이트한 뒤에는 이 명령을 다시 실행하십시오.
+- pipx로 설치한 경우: `pipx inject personagent pywebview`. Linux에서는 `pipx inject personagent "pywebview[qt]"`.
+- uvx로 실행하는 경우: 매번 `uvx --from "personagent[app]" personagent`로 시작하십시오.
+- pip로 설치한 경우: `python3 -m pip install "personagent[app]"`.
 
 코딩 어시스턴트에게 설정을 맡길 수도 있습니다. [setup-for-agents.md](setup-for-agents.md)를 읽고 personagent를 설정해 달라고 요청하십시오.
 
-Windows에서는 소스 ZIP을 내려받아 압축을 풀고 `start.bat`을 더블 클릭해도 됩니다. 폴더 안에 전용 Python 환경을 만들고(컴퓨터에 Python이 없으면 먼저 Python을 가져옵니다) 같은 페이지를 엽니다. 처음 실행할 때는 바탕 화면과 시작 메뉴에 personagent 아이콘도 만듭니다.
+Windows에서는 소스 ZIP([최신 릴리스](https://github.com/wangkant/personagent/releases/latest)의 **Source code (zip)**)을 내려받아 압축을 풀고 `start.bat`을 더블 클릭해도 됩니다. 폴더 안에 전용 Python 환경을 만들고(컴퓨터에 Python이 없으면 먼저 Python을 가져옵니다) 같은 페이지를 엽니다. 처음 실행할 때는 바탕 화면과 시작 메뉴에 personagent 아이콘도 만듭니다. 압축을 푼 폴더가 곧 personagent 폴더이며 설정, 캐릭터, 기억이 그 안에 저장되므로, 계속 둘 수 있는 위치에 압축을 푸십시오.
 
 클론에서 실행하려면 전용 venv를 만드십시오. `python -m venv .venv`를 실행한 다음 `.venv/bin/python -m pip install -e .`와 `.venv/bin/python -m persona_agent`를 실행합니다. Windows의 인터프리터는 `.venv\Scripts\python.exe`이고, `start.bat`을 더블 클릭해도 됩니다.
 
@@ -79,6 +96,23 @@ QR 코드가 만료되면 새로 요청하십시오. 다운로드가 실패하�
 
 personagent를 다시 여십시오. 설정은 그대로 있고, 연결된 플랫폼은 자동으로 다시 시작됩니다. 이미 실행 중이면 다시 열면 그 창이 다시 앞으로 나옵니다. 쓰는 동안에는 열어 두십시오. **종료**를 클릭하든 창을 닫든 시작한 프로세스는 함께 멈추고, 충돌로 남은 것은 다음 시작 때 정리됩니다. Windows에서는 `personagent shortcut`으로 바탕 화면과 시작 메뉴에 아이콘을 만들 수 있고, 그 아이콘으로 터미널 없이 열 수 있습니다. 또한 Windows에서는 앱 보기의 **백그라운드 실행**을 사용하면 창을 닫아도 personagent가 알림 영역의 아이콘으로 계속 실행되며, 캐릭터도 계속 답장합니다.
 
+설정(`.env`), 캐릭터(`persona.txt`), 기억, 플랫폼 로그인 정보는 하나의 personagent 폴더에 저장됩니다. 설치 프로그램, pip, pipx, uv, uvx 중 무엇으로 설치했든 이 폴더는 사용자 폴더 안의 `personagent` 폴더, 즉 `~/personagent`(Windows에서는 `C:\Users\<사용자 이름>\personagent`)입니다. 소스 ZIP이나 클론에서 실행하는 사본은 그 폴더 자체를 사용하고, Docker 이미지는 `personagent-data` 볼륨을 사용합니다. `--home DIR` 또는 `AGENT_HOME`으로 다른 폴더를 지정할 수 있으며, `.env`와 `persona.txt`가 모두 이미 있는 폴더에서 personagent를 시작하면 `~/personagent` 대신 그 폴더를 사용합니다. 앱 보기의 **데이터**에서 이 폴더를 열 수 있습니다. 정확한 순서는 [전체 가이드](guide.ko.md#설치와-personagent-폴더)에 있습니다.
+
 PyPI에 새 버전이 나오면 **채팅** 화면에 릴리스 노트 링크와, 이 사본을 설치한 방식에 맞는 업데이트 명령이 표시됩니다. 소스 ZIP에서 푼 사본에는 대신 릴리스 페이지에서 새 소스를 내려받는 링크가 나옵니다. 대부분의 설치 방식에서는 앱 보기의 **업데이트 후 다시 열기**로 업데이트를 설치할 수 있습니다. personagent는 pypi.org에 많아야 하루 한 번 물어보고, 요청에는 버전 번호만 담깁니다. 확인을 끄려면 `.env`에 `UPDATE_CHECK_ENABLED=false`를 설정하십시오.
 
-명령줄이 더 좋다면 `personagent start --terminal`, `personagent init --terminal`, `personagent up`, 또는 `chat`, `demo`(키 불필요), `run`, `connect` 명령을 쓰십시오. 기존 `.env`, 수정한 페르소나, 학습한 기억은 유지됩니다. 다른 플랫폼은 [전체 가이드](guide.ko.md)에서 다룹니다.
+소스 ZIP에서 푼 사본을 업데이트하려면 personagent를 종료하고, 새 ZIP 안에 있는 폴더의 내용을 기존 폴더에 덮어써서 복사한 다음 `start.bat`으로 다시 시작하십시오. `.env`, `persona.txt`, `runtime/`, `platforms/`, `backups/`는 ZIP에 들어 있지 않으므로 설정, 캐릭터, 기억, 플랫폼 로그인 정보는 그대로 남습니다. `data/`에서 수정한 파일은 함께 제공되는 파일로 바뀌므로 먼저 다른 곳에 복사해 두십시오.
+
+## 터미널에서 사용하기
+
+페이지에서 하는 일은 터미널에서도 모두 할 수 있습니다.
+
+- `personagent init --terminal`은 페이지와 같은 설정 질문을 터미널에서 묻습니다.
+- `personagent chat`은 캐릭터와 하는 연습용 그룹 채팅이고, `personagent chat --dm`은 일대일 채팅입니다. 여기서 학습한 내용은 실제로 운영하는 캐릭터와 따로 보관됩니다.
+- `personagent demo`는 스크립트 데모를 재생하며 키가 필요 없습니다.
+- `personagent doctor`는 설정과 의존하는 모든 서비스를 확인합니다. 문제가 생기면 먼저 이 명령을 실행하십시오.
+
+`personagent start --terminal`은 페이지 대신 터미널에 메뉴를 보여 줍니다. `personagent up`, `run`, `connect`는 서버처럼 페이지 없이 실행할 때 씁니다. 어느 명령이든 기존 `.env`, 수정한 페르소나, 학습한 기억은 유지됩니다. 모든 명령과 다른 플랫폼은 [전체 가이드](guide.ko.md#터미널-명령)에서 다룹니다.
+
+## 질문과 문제 보고
+
+문제가 생기면 페이지에서 **앱**을 열고 **점검 시작**을 클릭하거나, 터미널에서 `personagent doctor`를 실행하십시오. 흔한 원인은 가이드의 [문제 해결](guide.ko.md#문제-해결)에 있습니다. 질문하거나 보고하려면 [새 issue](https://github.com/wangkant/personagent/issues/new/choose)를 열고 네 가지 양식 중 하나를 고르십시오. **Question**(질문), **Bug report**(작동하지 않는 문제), **Persona report**(캐릭터가 하지 말았어야 할 말을 한 경우), **Feature request**(기능 제안)가 있습니다.

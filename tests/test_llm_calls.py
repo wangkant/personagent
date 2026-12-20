@@ -1980,3 +1980,202 @@ def test_the_busy_warning_names_no_switch_without_a_backup(caplog) -> None:
         check("one warning that names no switch and says what to set",
               len(lines) == 1 and "fall back to" not in lines[0]
               and "LLM_FALLBACK_MODEL" in lines[0], repr(lines))
+
+
+# ---------------------------------------------------------------------------
+# The network path, and what a failed call tells its caller
+# ---------------------------------------------------------------------------
+
+class _Raw:
+    """Fake `agent._http`: every POST gets one answer as raw text, fixed or
+    chosen by the payload; `asked` keeps how each client was asked for and
+    `models` which model each POST named."""
+
+    def __init__(self, status: int, text) -> None:
+        self.status, self.text = status, text
+        self.asked, self.models = [], []
+
+    def __call__(self, **kw):
+        self.asked.append(kw)
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def post(self, url, headers=None, json=None):
+        self.models.append(json["model"])
+        text = self.text(json) if callable(self.text) else self.text
+        return httpx.Response(self.status, text=text,
+                              request=httpx.Request("POST", url, headers=headers))
+
+
+_OK_BODY = '{"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]}'
+
+
+async def _failure(agent: Agent, model: str = "m") -> BaseException | None:
+    try:
+        await agent._call_llm("sys", [{"role": "user", "content": "hi"}],
+                              model=model, max_tokens=50, enable_search=False)
+    except Exception as error:
+        return error
+    return None
+
+
+def test_a_socks_proxy_in_the_environment_still_builds_a_client(tmp: Path, monkeypatch) -> None:
+    """The line a proxy app gives its user to paste sets ALL_PROXY to a SOCKS
+    address. Without the `socks` extra httpx raised an ImportError at its
+    first client, so setup and the doctor (urllib) passed and every chat
+    failed. Skipped where the environment predates the extra."""
+    import pytest
+
+    pytest.importorskip("socksio")
+    for name in ("ALL_PROXY", "all_proxy"):
+        monkeypatch.setenv(name, "socks5://127.0.0.1:1")
+    agent = isolated_agent(tmp)
+    check("a client is built", agent._http(timeout=1) is not None)
+
+
+def test_the_package_asks_for_httpx_with_socks() -> None:
+    import re
+
+    text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    block = re.search(r"^dependencies = \[(.*?)^\]", text, re.MULTILINE | re.DOTALL).group(1)
+    lines = [ln for ln in re.findall(r'^\s*"([^"]+)",', block, re.MULTILINE)
+             if ln.startswith("httpx")]
+    check("httpx is installed with its socks extra", lines == ["httpx[socks]>=0.27,<1"], repr(lines))
+
+
+async def test_a_model_on_this_computer_is_asked_without_the_proxy(tmp: Path) -> None:
+    """httpx has no localhost bypass, and on macOS and Windows it reads the
+    system's proxy too: Ollama behind a proxy app answered setup and the
+    doctor, which go direct, and then failed every chat."""
+    from persona_agent.endpoints import is_loopback
+
+    for n, (base, direct) in enumerate((
+            ("http://localhost:11434/v1", True), ("http://127.0.0.1:1234", True),
+            ("http://[::1]:8080/v1", True), ("http://ollama.localhost:11434", True),
+            ("https://openrouter.ai/api/v1", False),
+            ("https://localhost.example/v1", False), ("http://192.168.1.20:11434", False))):
+        check(f"{base} is on this computer: {direct}", is_loopback(base) is direct)
+        agent = make_agent(tmp / str(n), base)
+        http = _Raw(200, _OK_BODY)
+        agent._http = http
+        check(f"{base} answers", await _gate(agent) == "ok")
+        trusted = [kw.get("trust_env", True) for kw in http.asked]
+        check(f"{base}: the environment's proxy is {'left out' if direct else 'kept'}",
+              trusted == [not direct], repr(http.asked))
+    check("no address is not this computer", not is_loopback("") and not is_loopback("localhost"))
+
+
+async def test_a_local_embedding_model_is_asked_without_the_proxy(tmp: Path) -> None:
+    body = '{"data": [{"index": 0, "embedding": [1.0, 0.0]}]}'
+    for n, (base, direct) in enumerate((("http://localhost:11434/v1", True),
+                                        ("https://embed.example/v1", False))):
+        agent = isolated_agent(tmp / str(n), embedding_model="e", embedding_base_url=base)
+        http = _Raw(200, body)
+        agent._http = http
+        vectors = await agent._embed(["hi"], 5.0)
+        check(f"{base} answers", len(vectors) == 1)
+        check(f"{base}: asked {'directly' if direct else 'as any host'}",
+              [kw.get("trust_env", True) for kw in http.asked] == [not direct], repr(http.asked))
+
+
+async def test_a_web_page_where_the_model_should_be_is_named_and_not_asked_again(
+        tmp: Path) -> None:
+    """A 200 that is a page (LLM_BASE_URL at a website, a network's sign-in
+    page, a proxy's notice) was a JSONDecodeError, retried with backoff and
+    then shown as "Expecting value: line 1 column 1 (char 0)"."""
+    from persona_agent.llm import UnreadableAnswer
+
+    agent = make_agent(tmp, "https://llm.example/v1")
+    agent.api_max_retries = 2
+    http = _Raw(200, "<!DOCTYPE html>\n<html><body>Sign in to the network</body></html>")
+    agent._http = http
+    error = await _failure(agent)
+    check("the failure says what answered",
+          isinstance(error, UnreadableAnswer) and error.page
+          and str(error) == "llm.example answered with a web page, not a model's answer",
+          repr(error))
+    check("still a ValueError, as the JSON error it replaces was", isinstance(error, ValueError))
+    check("a page is asked once: it would answer the same again",
+          http.models == ["m"], repr(http.models))
+    check("it carries the status it came with", error.status_code == 200)
+
+    two = _two_model_agent(tmp / "two")
+    http = _Raw(200, lambda p: "<html></html>" if p["model"] == "primary" else _OK_BODY)
+    two._http = http
+    out = await two._call_llm("sys", [{"role": "user", "content": "hi"}],
+                              model="primary", max_tokens=50, enable_search=False)
+    check("a backup model is still asked", out == "ok"
+          and http.models == ["primary", "fallback"], repr((out, http.models)))
+
+    blank = make_agent(tmp / "blank", "https://llm.example:443/v1")
+    http = _Raw(200, "  \n")
+    blank._http = http
+    error = await _failure(blank)
+    check("a blank answer is named too, without its port read as a status",
+          isinstance(error, UnreadableAnswer) and not error.page
+          and str(error) == "llm.example answered with text that is not JSON", repr(error))
+    check("...and stays worth a retry", Agent._classify_api_error(error) == "transient")
+
+
+async def test_a_failed_call_carries_the_providers_own_words(tmp: Path) -> None:
+    """What the caller prints: the provider's sentence on one line, and the
+    status beside it. Never the body itself, never the key."""
+    from persona_agent.llm import _status_of, provider_reason
+
+    daily = ('{"error": {"message": "Rate limit exceeded: free-models-per-day. Add 10 credits '
+             'to unlock 1000 free model requests per day", "code": 429, "metadata": {"headers": '
+             '{"X-RateLimit-Remaining": "0"}, "provider_name": null}}, "user_id": "user_1"}')
+    upstream = ('{"error": {"message": "Provider returned error", "code": 429, "metadata": '
+                '{"raw": "m:free is temporarily rate-limited upstream.\\nPlease retry shortly.", '
+                '"provider_name": "Stub"}}}')
+    nested = ('{"error": {"message": "Provider returned error", "code": 400, "metadata": '
+              '{"raw": "{\\"error\\": {\\"message\\": \\"Developer instruction is not enabled\\"}}"}}}')
+    for status, body, said in (
+            (429, daily, "Rate limit exceeded: free-models-per-day. Add 10 credits to unlock "
+                         "1000 free model requests per day"),
+            (429, upstream, "Provider returned error: m:free is temporarily rate-limited "
+                            "upstream. Please retry shortly."),
+            (400, nested, "Provider returned error: Developer instruction is not enabled"),
+            (402, '{"error": {"message": "Insufficient credits. Add more using '
+                  'https://openrouter.ai/settings/credits", "code": 402}}',
+             "Insufficient credits. Add more using https://openrouter.ai/settings/credits"),
+            (404, '{"error": "model \\"x\\" not found, try pulling it first"}',
+             'model "x" not found, try pulling it first'),
+            (400, '[{"error": {"code": 400, "message": "API key not valid.", "status": "INVALID_ARGUMENT"}}]',
+             "API key not valid."),
+            (422, '{"detail": "Unknown field"}', "Unknown field"),
+            (404, "<html><body>404 page not found</body></html>", ""),
+            (502, "", ""),
+            (500, '{"error": {"message": 17}}', "")):
+        agent = make_agent(tmp / f"{status}-{len(body)}", "https://llm.example/v1")
+        agent._http = _Raw(status, body)
+        error = await _failure(agent)
+        check(f"{status} {body[:40]!r}: the status", _status_of(error) == status, repr(error))
+        check(f"{status} {body[:40]!r}: the provider's words",
+              provider_reason(error) == said, repr(provider_reason(error)))
+
+    agent = make_agent(tmp / "key", "https://llm.example/v1")
+    agent.api_key = "sk-test-0123456789abcdef"
+    agent._http = _Raw(401, '{"error": {"message": "Incorrect API key provided: '
+                            'sk-test-0123456789abcdef\\u0007\\u001b[31m. Find yours at the console."}}')
+    said = provider_reason(await _failure(agent))
+    check("a key the provider echoes is not repeated", "sk-test" not in said and "***" in said, said)
+    check("...nor are control characters", said.isprintable() and "\n" not in said, repr(said))
+
+    agent._http = _Raw(200, '{"error": {"code": 402, "message": "Insufficient credits for '
+                            'sk-test-0123456789abcdef"}}')
+    error = await _failure(agent)
+    check("an error inside a 200 is read the same way",
+          _status_of(error) == 402 and provider_reason(error) == "Insufficient credits for ***",
+          repr((error, provider_reason(error))))
+
+    agent._http = _Raw(400, '{"error": {"message": "' + "long " * 200 + '"}}')
+    said = provider_reason(await _failure(agent))
+    check("a long explanation is clipped", len(said) == 300 and said.endswith("..."), str(len(said)))
+    check("another kind of failure has no provider's words",
+          provider_reason(httpx.ConnectError("refused")) == "" and provider_reason(ValueError("x")) == "")

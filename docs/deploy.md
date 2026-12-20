@@ -736,12 +736,20 @@ add any proxy or tunnel, even on one host.
 ## Costs
 
 - **Probes spend credit.** `personagent doctor` and `/health/details` send one
-  tiny chat completion to each model where the agent sends work: group and
-  private replies, the web search decision, the reaction judge (while
-  `REACT_LEARN_ENABLED` is on), self-review (while `EVAL_ENABLED` is on) and
-  vision. They also send one embedding if `EMBEDDING_MODEL` is set, and one
-  Tavily search if `TAVILY_API_KEY` is set. `/health` and the settings and
-  ledger checks are free.
+  tiny chat completion for each job they check, not one for each model:
+  private replies, group replies, the web search decision and the reaction
+  judge (while `REACT_LEARN_ENABLED` is on) send one each, even when they
+  share a model. With the default settings that is four requests to
+  `LLM_MODEL` on every run. On a free model they count toward the daily
+  limit, which is 50 requests on OpenRouter's free models, and the model-use
+  tally below does not include them. Learning decisions (while
+  `PROMOTE_JUDGE_ENABLED` and `PROMOTE_AUTO_ENABLED` are on) and the review
+  of its own replies (while `EVOLVE_AUTO_ENABLED` is on) send one more each
+  only when no reply, reaction or learning check before them has asked the
+  same model. Self-review (while `EVAL_ENABLED` is on) and vision, when it is
+  set up, send one each. A run also sends one embedding if `EMBEDDING_MODEL`
+  is set, and one Tavily search if `TAVILY_API_KEY` is set. `/health` and the
+  settings and ledger checks are free.
 - **Model use is counted.** Every model request is tallied per model and per
   day from the usage the provider reports, with the cost where the provider
   reports it. `personagent doctor` prints today and the last 7 days, and the
@@ -799,6 +807,10 @@ the agent, [Activity](guide.md#activity) shows whether messages arrive
 and why it stayed quiet. On a server, read the service log, and use
 `personagent learned` for what it has learned.
 
+If no chat platform is connected and you use only the local page or
+`personagent chat`, start with [Troubleshooting](guide.md#troubleshooting) in
+the user guide instead.
+
 1. **Nothing reaches it.** On the local page, check that the platform is
    listed as connected, and read `runtime/desktop/direct.log` or
    `astrbot.log`. The QQ official bot must be in the group, and QQ decides
@@ -808,12 +820,12 @@ and why it stayed quiet. On a server, read the service log, and use
    `excluded_platforms`. The Satori and Matrix connectors have their own
    allowlists in their `.env`. See their READMEs. In this case the chat
    never appears in Activity.
-2. **The agent is off.** The banner at `personagent run` says `agent: OFF`,
-   gives the reason and the fix. With no `LLM_API_KEY`, add a key on the
-   local page (or set `LLM_API_KEY`) and restart. With `AGENT_ENABLED=false`,
-   set it to `true` in `<home>/.env` and restart. Until then every event gets
-   `owned: false`, and the first one logs a single ERROR line with the same
-   advice.
+2. **The agent is off.** The `agent:` line of the `personagent run` banner
+   reads `OFF:`, followed by the reason and the fix. With no `LLM_API_KEY`,
+   add a key on the local page (or set `LLM_API_KEY`) and restart. With
+   `AGENT_ENABLED=false`, set it to `true` in `<home>/.env` and restart. Until
+   then every event gets `owned: false`, and the first one logs a single
+   ERROR line with the same advice.
 3. **AstrBot's own model answers instead.** The plugin fell back because the
    request failed, personagent turned the message away (item 5), or the
    agent is off (item 2). AstrBot's log shows `refusing unsafe
@@ -845,9 +857,9 @@ and why it stayed quiet. On a server, read the service log, and use
    admin's approval".
 6. **The model call fails.** A rejected key (401 or 403) or an empty balance
    (402 or an exhausted quota) logs one ERROR line naming the provider host
-   and the setting to fix. Run `personagent doctor`. It sends a tiny request
-   to each model endpoint and shows the status, which also catches a wrong
-   `LLM_BASE_URL` or `LLM_MODEL`. When the main model times out or the
+   and the setting to fix. Run `personagent doctor`. It sends a few tiny
+   requests (see [Costs](#costs)) and shows each status, which also catches a
+   wrong `LLM_BASE_URL` or `LLM_MODEL`. When the main model times out or the
    connection drops and `LLM_FALLBACK_MODEL` names a different model, the
    call moves to the fallback at once, so the turn is still answered within
    its time budget. An error that a provider sends inside a normal response,
@@ -879,6 +891,12 @@ and why it stayed quiet. On a server, read the service log, and use
     `personagent learned rebuild`. The hash is in the candidate's scope in
     `personagent learned show <id>`. Moving `AGENT_LANG` between Chinese and any
     other language also switches to the other learned files in `runtime/`.
+
+If none of these is the cause,
+[open an issue](https://github.com/wangkant/personagent/issues/new/choose):
+"Bug report" when something does not work, "Question" when you are not sure
+it is a bug. Include the output of `personagent doctor`, and check it for
+keys and account ids before you paste it.
 
 Errors from `/v1/events` are listed below. The AstrBot plugin logs the
 message, and `code` is the stable field a client can branch on.

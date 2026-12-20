@@ -14,6 +14,7 @@ import httpx
 import pytest
 
 from persona_agent import chat, demo, evidence, paths
+from persona_agent.llm import UnreadableAnswer
 from persona_agent.textproc import TextProcessing
 
 NOVA = "Nova"
@@ -388,6 +389,11 @@ async def test_a_failed_judge_call_is_not_an_unreadable_verdict(tmp: Path) -> No
     (httpx.ConnectError("All connection attempts failed"), "unreachable",
      "could not reach the model provider"),
     (ValueError("boom\nsecond line"), "other", "(ValueError: boom)"),
+    # A 200 that is no model's answer: a web page is the address or the network, a blank the provider.
+    (UnreadableAnswer("https://api.example.test/v1/chat/completions", "<!DOCTYPE html><html>"),
+     "unreachable", "could not reach the model provider; check LLM_BASE_URL and the network"),
+    (UnreadableAnswer("https://api.example.test/v1/chat/completions", ""), "server",
+     "the model provider had an error; try again in a moment"),
 ])
 def test_model_failures_read_as_one_short_line(exc, kind, said) -> None:
     failure = chat.describe_failure(exc)
@@ -625,3 +631,84 @@ def test_a_decided_item_names_the_character_or_the_time_limit() -> None:
         "set aside after a long time without a new reaction")
     assert chat.decided_reason("en", cand("rejected", actor="dashboard", reason="x")) == ""
     assert chat.decided_reason("en", cand("promoted", actor="auto", reason="2 events")) == ""
+
+
+def test_a_damaged_card_or_state_file_is_one_sentence_that_names_it(
+        tmp: Path, monkeypatch, capsys) -> None:
+    """persona.card.json is edited by hand; one stray comma ended the chat in
+    a traceback that named no file. The card is in the home folder, so its
+    sentence must not send anyone to delete the trial."""
+    import json
+
+    monkeypatch.setenv("LLM_API_KEY", "k")
+    monkeypatch.delenv("PERSONA_CARD_FILE", raising=False)
+    with demo.throwaway_home(str(tmp)) as root:
+        state = root / "runtime" / chat.TRIAL_DIR
+        card = root / "persona.card.json"
+        card.write_text('{"aliases": ["Lu",]}', encoding="utf-8")
+        for lang, start in (("en", f"The reply style file {card} cannot be read ("),
+                            ("zh", f"回复风格文件 {card} 无法读取（")):
+            with pytest.raises(SystemExit) as stop:
+                chat.build_agent(lang, 1)
+            err = capsys.readouterr().err
+            assert stop.value.code == 1
+            assert err.startswith(start) and err.count("\n") == 1, err
+            assert "Traceback" not in err and str(state) not in err, err
+        card.unlink()
+
+        state.mkdir(parents=True, exist_ok=True)
+        for name in ("teacher_stats.json", "seen_msg_ids.json", "stickers.json"):
+            (state / name).write_text("", encoding="utf-8")
+            with pytest.raises(SystemExit) as stop:
+                chat.build_agent("en", 1)
+            assert stop.value.code == 1
+            assert capsys.readouterr().err.strip() == (
+                f"The trial's own file {state / name} is damaged; the live bot is not "
+                f"affected. Delete the folder {state} to start the trial clean.")
+            (state / name).unlink()
+
+        # Any other JSON error is not the trial's file: it keeps its traceback.
+        def broken(settings):
+            raise json.JSONDecodeError("Expecting value", "", 0)
+        monkeypatch.setattr(chat, "Agent", broken)
+        with pytest.raises(json.JSONDecodeError):
+            chat.build_agent("en", 1)
+        assert capsys.readouterr().err == ""
+    assert "AGENT_RUNTIME_DIR" not in os.environ
+
+
+def test_an_env_file_that_is_not_utf8_is_one_sentence(tmp: Path, monkeypatch, capsys) -> None:
+    """Windows PowerShell's `>` writes UTF-16. Every command, the doctor
+    included, ended in a UnicodeDecodeError traceback from the first line
+    that read the file."""
+    import importlib.util
+
+    from persona_agent import home as homes
+    from persona_agent import langs, setup_wizard
+
+    # conftest swaps `load_env` out for the suite; this is the shipped one.
+    spec = importlib.util.spec_from_file_location("home_as_shipped", homes.__file__)
+    shipped = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shipped)
+    monkeypatch.setenv("AGENT_HOME", str(tmp))
+    env = tmp / ".env"
+    env.write_bytes("LLM_API_KEY=sk-test\nAGENT_LANG=ja\n".encode("utf-16"))
+    with pytest.raises(SystemExit) as stop:
+        shipped.load_env()
+    err = capsys.readouterr().err
+    assert stop.value.code == 2
+    assert err == (f"personagent: {env} is not saved as UTF-8, so its settings cannot be "
+                   "read. Save it as UTF-8 and run again.\n")
+    assert "sk-test" not in err
+    # The help is worded before any command runs, and asks this file for its language.
+    monkeypatch.delenv("AGENT_LANG", raising=False)
+    monkeypatch.setattr(setup_wizard, "detect_lang", lambda: "de")
+    assert langs.terminal_lang() == "de"
+
+    for name in ("TRIAL_FROM_FILE", "TRIAL_FROM_SHELL"):
+        monkeypatch.setenv(name, "shell")
+    monkeypatch.delenv("TRIAL_FROM_FILE")
+    env.write_text("TRIAL_FROM_FILE=file\nTRIAL_FROM_SHELL=file\n", encoding="utf-8")
+    assert shipped.load_env() == tmp
+    assert (os.environ["TRIAL_FROM_FILE"], os.environ["TRIAL_FROM_SHELL"]) == ("file", "shell")
+    assert shipped.FROM_ENV_FILE == {"TRIAL_FROM_FILE"}

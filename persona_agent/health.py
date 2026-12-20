@@ -279,10 +279,14 @@ def failure_sentence(error: BaseException) -> str:
     """What a failed probe means and what to check, in one sentence for
     langs.term; '' when the raw detail says more."""
     if isinstance(error, urllib.error.HTTPError):
-        host = urlsplit(error.url or "").netloc or "the service"
+        # `filename`, not `url`: an HTTPError built without a body has no `url` on Python 3.10.
+        host = urlsplit(error.filename or "").netloc or "the service"
         if error.code in (401, 403):
             return (f"{host} refused the key (HTTP {error.code}). "
                     "Check the key for this service in .env.")
+        if error.code == 402:
+            return (f"{host} says the account's balance or quota is used up (HTTP 402). "
+                    "Top up the account for this service, or use another key in .env.")
         if error.code == 404:
             return (f"{host} answered HTTP 404. "
                     "Check the address and the model name in .env.")

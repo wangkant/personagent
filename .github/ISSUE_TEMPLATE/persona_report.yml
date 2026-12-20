@@ -7,7 +7,7 @@ body:
       value: |
         A reply the bot really produced, with what a person would have said instead, is the most useful report there is. It is also the pair the learning loop uses, and it often becomes the fix directly.
 
-        If something **does not work**, use the "Bug report" form instead. If you want something it **does not do yet**, use "Feature request".
+        If something **does not work**, use the "Bug report" form instead. If you want something it **does not do yet**, use "Feature request". If you have a **question**, use "Question".
 
         Never paste API keys or tokens, or more of a real chat than the few lines needed. Redact names and IDs.
   - type: textarea
@@ -61,7 +61,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: The output of `personagent --version`.
+      description: The output of `personagent --version`. If you run it with uvx and did not install it, put `uvx` in front. The local page shows it under **App** > **Version and updates**.
       placeholder: personagent 1.5.0
     validations:
       required: true

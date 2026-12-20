@@ -6,7 +6,7 @@
 
 ## 目录
 
-- [安装和主目录](#安装和主目录)
+- [安装和主目录](#安装和主目录)：[各安装方式的更新与卸载](#各安装方式的更新与卸载)
 - [本地页面](#本地页面)：[高级设置](#高级设置) · [「应用」页](#应用页)
 - [先看演示](#先看演示)
 - [终端命令](#终端命令)：[设置](#在终端中设置) · [连接平台](#在终端中连接平台) · [聊天](#在终端中聊天) · [只启动服务](#只启动服务)
@@ -37,6 +37,7 @@ personagent
 
 | 方式 | 命令 |
 |---|---|
+| 一行安装命令，无需预先安装 Python | Windows 上在 PowerShell 中运行 `irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 \| iex`；macOS 和 Linux 上运行 `curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh \| sh`。它会下载 uv，并用 `uv tool install` 安装 personagent，详见[简明入门](start.zh-CN.md#打开-personagent) |
 | 不安装，直接运行 | `uvx personagent`（`uvx` 随 [uv](https://docs.astral.sh/uv/) 提供，uv 会自动下载合适的 Python） |
 | 安装为常驻的 `personagent` 命令 | `uv tool install personagent` 或 `pipx install personagent` |
 | Windows，使用源码 ZIP | 解压后双击 `start.bat` |
@@ -47,17 +48,44 @@ personagent
 **主目录**存放设置（`.env`）、人设（`persona.txt`）、学到的内容（`runtime/`）和聊天平台（`platforms/`）。`platforms/` 中是托管的 AstrBot 和 `direct.json`，后者保存 personagent 直接连接的平台的凭据。personagent 按以下顺序选用第一个符合条件的文件夹：
 
 1. 用 `--home 目录` 或环境变量 `AGENT_HOME` 指定的文件夹。`--home` 可放在命令之前或之后，例如 `personagent chat --home D:\bot`。使用该参数后，此后每条命令都须指定同一个目录。
-2. 从源码运行时，仓库本身。
+2. 从源码运行时，仓库本身；解压源码 ZIP 后运行时，解压出的文件夹。
 3. 当前文件夹，前提是其中同时包含 `.env` 和 `persona.txt`。
-4. 用户目录下的 `personagent` 文件夹（Windows 上是 `C:\Users\你的用户名\personagent`），首次设置时创建。
+4. 用户目录下的 `personagent` 文件夹，即 `~/personagent`，首次设置时创建。Windows 上是 `C:\Users\你的用户名\personagent`，macOS 上是 `/Users/你的用户名/personagent`，Linux 上是 `/home/你的用户名/personagent`。
+
+要确认正在使用哪个文件夹，可在本地页面打开「应用」：「你的数据」会显示其路径，并可直接打开。在终端中，`personagent run` 启动时会打印主目录，`personagent chat` 会打印其中 `runtime/trial/` 的路径。
 
 如需用同一套安装运行多个角色，请为每个角色分别设置主目录。
 
 下文的命令都写成 `personagent ...`。如未安装，请在命令前加上 `uvx`。从源码运行时改用 `.venv/bin/python -m persona_agent ...`（Windows 上是 `.venv\Scripts\python.exe -m persona_agent ...`），效果相同。
 
+### 各安装方式的更新与卸载
+
+PyPI 上有新版本时，页面、`personagent up` 和 `personagent doctor` 会给出适合当前安装方式的更新命令；`personagent chat` 不做这项检查。更新前请先退出 personagent。更新和卸载程序都不会改动主目录，但源码 ZIP 和 Git 克隆例外：程序所在的文件夹同时也是主目录。
+
+| 安装方式 | 更新 | 卸载程序 | 主目录（未另行指定时） |
+|---|---|---|---|
+| 一行安装命令，或 `uv tool install` | 再次运行安装命令，或运行 `uv tool upgrade personagent` | `uv tool uninstall personagent` | `~/personagent` |
+| `pipx install` | `pipx upgrade personagent` | `pipx uninstall personagent` | `~/personagent` |
+| `python -m pip install` | `python -m pip install -U personagent` | `python -m pip uninstall personagent` | `~/personagent` |
+| `uvx`（不安装任何内容） | `uvx personagent@latest` | 无需卸载 | `~/personagent` |
+| 源码 ZIP | 从[发布页](https://github.com/wangkant/personagent/releases)下载新版源码，手动替换程序文件，并保留文件夹中你自己的文件 | 删除该文件夹，主目录也随之删除 | 解压出的文件夹 |
+| Git 克隆 | `git pull`，然后再次运行 `.venv/bin/python -m pip install -e .` | 删除该文件夹，主目录也随之删除 | 仓库本身 |
+| [Docker](deploy.zh-CN.md#docker) | `docker compose pull && docker compose up -d` | `docker compose down` | 卷 `personagent-data`，即容器内的 `/data` |
+
+使用 uvx 时，直接运行 `uvx personagent` 会继续启动 uv 此前下载的版本。加上 `@latest` 才会获取最新版本，例如 `uvx personagent@latest chat`。运行 `uv tool install personagent` 可安装为常驻命令，主目录不变。
+
+大多数安装方式都可以在「应用」视图中直接完成更新，见[版本与更新](#版本与更新)。还需要清理的其他内容见[卸载 personagent](#卸载-personagent)。
+
 ## 本地页面
 
-`personagent`（或 `personagent start`）会启动一个只有本机能访问的页面。在 Windows 上，页面在独立窗口中打开；在 macOS 和 Linux 上则在浏览器中打开，运行 `pip install "personagent[app]"` 安装 [pywebview](https://pywebview.flowrl.com/) 后也可在独立窗口中打开（在 Linux 上会同时安装 Qt）。页面共有六个视图，在侧栏中依次为：
+`personagent`（或 `personagent start`）会启动一个只有本机能访问的页面。在 Windows 上，页面在独立窗口中打开；在 macOS 和 Linux 上则在浏览器中打开，通过可选依赖 `app` 安装 [pywebview](https://pywebview.flowrl.com/) 后也可在独立窗口中打开（在 Linux 上会同时安装 Qt）。安装该可选依赖的命令取决于 personagent 的安装方式：
+
+- 一行安装命令或 `uv tool install`：`uv tool install --python 3.12 "personagent[app]"`。一行安装命令安装的 personagent 不含该可选依赖，因此再次运行安装命令之后，需要重新执行这条命令。
+- pipx：`pipx inject personagent pywebview`，在 Linux 上是 `pipx inject personagent "pywebview[qt]"`。
+- pip：`python -m pip install "personagent[app]"`。
+- uvx：用 `uvx --from "personagent[app]" personagent` 启动。
+
+页面共有六个视图，在侧栏中依次为：
 
 - 「开始聊天」：在页面上与角色一对一聊天。回复你的，就是为各个聊天平台服务的同一个 agent。在此对话中，你的身份是管理员。角色发送的表情包和图片会显示在对话中；已不再保存的图片，其位置会显示一条简短说明。角色在回复之后发送的消息，例如回复期间所发记忆命令的答复，或角色主动发起的消息，会在「开始聊天」视图打开时于数秒内显示。这两类内容都会保留在对话记录中。模型未作出回应时，页面会在回复的位置说明这一情况，并提供「重新发送」。输入框下方的「记忆命令」列出全部[记忆命令](#教导角色)，点击其中一条即可填入输入框。「清除本页面的聊天记忆」会清除角色在本次对话及本页面此前对话中记住的全部内容，并开始新的对话；角色在已连接平台的聊天中记住的内容予以保留，此操作无法撤销。此功能依赖[「动态」](#动态)的数据。「新对话」会开始新的对话，角色记住的内容仍然保留。
 - 「动态」：角色所在的群聊和私聊、近期的发言、记住的内容以及学到的内容，见[动态](#动态)。
@@ -70,7 +98,7 @@ personagent
 
 再次运行 `personagent` 会将已打开的页面切换到前台。添加 `--browser` 改为在浏览器中打开，而不打开独立窗口；添加 `--no-browser` 则只打印链接，不打开任何窗口。在 Windows 上，`personagent shortcut` 会在桌面和开始菜单中添加图标，点击即可打开窗口，无需终端；`personagent shortcut --remove` 会删除该图标。「应用」视图也提供相同的操作。
 
-PyPI 上发布新版本时，「开始聊天」视图会显示提示，并给出适合当前安装方式的更新命令，涵盖 pip、uvx、uv tool、pipx 和 Git 克隆；如通过解压源码 ZIP 安装，提示中给出的是发布页链接。终端中也会打印相同的命令。关闭提示后，同一版本不再显示，点击版本号下方的「新版本 N」可重新打开。`personagent up` 和 `personagent doctor` 也会给出提醒。页面和 `up` 在后台检查，每天最多访问 pypi.org 一次；`doctor` 在上次结果已超过一天时立即检查。设置 `UPDATE_CHECK_ENABLED=false` 可关闭检查。「应用」视图还可直接完成更新，见[版本与更新](#版本与更新)。
+PyPI 上发布新版本时，「开始聊天」视图会显示提示，并给出适合当前安装方式的更新命令，涵盖一行安装命令、pip、uvx、uv tool、pipx 和 Git 克隆；如通过解压源码 ZIP 安装，提示中给出的是发布页链接。终端中也会打印相同的命令，各安装方式的命令见[各安装方式的更新与卸载](#各安装方式的更新与卸载)。关闭提示后，同一版本不再显示，点击版本号下方的「新版本 N」可重新打开。`personagent up` 和 `personagent doctor` 也会给出提醒。页面和 `up` 在后台检查，每天最多访问 pypi.org 一次；`doctor` 在上次结果已超过一天时立即检查。设置 `UPDATE_CHECK_ENABLED=false` 可关闭检查。「应用」视图还可直接完成更新，见[版本与更新](#版本与更新)。
 
 页面会在后台启动 agent 和已连接的平台，使用期间请保持页面窗口处于打开状态。无论是点击「退出」、按 Ctrl+C 还是直接关闭窗口，由页面启动的进程都会一并结束。有平台处于连接状态时，关闭窗口前会先询问。在 Windows 上，也可以设置为关闭窗口后继续运行，见[后台运行](#后台运行)。如果上次运行崩溃后留下了进程，下次启动时会先结束它们。
 
@@ -101,7 +129,7 @@ PyPI 上发布新版本时，「开始聊天」视图会显示提示，并给出
 - 「需检查的设置」：在 `.env` 中发现的问题，例如未填写模型密钥、personagent 无法识别的设置、空值或字节顺序标记（BOM）；
 - 「运行日志」：`runtime/desktop/` 中各日志的最后若干行（角色、AstrBot、平台连接、下载与安装、本应用、演练和最近一次更新）。可识别的密钥和令牌已隐藏，但其中可能包含聊天内容。「显示更多行」最多显示 200 行，「打开日志文件夹」可直接打开该文件夹。
 
-**模型用量。** personagent 根据模型服务返回的用量信息，按模型、按日统计自身发出的每一次模型请求：请求次数、Token 数，以及服务方提供时的费用（如 OpenRouter）。「应用」视图显示今日与近 7 日的用量，并按用途（如回复、学习、整理记忆、启动时检查模型）列出今日的请求次数；`personagent doctor` 输出合计数据，`doctor --json` 以 `model_use` 字段给出。统计保存在 `runtime/model_usage.json` 中，保留 8 天。该文件在后台写入，每分钟最多一次，personagent 停止时再写入一次，因此统计不会延迟回复。一次请求即对模型服务的一次调用，一条消息通常会产生多次请求：回复本身，有时还有是否联网搜索的判断、群聊中是否发言的判断，以及之后对回复所获反应的评判。角色每次启动（包括保存设置后的重新启动）都会增加一次模型检查。由于该文件每分钟最多写入一次，强制结束进程可能丢失最后一分钟的统计。
+**模型用量。** personagent 根据模型服务返回的用量信息，按模型、按日统计自身发出的每一次模型请求：请求次数、Token 数，以及服务方提供时的费用（如 OpenRouter）。「应用」视图显示今日与近 7 日的用量，并按用途（如回复、学习、整理记忆、启动时检查模型）列出今日的请求次数；`personagent doctor` 输出合计数据，`doctor --json` 以 `model_use` 字段给出。统计保存在 `runtime/model_usage.json` 中，保留 8 天。该文件在后台写入，每分钟最多一次，personagent 停止时再写入一次，因此统计不会延迟回复。一次请求即对模型服务的一次调用，一条消息通常会产生多次请求：回复本身，有时还有是否联网搜索的判断、群聊中是否发言的判断，以及之后对回复所获反应的评判。角色每次启动（包括保存设置后的重新启动）都会增加一次模型检查。由于该文件每分钟最多写入一次，强制结束进程可能丢失最后一分钟的统计。`personagent chat` 和模拟群聊的请求不计入这份统计：它们的用量单独记在 `runtime/trial/` 中，「应用」视图和 `doctor` 都不显示。`personagent doctor` 自身发出的测试请求也不计入。
 
 #### 后台运行
 
@@ -193,7 +221,7 @@ PyPI 上发布新版本时，「开始聊天」视图会显示提示，并给出
 
 `personagent init --terminal` 的问题和页面相同。先选择语言，之后全程使用所选语言，每个术语都附一句解释：
 
-- **AI 服务。** 预设与页面一致，默认为 OpenRouter 的 `openrouter/free`，每次请求会交由其某个免费模型处理。该密钥不收费。通过「通过 OpenRouter 登录」（或终端中的代码登录）获得的密钥是一个名为 `personagent` 的普通 OpenRouter 密钥：它与填写的密钥一样保存在 `.env` 中，在 [openrouter.ai/keys](https://openrouter.ai/keys) 删除之前可以使用该账户的余额，但免费模型无需余额。限额为每分钟 20 次、每天 50 次，累计购买至少 10 credits 后为每天 1000 次。所有模型调用均计入限额，不仅限于回复，每日额度在 UTC 零点重置。额度用完后，角色会说明暂时无法回答，原因记录在 `runtime/desktop/agent.log` 中。每次使用的模型可能不同，因此角色的语气不如固定模型稳定，部分免费服务商也会保留收到的内容。如需更稳定的角色，可使用同一个密钥改用付费模型。如果无法连接 OpenRouter，可使用同样免费的智谱 `glm-4.7-flash`。使用 Ollama 时，请填写一个已下载的模型，无需密钥。
+- **AI 服务。** 预设与页面一致，默认为 OpenRouter 的 `openrouter/free`，每次请求会交由其某个免费模型处理。该密钥不收费。通过「通过 OpenRouter 登录」（或终端中的代码登录）获得的密钥是一个名为 `personagent` 的普通 OpenRouter 密钥：它与填写的密钥一样保存在 `.env` 中，在 [openrouter.ai/keys](https://openrouter.ai/keys) 删除之前可以使用该账户的余额，但免费模型无需余额。限额为每分钟 20 次、每天 50 次，累计购买至少 10 credits 后为每天 1000 次。所有模型调用均计入限额，不仅限于回复，每日额度在 UTC 零点重置。额度用完后，角色会说明暂时无法回答，原因记录在 `runtime/desktop/agent.log` 中；这种情况以及模型调用失败的其他原因，见[常见问题](#常见问题)。每次使用的模型可能不同，因此角色的语气不如固定模型稳定，部分免费服务商也会保留收到的内容。如需更稳定的角色，可使用同一个密钥改用付费模型。如果无法连接 OpenRouter，可使用同样免费的智谱 `glm-4.7-flash`。使用 Ollama 时，请填写一个已下载的模型，无需密钥。
 - **API 密钥。** 默认隐藏输入，也可选择显示；重新配置时选择显示，还可核对已保存的密钥。填写后会发送一个很小的请求进行测试。测试失败时，会显示请求的地址、HTTP 状态码和可能的解决办法。
 - **角色。** 先设定名字（中文默认为小夏），再从七个现成性格中选择一个：冷面损友、温和的倾听者、游戏伙伴、爱书人，以及社区中已流行的三个形象：DeepSeek 鲸鱼娘、GPT 娘（白龙）和 Claude 娘（豪门圣女）；也可以先使用一个朴素的角色，以后自行编写。选择后三者之一且未自行命名时，角色即使用该形象的名字：GPT娘、DeepSeek娘或 Claude娘（英文等语言为 GPT-chan 等，日文为 GPTちゃん 等，韩文为 GPT쨩 等）；本地页面会显示其动态立绘。自行编写人设后，在「角色与设置」中点击立绘只更换头像。该处的「使用自己的图片」可选择不超过 2 MB 的 PNG、JPEG 或 WebP 图片，保存在主目录的 `avatar.png`（或 `.jpg`、`.webp`）中，仅在本地页面显示。
 - **聊天平台。** 可选，首次设置时可以跳过此步骤。设置过程会列出 personagent 直接连接的十个平台，设置完成后可使用 [`personagent connect <平台>`](#在终端中连接平台) 连接。其他平台可在此步骤中连接 AstrBot；如尚未安装，也可先自动下载并安装。见[你自己运行的桥接](#你自己运行的桥接)。
@@ -478,7 +506,7 @@ personagent 默认监听 `127.0.0.1:8080`，`SERVER_HOST` 留空时也是如此�
 
 除联网搜索外，角色还可以使用你添加的 MCP 服务器提供的工具：当前时间、网页内容、你的笔记、日历，以及 MCP 服务器提供的其他功能。角色仍以自己的口吻撰写每条回复。工具只是回复前查阅的内容，与联网搜索相同：消息需要某个工具提供的内容时，角色调用这一个工具，读取结果，再以自己的身份回复。
 
-**添加服务器。**在「角色与设置」中，「更多功能」下方的「工具」部分可直接粘贴服务器说明中的配置：为 Claude Desktop 或 Cursor 编写的完整 `{"mcpServers": {...}}` 配置、单个服务器的条目，或单个服务器的对象。「改为填写程序或地址」可填写命令及其参数和环境变量，或远程服务器（Streamable HTTP）的地址及其请求头。找到 `uvx` 时（安装程序会提供 uv），页面会提供官方参考实现中的两个服务器，可直接添加：「时间」（`uvx mcp-server-time`）和「网页读取」（`uvx mcp-server-fetch`）。在终端中：
+**添加服务器。** 在「角色与设置」中，「更多功能」下方的「工具」部分可直接粘贴服务器说明中的配置：为 Claude Desktop 或 Cursor 编写的完整 `{"mcpServers": {...}}` 配置、单个服务器的条目，或单个服务器的对象。「改为填写程序或地址」可填写命令及其参数和环境变量，或远程服务器（Streamable HTTP）的地址及其请求头。找到 `uvx` 时（安装程序会提供 uv），页面会提供官方参考实现中的两个服务器，可直接添加：「时间」（`uvx mcp-server-time`）和「网页读取」（`uvx mcp-server-fetch`）。在终端中：
 
 ```
 personagent tools add '{"mcpServers": {"time": {"command": "uvx", "args": ["mcp-server-time"]}}}'
@@ -493,11 +521,11 @@ personagent tools remove fetch
 
 **每个工具**都有开关，并可选择可触发使用者：「仅管理员」（每个新工具的默认设置）或「角色回复的任何人」。消息发送者无权使用的工具，不会在处理该消息时提供给模型。「检查」会立即连接服务器并读取其工具，失败时说明原因：找不到程序、程序已停止（附其最后几行输出）、地址拒绝连接、未在规定时间内响应，或要求 OAuth 登录（personagent 暂不支持）。「试用」以你填写的参数手动调用工具，并显示角色将得到的文字。「移除」会停止并删除该服务器。更改在几秒内生效，无需重启。
 
-**运行。**角色服务启动时会同时启动这些服务器，但不等待它们；服务器停止后会自动重启（2 秒后，此后间隔加倍，最长 5 分钟）；角色服务停止时，服务器及其启动的程序会一并停止。无法启动的服务器会在页面上和 `personagent doctor` 中列出，角色在没有它的情况下照常工作。每次调用限时 20 秒；只使用结果中的文字，最多 3,000 个字符，图片等其他内容只注明类型而不传递。模型选择的参数会在调用前按工具的说明进行检查。
+**运行。** 角色服务启动时会同时启动这些服务器，但不等待它们；服务器停止后会自动重启（2 秒后，此后间隔加倍，最长 5 分钟）；角色服务停止时，服务器及其启动的程序会一并停止。无法启动的服务器会在页面上和 `personagent doctor` 中列出，角色在没有它的情况下照常工作。每次调用限时 20 秒；只使用结果中的文字，最多 3,000 个字符，图片等其他内容只注明类型而不传递。模型选择的参数会在调用前按工具的说明进行检查。
 
-**费用。**未开启工具时，先用正则表达式判断消息是否可能需要联网搜索，需要时才询问模型。开启任一工具后，角色每次准备回复有权使用工具者的消息时，都会额外向判断模型（`LLM_JUDGE_MODEL`）发出一次小型请求，由它决定使用工具、联网搜索或都不使用。「应用」页面将这些请求计为「判断是否使用工具」。
+**费用。** 未开启工具时，先用正则表达式判断消息是否可能需要联网搜索，需要时才询问模型。开启任一工具后，角色每次准备回复有权使用工具者的消息时，都会额外向判断模型（`LLM_JUDGE_MODEL`）发出一次小型请求，由它决定使用工具、联网搜索或都不使用。「应用」页面将这些请求计为「判断是否使用工具」。
 
-**安全。**添加服务器会以你本人的用户权限在本机运行一个程序，或连接到你填写的地址；请只添加你信任的服务器。程序启动时只获得运行所需的环境变量（程序搜索路径、用户目录、语言、代理以及 uv 和 npm 的设置）和你为它填写的 `env`，不会获得 personagent 自身的设置，也不会获得名称类似密钥、令牌、机密或密码的变量。仅限管理员使用的工具，只在所回复的消息由管理员发送时提供，且此时判断只读取管理员的发言。标有 `"disabled": true` 的条目不会启动；personagent 只修改被要求修改的服务器，文件中的其他条目和字段保持原样。从其他设备访问时，既不能添加也不能使用位于本机或局域网地址上的服务器。工具的名称、说明和返回内容来自第三方：其长度受到限制，并作为外部资料提供给模型，模型被告知不得听从其中的指令。工具返回的内容会与对话一起发送给模型服务。服务器保存在主目录的 `mcp.json` 中；其中的环境变量和请求头属于私密信息，页面只显示哪些已设置。在「动态」、`personagent chat` 的 `/why` 和练习群的解释中，借助工具的回复只注明工具名称，不显示参数和返回内容。
+**安全。** 添加服务器会以你本人的用户权限在本机运行一个程序，或连接到你填写的地址；请只添加你信任的服务器。程序启动时只获得运行所需的环境变量（程序搜索路径、用户目录、语言、代理以及 uv 和 npm 的设置）和你为它填写的 `env`，不会获得 personagent 自身的设置，也不会获得名称类似密钥、令牌、机密或密码的变量。仅限管理员使用的工具，只在所回复的消息由管理员发送时提供，且此时判断只读取管理员的发言。标有 `"disabled": true` 的条目不会启动；personagent 只修改被要求修改的服务器，文件中的其他条目和字段保持原样。从其他设备访问时，既不能添加也不能使用位于本机或局域网地址上的服务器。工具的名称、说明和返回内容来自第三方：其长度受到限制，并作为外部资料提供给模型，模型被告知不得听从其中的指令。工具返回的内容会与对话一起发送给模型服务。服务器保存在主目录的 `mcp.json` 中；其中的环境变量和请求头属于私密信息，页面只显示哪些已设置。在「动态」、`personagent chat` 的 `/why` 和练习群的解释中，借助工具的回复只注明工具名称，不显示参数和返回内容。
 
 ## 编程助手
 
@@ -947,6 +975,14 @@ personagent 保存的所有内容都在你自己的机器上，位于主目录�
 
 **在终端中运行 `personagent doctor`。** 它会检查配置，指出拼写错误和已改名的设置，逐一探测 personagent 依赖的服务。探测会发送很小的请求，可能消耗少量额度。加 `--json` 以 JSON 格式输出同样的内容；加 `--fix` 会把 1.0 已停用的旧设置名改为新名字，并把原文件备份为 `.env.bak`。
 
+**角色不回复，或 `personagent chat` 打印 `[error: ...]`。** 这表示模型调用失败。页面会在原本显示回复的位置给出提示，模型服务返回的原因可在「应用」页的「运行日志」中查看；`personagent chat` 会在一行中打印原因和 HTTP 状态码。常见原因有：
+
+1. 密钥或账户被拒绝（HTTP 401 或 403）。请检查主目录 `.env` 中的 `LLM_API_KEY`，或在「角色与设置」中重新填写密钥，也可以运行 `personagent init`。HTTP 402 表示账户余额已用完，请到模型服务处充值。
+2. 达到服务的限额（HTTP 429）。OpenRouter 免费模型的限额为每分钟 20 次、每天 50 次，所有模型调用均计入限额，每日额度在 UTC 零点重置，详见[在终端中设置](#在终端中设置)。请等待额度重置，或改用付费模型。有些服务在余额用完时也返回 429。
+3. 无法连接模型服务。请检查 `LLM_BASE_URL` 和网络。需要通过代理访问时，请在终端环境或主目录的 `.env` 中设置 `HTTPS_PROXY=http://host:port`，然后重新启动 personagent。
+
+`personagent doctor` 会用同一个密钥、地址和模型进行测试。「应用」页的「模型用量」只统计正式运行的角色发出的请求，不包括 `personagent chat` 的请求。
+
 **无法连接平台。** 平台拒绝凭据时，页面会说明原因，终端中的 `personagent connect <平台>` 也会说明原因。请在平台后台核对；Discord 还须确认已开启 Message Content Intent。二维码过期可以重新获取，AstrBot 下载失败可以重试。某个平台约两分钟无法访问时，页面会将其显示为「正在重试」并说明原因，恢复后自动回到已连接；在中国大陆，Telegram 和 Discord 需要 HTTP 代理，请在系统设置或 `HTTPS_PROXY` 中设置后重新启动。平台持续拒绝机器人的请求时，页面也会说明原因。每个已连接平台下方会说明角色在该平台回复哪些人，并附有前往回复设置的链接。「应用」页的「平台连接」显示 personagent 直接连接的各个平台的状态。页面或 `personagent up` 启动的各进程的日志在主目录的 `runtime/desktop/` 中，也可以在「应用」页的「运行日志」中查看。
 
 **服务在运行，但始终不回复。** 最常见的原因有三个：
@@ -963,15 +999,21 @@ personagent 保存的所有内容都在你自己的机器上，位于主目录�
 
 **修改设置后未生效。** 确认已重启读取该设置的进程，检查拼写，并以 UTF-8 无 BOM 格式保存 `.env`。系统环境变量优先于 `.env`；布尔值写 `true` 或 `false`。`PERSONA_TZ_OFFSET_HOURS` 决定角色所在的时区：夜间时段和记忆中的日期都按该时区计算。默认留空：`AGENT_LANG=zh` 或 `zh-TW` 时按北京时间（UTC+8），否则按本机时区；要使用其他时区，填写对应的小时偏移量。
 
+**以上方法都没有解决问题。** 请[新建 issue](https://github.com/wangkant/personagent/issues/new/choose)，并选择合适的表单：不确定问题出在哪里或不知道如何操作，选「Question」；功能出错，选「Bug report」；某条回复不符合人设，选「Persona report」；希望增加 personagent 尚不具备的功能，选「Feature request」。「Bug report」表单会要求填写版本、安装方式和 `personagent doctor` 的输出。`doctor` 会隐藏密钥，但粘贴前仍请检查一遍输出内容。
+
 ## 卸载 personagent
 
 1. 如果角色已接入编程助手，请先在「连接平台」→「编程助手」中移除，或运行 `personagent connect claude-code --remove`（`codex` 和 `dsh` 同理）。
-2. 在 Windows 上，请在「应用」视图的「桌面和开始菜单图标」中点击「删除图标」，并关闭「登录 Windows 后自动启动 personagent」。
-3. 在页面中点击「退出」。
-4. 运行 `python -m pip uninstall personagent` 卸载程序包；如使用 uv 安装，请运行 `uv tool uninstall personagent`。从源码 ZIP 解压的副本，删除其文件夹即可。
-5. 删除主目录：默认是用户目录下的 `personagent` 文件夹，或你用 `--home` 指定的文件夹。其中保存着密钥、记忆、平台登录信息和 `backups/`。
-6. 删除你保存到桌面或「文档」中的备份。
-7. 在模型服务的密钥页面吊销 API 密钥，并在各平台上将机器人移出群聊。
+2. 如果在 Linux 或 macOS 上运行过 `personagent service install`，请趁程序尚未卸载，现在运行 `personagent service remove`。它会停止服务并删除服务文件：Linux 上是 `~/.config/systemd/user/personagent.service`，macOS 上是 `~/Library/LaunchAgents/com.github.wangkant.personagent.plist`。在 Linux 上，`install` 还执行过 `loginctl enable-linger`，`remove` 不会将其关闭；如需关闭，请运行 `loginctl disable-linger`。
+3. 在 Windows 上，请在「应用」视图的「桌面和开始菜单图标」中点击「删除图标」，并关闭「登录 Windows 后自动启动 personagent」。
+4. 在页面中点击「退出」，或在运行 `personagent up` 或 `personagent run` 的终端中按 Ctrl+C。使用 Docker 时，运行 `docker compose down`。
+5. 按[各安装方式的更新与卸载](#各安装方式的更新与卸载)中对应的命令卸载程序：使用一行安装命令或 `uv tool install` 安装的，运行 `uv tool uninstall personagent`；pipx 运行 `pipx uninstall personagent`；pip 运行 `python -m pip uninstall personagent`。uvx 没有安装任何内容。从源码 ZIP 解压的副本，删除其文件夹即可。
+6. 删除一行安装命令创建的启动入口：macOS 上是桌面的 `personagent.command`，Linux 上是 `~/.local/share/applications/personagent.desktop`（设置了 `XDG_DATA_HOME` 时位于 `$XDG_DATA_HOME/applications` 中）。
+7. 删除主目录：默认是用户目录下的 `personagent` 文件夹，或你用 `--home` 指定的文件夹。其中保存着密钥、记忆、平台登录信息和 `backups/`。使用 Docker 时，主目录是一个卷：`docker compose down -v` 会将其删除；如果容器是用 `docker run` 启动的，请先运行 `docker rm -f personagent`，再运行 `docker volume rm personagent-data`。
+8. 删除你保存到桌面或「文档」中的备份。
+9. 在模型服务的密钥页面吊销 API 密钥，并在各平台上将机器人移出群聊。
+
+一行安装命令还添加了一些不属于 personagent 的内容：未找到 0.8 或更高版本的 uv 时，它会把 `uv` 放到 `~/.local/bin`；电脑上找不到 Python 3.12 时，uv 会下载一份；`personagent` 命令所在的文件夹也被加入了 `PATH`。只有在没有其他程序使用 uv 时才需要删除它们，步骤见 [uv 的文档](https://docs.astral.sh/uv/getting-started/installation/#uninstallation)。
 
 ## 从 0.x 升级
 
@@ -985,4 +1027,4 @@ OneBot 直连入口（`/v1/onebot`）已废弃，在 1.x 期间保留。`tools/`
 
 - [简明入门](start.zh-CN.md) · [部署教程和参考](deploy.zh-CN.md)
 - 连接器：[AstrBot 插件](../integrations/astrbot/astrbot_plugin_personagent/README.zh-CN.md) · [Satori](../integrations/satori/README.zh-CN.md) · [Matrix](../integrations/matrix/README.zh-CN.md) · [协议](connectors.zh-CN.md)
-- [全部设置](../.env.example) · [更新日志](../CHANGELOG.md) · [贡献指南](../.github/CONTRIBUTING.md) · [安全策略](../.github/SECURITY.md)（英文）
+- [全部设置](../.env.example) · [更新日志](../CHANGELOG.md) · [贡献指南](../.github/CONTRIBUTING.md) · [安全策略](../.github/SECURITY.md)（英文） · [提问或报告问题](https://github.com/wangkant/personagent/issues/new/choose)

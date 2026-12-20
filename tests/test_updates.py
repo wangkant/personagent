@@ -5,6 +5,7 @@ import json
 import sys
 import threading
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -142,8 +143,36 @@ def test_an_unwritable_cache_does_not_turn_polling_into_requests(tmp_path, monke
 def test_tool_environments_are_told_apart_by_their_marker_files(tmp_path, monkeypatch, marker, command):
     monkeypatch.setattr(homes, "is_checkout", lambda path=None: False)
     monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    monkeypatch.setattr(updates, "_uv", lambda: "uv")
     (tmp_path / marker).write_text("", encoding="utf-8")
     assert updates.how_to_update() == (command, False)
+
+
+def test_uv_is_found_where_the_installer_put_it_when_path_lacks_it(tmp_path, monkeypatch):
+    """The installer's own first start, or a launcher whose session never read the edited shell file."""
+    kept, empty = tmp_path / "kept bin", tmp_path / "empty"
+    kept.mkdir()
+    empty.mkdir()
+    exe = kept / ("uv.exe" if sys.platform == "win32" else "uv")
+    exe.write_text("", encoding="utf-8")
+    exe.chmod(0o755)
+    monkeypatch.setattr(homes, "is_checkout", lambda path=None: False)
+    monkeypatch.setattr(updates.langs, "under_uvx", lambda: False)
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    (tmp_path / "uv-receipt.toml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("PATH", str(empty))
+    monkeypatch.setenv("PERSONAGENT_UV_DIR", str(kept))
+    kind, commands = updates.plan()
+    assert kind == "uv-tool" and commands[0][1:] == ["tool", "upgrade", "personagent"]
+    assert Path(commands[0][0]) == exe, "the full path, which the helper can run"
+    assert updates.blocked(kind, commands) == "", "so the app can update itself"
+    shown, opens = updates.how_to_update()
+    assert shown.endswith(" tool upgrade personagent") and str(kept) in shown and not opens
+    assert shown.startswith(('"', "& ")), "quoted: the folder's name has a space"
+    # On PATH, the command stays the short one.
+    monkeypatch.setenv("PATH", str(kept))
+    assert updates.plan() == ("uv-tool", [["uv", "tool", "upgrade", "personagent"]])
+    assert updates.how_to_update() == ("uv tool upgrade personagent", False)
 
 
 def test_uvx_uv_venvs_and_pip(tmp_path, monkeypatch):
@@ -156,6 +185,7 @@ def test_uvx_uv_venvs_and_pip(tmp_path, monkeypatch):
     assert command.endswith("-m pip install -U personagent") and not opens
     (tmp_path / "pyvenv.cfg").write_text("home = /usr/bin\nuv = 0.8.3\n", encoding="utf-8")
     monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    monkeypatch.setattr(updates, "_uv", lambda: "uv")
     assert updates.how_to_update()[0].startswith("uv pip install -U personagent --python ")
 
 
@@ -176,6 +206,28 @@ def test_the_terminal_line_ends_with_the_command():
     assert opens.endswith("\n  uvx personagent@latest up")
     two = updates.line({**base, "command": "git -C x pull\npython -m pip install -e x", "opens": False})
     assert two.endswith("\n  git -C x pull\n  python -m pip install -e x")
+
+
+def test_a_command_that_starts_gets_the_remembered_notice_and_asks_nothing(tmp_path, monkeypatch):
+    """httpx.get fails every test here that reaches it: start_line reads the remembered answer only."""
+    assert updates.start_line(tmp_path) == "", "nothing remembered yet"
+    _remember(tmp_path, "99.0.0", checked=time.time() - updates.CHECK_EVERY_S - 60)
+    assert updates.start_line(tmp_path).startswith("personagent 99.0.0 is available.")
+    monkeypatch.setattr(homes, "is_checkout", lambda path=None: False)
+    monkeypatch.setattr(updates.langs, "under_uvx", lambda: True)
+    assert updates.start_line(tmp_path, "chat").endswith("\n  uvx personagent@latest chat")
+    monkeypatch.setenv("AGENT_LANG", "zh")
+    said = updates.start_line(tmp_path, "chat")
+    assert said.startswith("personagent 99.0.0 已发布") and said.endswith("\n  uvx personagent@latest chat")
+    monkeypatch.setenv("AGENT_LANG", "en")
+    _remember(tmp_path, __version__)
+    assert updates.start_line(tmp_path) == ""
+    # A remembered answer of another shape stops nothing.
+    (tmp_path / "runtime" / "desktop" / "update.json").write_text("[1]", encoding="utf-8")
+    assert updates.start_line(tmp_path) == ""
+    _remember(tmp_path, "99.0.0")
+    monkeypatch.setenv("UPDATE_CHECK_ENABLED", "false")
+    assert updates.start_line(tmp_path) == "", "turned off"
 
 
 def test_doctor_asks_only_when_the_answer_is_stale(tmp_path, monkeypatch):

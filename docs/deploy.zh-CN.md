@@ -118,16 +118,18 @@ personagent
 
 请按顺序排查，越靠前的原因越常见。角色服务由本地页面启动时，请先查看「动态」：聊天是否出现、是否收到消息、角色为何未发言，均可在此处查看。在服务器上，请查看服务日志，学到的内容请用 `personagent learned` 查看，记住的内容请用 `personagent memory` 查看。然后查看主目录下 `runtime/desktop/` 中的日志：`agent.log`（角色服务）、`direct.log`（personagent 直接连接的平台）、`astrbot.log`（其他平台）。
 
+如果没有连接聊天平台，只使用本地页面或 `personagent chat`，请先查看使用指南的[常见问题](guide.zh-CN.md#常见问题)。
+
 1. **消息未送达。** 在「连接平台」中确认该平台显示为已连接。QQ 机器人必须已在群中，群中能接收哪些消息由 QQ 的设置决定；个人微信仅支持私聊。使用第三方 AstrBot 时，请参阅[第三方路线排查](#第三方路线排查)。
 2. **角色服务未开启，或缺少 key。** 在「角色与设置」中重新填写 key 并保存。如果 `.env` 中设置了 `AGENT_ENABLED=false`，请改为 `true` 后重启。
 3. **未点名角色。** 在群中，角色只回应包含其名字（`PERSONA_NAME`）或 @ 它的消息。其他情况下，须待群中消息累计达到 `CHAT_TRIGGER_COUNT` 条（默认 30 条）后才会考虑插话，且考虑之后也可能选择不发言。凌晨 2 点到 7 点角色更少插话。`AGENT_LANG` 为 `zh` 或 `zh-TW` 时按北京时间计算，如需更换时区，请在 `.env` 中设置 `PERSONA_TZ_OFFSET_HOURS`。测试时请先用名字点名角色。
 4. **被 personagent 自身的白名单拦截。** `.env` 中的 `ACCESS_GROUPS`、`ACCESS_DM_USERS` 一旦包含某个平台的条目，该平台就只放行列出的条目。被拦截的会话会在 `agent.log` 中记录一行。
-5. **模型调用失败。** key 无效或余额耗尽时，`agent.log` 中会有一行 ERROR，注明相关服务及应修改的设置。运行 `personagent doctor` 会向每个模型发送一个很小的请求，直接显示状态码。主模型超时或连接中断、且 `LLM_FALLBACK_MODEL` 指定了不同的模型时，本次调用会立即改用备用模型；服务方在正常响应中返回的错误（如 OpenRouter 的上游故障）按相应的 HTTP 错误处理。「动态」中会将这一回合标为「模型未作出回应」。
+5. **模型调用失败。** key 无效或余额耗尽时，`agent.log` 中会有一行 ERROR，注明相关服务及应修改的设置。运行 `personagent doctor` 会发送几个很小的请求（见[费用](#费用)），直接显示状态码。主模型超时或连接中断、且 `LLM_FALLBACK_MODEL` 指定了不同的模型时，本次调用会立即改用备用模型；服务方在正常响应中返回的错误（如 OpenRouter 的上游故障）按相应的 HTTP 错误处理。「动态」中会将这一回合标为「模型未作出回应」。
 6. **设置名拼写错误。** 拼写错误的设置名不会报错，程序只会继续使用默认值。`personagent doctor` 和启动日志会列出无法识别的设置名。
 7. **`.env` 带有 BOM。** 用记事本另存时选错编码，会导致第一行设置失效。`personagent doctor` 会报告此问题，改用「UTF-8」（不带 BOM）重新保存即可。
 8. **可以回复，但遗忘了学过的内容。** 修改 `PERSONA_NAME` 或 `PERSONA_VERSION` 会使其被视为新角色；在「人设」框中修改人设则不会。
 
-如果仍然无法解决，请在 [Issues](https://github.com/wangkant/personagent/issues) 中提问，并附上 `personagent doctor` 的输出（先遮盖 key 和账号）。
+如果仍然无法解决，请到 [Issues](https://github.com/wangkant/personagent/issues/new/choose) 提问：功能不正常时选「Bug report」，不确定是不是程序的问题时选「Question」。请附上 `personagent doctor` 的输出（先遮盖 key 和账号）。
 
 ## 第三方路线：AstrBot + NapCat
 
@@ -481,7 +483,7 @@ AstrBot 位于 Docker 中或另一台主机上时，请参阅[使用指南](guid
 
 ### 费用
 
-- **探测会产生费用。** `personagent doctor` 和 `/health/details` 向角色实际调用的每个模型发送一个很小的聊天请求：群聊和私聊回复、联网搜索判断、反应判断（`REACT_LEARN_ENABLED` 开启时）、自我审查（`EVAL_ENABLED` 开启时）和视觉。设置了 `EMBEDDING_MODEL` 时还会发送一次嵌入请求，设置了 `TAVILY_API_KEY` 时还会进行一次 Tavily 搜索。`/health` 以及设置和学习记录检查不产生费用。
+- **探测会产生费用。** `personagent doctor` 和 `/health/details` 按检查的用途逐项发送一个很小的聊天请求，而不是每个模型只发一次：私聊回复、群聊回复、联网搜索判断和反应判断（`REACT_LEARN_ENABLED` 开启时）各发一次，使用同一个模型时也是如此。默认设置下，每次运行会向 `LLM_MODEL` 发送四次请求。使用免费模型时，这些请求计入每日限额（OpenRouter 的免费模型为每天 50 次），且不计入下文的模型用量统计。学习判断（`PROMOTE_JUDGE_ENABLED` 和 `PROMOTE_AUTO_ENABLED` 均开启时）和回复复盘（`EVOLVE_AUTO_ENABLED` 开启时）仅在此前的回复、反应和学习检查都没有请求过同一个模型时，才各自再发一次。自我审查（`EVAL_ENABLED` 开启时）和已配置的视觉各发一次。设置了 `EMBEDDING_MODEL` 时还会发送一次嵌入请求，设置了 `TAVILY_API_KEY` 时还会进行一次 Tavily 搜索。`/health` 以及设置和学习记录检查不产生费用。
 - **模型用量会被统计。** 每次模型请求都按模型、按日统计，依据是服务方返回的用量，服务方提供费用时一并记录。`personagent doctor` 输出今日与近 7 日的用量，本地页面的「应用」视图也显示同样的数据。统计文件在后台写入，每分钟最多一次，停止运行时再写入一次。一次请求即一次模型调用，一条消息通常会产生多次请求；「应用」视图还会按用途列出今日的请求。强制结束进程可能丢失最后一分钟的统计。
 - **学习与记忆。** 角色每次自行判断学习条目时，调用一次 `PROMOTE_JUDGE_MODEL`，每隔 `PROMOTE_JUDGE_INTERVAL_S` 最多 `PROMOTE_JUDGE_BATCH` 次。记忆整理每处理一段聊天调用一次 `LLM_JUDGE_MODEL`，每个聊天每天最多 16 次，所有聊天合计每天不超过 `MEMORY_CALLS_PER_DAY`（40）次。设置 `PROMOTE_JUDGE_ENABLED=false` 和 `MEMORY_CALLS_PER_DAY=0` 即可分别关闭。
 - **`tools/` 中的脚本**各不相同，有的免费，有的调用模型。[tools.zh-CN.md](tools.zh-CN.md) 的表格中逐一注明。
@@ -495,11 +497,11 @@ AstrBot 位于 Docker 中或另一台主机上时，请参阅[使用指南](guid
 本节是[机器人不发言](#机器人不发言)的完整版，最常见的原因排在前面。本地页面运行角色服务时，[动态](guide.zh-CN.md#动态)会显示消息是否到达，以及角色未发言的原因。在服务器上，请查看服务日志，学到的内容请用 `personagent learned` 查看，记住的内容请用 `personagent memory` 查看。
 
 1. **消息未送达。** 在本地页面确认平台显示为已连接，并查看 `runtime/desktop/direct.log` 或 `astrbot.log`。QQ 官方机器人必须已在群中，QQ 决定其能接收哪些群消息。个人微信机器人无法接收群消息。在你运行的 AstrBot 中，请填写插件的 `groups`（私聊填写 `dm_users`），使用 NapCat 时还须将 `aiocqhttp` 从 `excluded_platforms` 中移除。Satori 和 Matrix 连接器在各自的 `.env` 中有独立的白名单，详见其 README。这种情况下，聊天不会出现在「动态」中。
-2. **角色服务未开启。** `personagent run` 的启动信息显示 `agent: OFF`，并给出原因和解决办法。没有 `LLM_API_KEY` 时，请在本地页面添加 key（或设置 `LLM_API_KEY`）并重启。`AGENT_ENABLED=false` 时，请在 `<home>/.env` 中改为 `true` 并重启。在此之前，每个事件都返回 `owned: false`，第一个事件会记录一行内容相同的 ERROR。
+2. **角色服务未开启。** `personagent run` 启动信息中的 `agent:` 一行显示 `OFF:`，后面是原因和解决办法。没有 `LLM_API_KEY` 时，请在本地页面添加 key（或设置 `LLM_API_KEY`）并重启。`AGENT_ENABLED=false` 时，请在 `<home>/.env` 中改为 `true` 并重启。在此之前，每个事件都返回 `owned: false`，第一个事件会记录一行内容相同的 ERROR。
 3. **AstrBot 自带的模型代为回答。** 插件已回退，原因是请求失败、personagent 拒绝了该消息（第 5 项），或角色服务未开启（第 2 项）。AstrBot 的日志显示 `refusing unsafe personagent_url`、`agent refused the request (403): <message>`（或其他状态，见下表）或 `timed out waiting for the agent`。`timeout_s` 必须覆盖防抖和回合内的模型调用，还须计入消息到达时仍在思考的回合。不论群聊还是私聊，一个回合的所有模型调用共用 1.5 × `LLM_TIMEOUT_S`，因此应使 3 × `LLM_TIMEOUT_S` 低于该值。其默认值（420）覆盖角色服务的默认值（3 × 120 = 360 秒）。调大 `LLM_TIMEOUT_S` 时也须相应调大该值。
 4. **未点名角色。** 在群中，角色回应其名字（`PERSONA_NAME`）或 @。其他情况下，须待消息累计达到 `CHAT_TRIGGER_COUNT` 条（默认 30 条）后才会考虑插话，且仍可能不发言。在角色所在时区的 02:00 到 07:00，角色大多不参与未点名的聊天。时区由 `PERSONA_TZ_OFFSET_HOURS` 设定。留空时，`AGENT_LANG` 为 `zh` 或 `zh-TW` 按 UTC+8，其他语言按本机时区。personagent 启动后，在某个平台的第一条消息到达起两分钟内，距发送时已超过 10 分钟才到达的群聊消息视为积压消息：只作为上下文保留，不予回复，服务日志会予以记录。「动态」显示最近每个回合的原因。如需离线观察同样的判断，请运行 `personagent chat --trigger 4`。
 5. **personagent 自身的白名单。** `ACCESS_GROUPS` 和 `ACCESS_DM_USERS` 在每条路径上都生效，不带前缀 ID 的 QQ 私聊还需要是管理员或有条目。被其拦截的消息不会被接管，因此经 AstrBot 时，AstrBot 自带的模型可能会回答。personagent 对每个被拒绝的会话以 INFO 记录一次，并写明拒绝它的设置。在 `ACCESS_APPROVAL_PLATFORMS` 列出的平台上，不在名单中的对话会等待批准：`personagent access` 会列出它，日志中写有“waiting for the admin's approval”。
-6. **模型调用失败。** key 被拒（401 或 403）或余额耗尽（402 或配额用完）时，会记录一行 ERROR，注明服务商主机和需要修改的设置。运行 `personagent doctor`，该命令会向每个模型接口发送一个很小的请求并显示状态，也能查出错误的 `LLM_BASE_URL` 或 `LLM_MODEL`。主模型超时或连接中断、且 `LLM_FALLBACK_MODEL` 指定了不同的模型时，本次调用会立即改用备用模型，因此本回合仍能在时限内作答。服务方在正常响应中返回的错误（如 OpenRouter 的上游故障）按相应的 HTTP 错误处理。模型不可用期间，被点名时角色会发送一句符合人设的简短致歉，每个会话每五分钟最多一次；「动态」中会将这一回合标为「模型未作出回应」。
+6. **模型调用失败。** key 被拒（401 或 403）或余额耗尽（402 或配额用完）时，会记录一行 ERROR，注明服务商主机和需要修改的设置。运行 `personagent doctor`，该命令会发送几个很小的请求（见[费用](#费用)）并逐项显示状态，也能查出错误的 `LLM_BASE_URL` 或 `LLM_MODEL`。主模型超时或连接中断、且 `LLM_FALLBACK_MODEL` 指定了不同的模型时，本次调用会立即改用备用模型，因此本回合仍能在时限内作答。服务方在正常响应中返回的错误（如 OpenRouter 的上游故障）按相应的 HTTP 错误处理。模型不可用期间，被点名时角色会发送一句符合人设的简短致歉，每个会话每五分钟最多一次；「动态」中会将这一回合标为「模型未作出回应」。
 7. **设置名拼写错误。** 启动日志和 `personagent doctor` 会列出 `.env.example` 中不存在的所有键，以及任何以 `#` 开头的值。
 8. **`.env` 带有 BOM。** 第一个设置的名称带有 BOM，无法传入进程。启动和 `personagent doctor` 都会报告此问题。请将文件重新保存为不带 BOM 的 UTF-8。
 9. **使用 NapCat 时 `QQ_BOT_ID` 未设置或有误。** 经 AstrBot 时 @ 仍然有效，但补收遗漏的 @ 须依靠该设置进行匹配。在 OneBot 直连入口上，@ 永远不会被识别：机器人正常启动，不记录任何内容，也从不回应。`QQ_BOT_ID` 为空而设置了其他 QQ 设置时，`personagent doctor` 会警告。QQ 官方机器人不使用该设置。

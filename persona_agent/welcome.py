@@ -44,7 +44,8 @@ from . import updates
 from . import window as appwindow
 from .astrbot_install import STALL_S, AstrBotInstallation, DownloadStalled, install_astrbot, progress_marker
 from .config_env import env_bool
-from .services import Services, stop_leftovers
+from .service import DOCS as DEPLOY_DOCS
+from .services import Services, no_display_hint, stop_leftovers
 from .storage import FileLock, LockUnavailable, atomic_write_text
 
 ASSETS = Path(__file__).with_name("static") / "welcome"
@@ -2031,9 +2032,22 @@ def main(argv: list[str] | None = None, prog: str = "personagent start") -> int:
     except Exception:
         if not quiet:
             raise
+        from .cli import report_line
+
         traceback.print_exc()
-        appwindow.alert(langs.term(f"personagent could not start. The details are in {desktop / 'app.log'}."))
+        # In the log too: a link cannot be copied out of a dialog.
+        print(report_line(), flush=True)
+        appwindow.alert(langs.term(f"personagent could not start. The details are in {desktop / 'app.log'}.")
+                        + "\n" + report_line())
         return 1
+
+
+def _no_display(platform: str = sys.platform, env=os.environ) -> bool:
+    """Linux with no screen to open a browser on, as over SSH: Python would
+    start a text browser in this terminal. BROWSER is how a remote editor
+    opens links on the user's own computer, so it counts as a display."""
+    return platform.startswith("linux") and not (
+        env.get("DISPLAY") or env.get("WAYLAND_DISPLAY") or env.get("BROWSER"))
 
 
 def _start(args: argparse.Namespace, home: Path, refuse: Callable[[str], int], log=None) -> int:
@@ -2089,7 +2103,9 @@ def _start(args: argparse.Namespace, home: Path, refuse: Callable[[str], int], l
         if windowed:
             _serve_in_window(app, server, sockets, url, desktop, hidden=args.background)
             return 0
-        if not args.no_browser:
+        if not args.no_browser and not args.browser and _no_display():
+            print(no_display_hint(home), flush=True)
+        elif not args.no_browser:
             # The socket already listens, so an early request waits its turn.
             timer = threading.Timer(0, webbrowser.open, args=(url,))
             timer.daemon = True
@@ -2133,7 +2149,7 @@ def remote_lines(settings: pageaccess.Settings, port: int) -> list[str]:
     return [where, langs.term(
         "The page is served over plain HTTP, so on a network the password and the session can be read "
         "in transit. Reach it through an SSH tunnel, a VPN such as Tailscale, or a reverse proxy with "
-        "HTTPS; docs/deploy.md shows how.")]
+        f"HTTPS; {DEPLOY_DOCS}#reaching-the-page-safely shows how.")]
 
 
 def _first_password(home: Path) -> str:

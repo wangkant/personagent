@@ -231,6 +231,48 @@ def test_backup_reports_a_folder_it_cannot_write(client, workspace, monkeypatch,
     assert post(client, "/backup", {"to": "desktop"}).json() == {"error": "desk_missing"}
 
 
+def test_a_linux_desktop_names_its_folders_in_its_own_language(tmp_path, monkeypatch):
+    """Schreibtisch, 文档: ~/Desktop and ~/Documents exist under those names on an English desktop only."""
+    home = tmp_path / "user"
+    for folder in (".config", "Schreibtisch", "我的 文档", "Desktop"):
+        (home / folder).mkdir(parents=True)
+    listed = home / ".config" / "user-dirs.dirs"
+    listed.write_text('# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR="$HOME/Schreibtisch"\n'
+                      'XDG_DOCUMENTS_DIR="$HOME/我的\\ 文档"\nXDG_MUSIC_DIR="$HOME/Musik"\n', encoding="utf-8")
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    assert desk._xdg_folder("desktop", home) == home / "Schreibtisch"
+    assert desk._xdg_folder("documents", home) == home / "我的 文档"
+    # Turned off (the home folder itself), gone from the disk, or a form the file does not allow: not used.
+    listed.write_text('XDG_DESKTOP_DIR="$HOME/"\nXDG_DOCUMENTS_DIR="$HOME/Dokumente"\n', encoding="utf-8")
+    assert desk._xdg_folder("desktop", home) is None and desk._xdg_folder("documents", home) is None
+    listed.write_text("XDG_DESKTOP_DIR=Schreibtisch\n", encoding="utf-8")
+    assert desk._xdg_folder("desktop", home) is None
+    # The file is looked for where the desktop keeps its settings.
+    elsewhere = tmp_path / "settings"
+    elsewhere.mkdir()
+    (elsewhere / "user-dirs.dirs").write_text('XDG_DESKTOP_DIR="$HOME/Schreibtisch"\n', encoding="utf-8")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(elsewhere))
+    assert desk._xdg_folder("desktop", home) == home / "Schreibtisch"
+    assert desk._xdg_folder("desktop", tmp_path / "nobody") is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows is asked for its own folders")
+def test_saving_looks_for_the_named_folders_before_the_english_ones(tmp_path, monkeypatch):
+    home, away = tmp_path / "user", tmp_path / "disk" / "Papiers"
+    for folder in (home / ".config", home / "Bureau", home / "Desktop", home / "Documents", away):
+        folder.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv(desk.DIRS_ENV, raising=False)
+    assert desk._known_folder("desktop") == home / "Desktop" and desk._known_folder("documents") == home / "Documents"
+    (home / ".config" / "user-dirs.dirs").write_text(
+        f'XDG_DESKTOP_DIR="$HOME/Bureau"\nXDG_DOCUMENTS_DIR="{away}"\n', encoding="utf-8")
+    assert desk._known_folder("desktop") == home / "Bureau"
+    assert desk._known_folder("documents") == away
+    (home / ".config" / "user-dirs.dirs").write_text('XDG_DESKTOP_DIR="$HOME/Gone"\n', encoding="utf-8")
+    assert desk._known_folder("desktop") == home / "Desktop", "the English name is still the fallback"
+
+
 def stopped_services(workspace, monkeypatch, running=()):
     """Every stop and start, in order; `running` is what ran before."""
     calls = []

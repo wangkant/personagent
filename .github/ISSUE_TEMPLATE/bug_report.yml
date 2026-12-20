@@ -5,16 +5,16 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Check [When the bot goes quiet](https://github.com/wangkant/personagent/blob/main/docs/deploy.md#when-the-bot-goes-quiet) first; most silent bots are one of its ten items.
+        Thanks for reporting. Read [Troubleshooting](https://github.com/wangkant/personagent/blob/main/docs/guide.md#troubleshooting) in the guide first. If a connected bot does not answer, check [When the bot goes quiet](https://github.com/wangkant/personagent/blob/main/docs/deploy.md#when-the-bot-goes-quiet) as well; most silent bots are one of its ten items.
 
-        If the bot **said the wrong thing**, use the "Persona report" form instead. If you want something it **does not do yet**, use "Feature request".
+        If the bot **said the wrong thing**, use the "Persona report" form instead. If you want something it **does not do yet**, use "Feature request". If you have a **question**, use "Question".
 
         Never paste API keys, tokens or real chat logs. Redact names and IDs.
   - type: input
     id: version
     attributes:
       label: Version
-      description: The output of `personagent --version`.
+      description: The output of `personagent --version`. If you run it with uvx and did not install it, put `uvx` in front. The local page shows it under **App** > **Version and updates**.
       placeholder: personagent 1.5.0
     validations:
       required: true
@@ -76,7 +76,7 @@ body:
     id: doctor
     attributes:
       label: Output of `personagent doctor`
-      description: It checks the settings and each upstream service, and sends one tiny request to each model. It hides keys. Check the output before pasting.
+      description: It checks the settings and each upstream service, and sends a tiny request for each job it checks, four with the default settings; on a free model they count toward the daily limit. It hides keys. Check the output before pasting. If you run it with uvx and did not install it, the command is `uvx personagent doctor`. If you use only the local page, copy what **App** > **Run check** shows. If neither runs, say so and paste the error you get.
       render: shell
     validations:
       required: true
@@ -84,5 +84,13 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: The lines from `personagent run` around the problem, and from AstrBot's log (lines starting `personagent:`) if you use it.
+      description: |
+        The lines around the problem, from wherever you run it.
+
+        - The local page or `personagent up`: **App** > **Logs** on the page, or the files in `runtime/desktop/` in the home folder (`~/personagent` by default).
+        - `personagent run`: what it printed in the terminal.
+        - `personagent chat` keeps no log: paste the line in square brackets it printed (`[error: ...]`) and what you typed before it.
+        - An AstrBot you run yourself: the lines of its log starting `personagent:`.
+
+        Logs can contain chat text: remove it, and redact names and IDs.
       render: shell

@@ -478,5 +478,7 @@
 "Paste a key instead.": "대신 키를 붙여 넣으십시오.",
 "New chats on {name} wait for your approval: whoever writes to the bot receives a short code, and `{list}` shows the requests. To answer everyone without approval instead, run `{open}`.": "{name}의 새 대화는 사용자의 승인을 기다립니다. 봇에게 메시지를 보낸 사람은 짧은 코드를 받으며, `{list}`(으)로 요청을 볼 수 있습니다. 대신 승인 없이 모두에게 답장하려면 `{open}`을(를) 실행하십시오.",
 "  it searched the web first": "  답장 전에 웹 검색을 했습니다",
-"  it used the tool {name} first": "  답장 전에 도구 {name}을(를) 사용했습니다"
+"  it used the tool {name} first": "  답장 전에 도구 {name}을(를) 사용했습니다",
+"The reply style file {path} cannot be read ({why}). Correct it or move it elsewhere, then start again.": "답장 스타일 파일을 읽을 수 없습니다: {path} ({why}). 파일을 수정하거나 다른 곳으로 옮긴 뒤 다시 시작하십시오.",
+"The trial's own file {path} is damaged; the live bot is not affected. Delete the folder {folder} to start the trial clean.": "체험 전용 파일이 손상되었습니다: {path}. 실제 봇에는 영향이 없습니다. 다음 폴더를 삭제하면 체험을 처음부터 시작합니다: {folder}"
 }

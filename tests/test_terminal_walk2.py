@@ -233,6 +233,9 @@ def test_http_failures_say_what_to_check() -> None:
             "https://api.example.com/v1/chat/completions", code, "x", {}, None))
     check("401", http(401) == "api.example.com refused the key (HTTP 401). "
                               "Check the key for this service in .env.")
+    check("402: an empty balance is not something to wait out",
+          http(402) == "api.example.com says the account's balance or quota is used up (HTTP 402). "
+                       "Top up the account for this service, or use another key in .env.")
     check("404", http(404).startswith("api.example.com answered HTTP 404."))
     check("429", "quota" in http(429))
     check("500", http(500).startswith("api.example.com answered with an error (HTTP 500)."))
@@ -240,6 +243,47 @@ def test_http_failures_say_what_to_check() -> None:
     check("a timeout", health.failure_sentence(timeout).startswith(
         "api.example.com did not answer in time."))
     check("anything else keeps the raw detail", health.failure_sentence(KeyError("x")) == "")
+
+
+# ---- doctor: what a pasted report says about the install, and where to turn
+
+def test_doctor_says_what_produced_the_report_and_where_to_turn(home, monkeypatch, capsys) -> None:
+    import json
+    import platform
+
+    import persona_agent
+    from persona_agent import updates
+
+    monkeypatch.setenv("AGENT_LANG", "en")
+    monkeypatch.setattr(doctor, "check_config", lambda: [])
+    monkeypatch.setattr(doctor, "run_checks", lambda: [])
+    monkeypatch.setattr(doctor, "update_notice", lambda: {
+        "version": "9.9.9", "command": "uvx personagent@latest", "opens": True, "url": "", "container": False})
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: home.parent))
+    doctor.main([])
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    check("the version, the Python, the system and the install, as data",
+          f"  personagent {persona_agent.__version__}, Python {platform.python_version()}, "
+          f"{platform.platform()}, install: {updates.plan()[0]}" in lines, out)
+    check("the home and its .env, with the account's folder written as ~",
+          f"  home: {Path('~') / home.name}" in lines
+          and f"  .env: {Path('~') / home.name / '.env'}" in lines, out)
+    check("never the value of a setting", "sk-test-walk2" not in out)
+    check("where to read on and where to report, then the update command last",
+          lines[-4:-2] == [f"Troubleshooting: {cli.TROUBLESHOOTING_URL}",
+                           f"Problems, questions and ideas: {cli.FEEDBACK_URL}"]
+          and lines[-1] == "  uvx personagent@latest", out)
+
+    monkeypatch.setattr(doctor, "update_notice", lambda: None)
+    doctor.main(["--json"])
+    report = json.loads(capsys.readouterr().out)
+    told = {key: report.get(key) for key in ("version", "python", "platform", "install", "home", "env_file")}
+    check("--json carries the same facts beside the keys it had",
+          told == doctor.about() and told["version"] == persona_agent.__version__
+          and {"ok", "services", "config_findings", "model_use"} <= set(report), str(report))
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: home / "someone-else"))
+    check("a home outside the account's folder is named as it is", doctor._short(home) == str(home))
 
 
 # ---- start --terminal: the platform menu

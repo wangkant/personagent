@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 import pytest
@@ -18,10 +19,17 @@ SECRET = "sk-learned-secret-0123456789"
 CONV = "telegram:123456789"
 
 
+def _ago(days):
+    """A stamp that many days before now. The panel reads the real clock and a
+    reaction counts for PROMOTE_EVIDENCE_MAX_AGE_DAYS (30) days, so nothing the
+    clock ages carries a written date; a decision's own stamp is only shown."""
+    return (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+
+
 def _event(reply, said, *, rtype="correction", better="", speaker="u1", name="Alice",
-           ts="2026-11-01T10:00:00", conv=CONV):
+           ts="", conv=CONV):
     return evidence.make_event(
-        kind=evidence.KIND_REACTION, ts=ts, lang="en", platform="telegram", conv_id=conv,
+        kind=evidence.KIND_REACTION, ts=ts or _ago(9), lang="en", platform="telegram", conv_id=conv,
         persona="Nova", speaker_id=speaker, speaker_name=name, recipient_id="u1",
         reply=reply, reaction_text=said, directed=True, direction="reply",
         reaction_type=rtype, adjudication={"accept": True, "better": better, "reason": "a short fix"})
@@ -42,7 +50,7 @@ def _seed(runtime, lang="en"):
             ctype=ctype, scope=candidates.scope_from_event(ev),
             payload={"reply": reply, "better": better, "lesson": lesson,
                      "context": ["Bob: how are you?"]},
-            evidence=[ev["event_id"]], created_at="2026-11-01T10:00:00")
+            evidence=[ev["event_id"]], created_at=ev["ts"])
         ledger.propose(cand)
         ids[key] = cand["candidate_id"]
 
@@ -357,9 +365,9 @@ def _page_item(workspace, conv, speaker):
     ledger = candidates.CandidateLedger(runtime / "candidate_ledger.en.jsonl")
     log = evidence.EvidenceLog(runtime / "evidence.en.jsonl")
     events = []
-    for day in ("05", "06"):
+    for day in (5, 4):
         ev = evidence.make_event(
-            kind=evidence.KIND_REACTION, ts=f"2026-11-{day}T10:00:00", lang="en", platform="browser",
+            kind=evidence.KIND_REACTION, ts=_ago(day), lang="en", platform="browser",
             conv_id=conv, persona="Nova", speaker_id=speaker, speaker_name="you", recipient_id=speaker,
             reply="Salutations.", reaction_text=f"say hi ({day})", directed=True, direction="reply",
             reaction_type="correction", adjudication={"accept": True, "better": "hi", "reason": "shorter"})
@@ -368,7 +376,7 @@ def _page_item(workspace, conv, speaker):
     cand = candidates.make_candidate(
         ctype=candidates.TYPE_PAIR, scope=candidates.scope_from_event(events[0]),
         payload={"reply": "Salutations.", "better": "hi"},
-        evidence=[e["event_id"] for e in events], created_at="2026-11-05T10:00:00")
+        evidence=[e["event_id"] for e in events], created_at=events[0]["ts"])
     ledger.propose(cand)
     return cand["candidate_id"]
 
@@ -460,7 +468,6 @@ def test_a_configured_runtime_folder_inside_the_home_is_used(client, workspace):
 
 def _approved(workspace, reply):
     """A reply two people approved: only the character can settle it."""
-    from datetime import datetime, timedelta
     runtime = workspace.home / "runtime"
     runtime.mkdir(parents=True, exist_ok=True)
     ledger, log = _ledger(workspace), evidence.EvidenceLog(runtime / "evidence.en.jsonl")

@@ -484,8 +484,10 @@ async def test_what_its_teacher_confirmed_since_is_kept_without_a_call(
         tmp: Path) -> None:
     a, model = make_agent(tmp)
     cid = await disputed(a, model)
+    # After the objection, and never old enough to stop counting.
     confirm = evidence.make_event(
-        kind=evidence.KIND_REACTION, ts="2099-01-01T00:00:00",
+        kind=evidence.KIND_REACTION,
+        ts=time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() + 86400)),
         **a._scope_fields(CONV), speaker_id="42", speaker_name="alex",
         recipient_id="42", reply=RETRY, reaction_type="positive",
         reaction_text="yes, exactly", directed=True, direction="at",

@@ -4,7 +4,7 @@
 
 このガイドでは、personagent のセットアップ、チャットへの参加、教え方、日々の管理を説明します。[README](readme/README.ja.md) は短い紹介で、[はじめに](start.ja.md) はローカルページを画面ごとに案内します。
 
-1. [インストールと personagent フォルダー](#インストールと-personagent-フォルダー)
+1. [インストールと personagent フォルダー](#インストールと-personagent-フォルダー)：[インストール方法ごとの更新と削除](#インストール方法ごとの更新と削除)
 2. [ローカルページ](#ローカルページ)：[詳細設定](#詳細設定) · [アプリビュー](#アプリビュー)
 3. [まず見てみる：デモ](#まず見てみるデモ)
 4. [ターミナルコマンド](#ターミナルコマンド)：[セットアップ](#ターミナルでセットアップする) · [プラットフォームとの連携](#ターミナルでプラットフォームと連携する) · [チャット](#ターミナルでチャットする) · [サービスの実行](#サービスを実行する)
@@ -34,6 +34,7 @@ personagent
 
 | 方法 | コマンド |
 |---|---|
+| Python が要らない 1 行インストーラー | Windows の PowerShell では `irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 \| iex`、macOS と Linux では `curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh \| sh`。uv を取得し、`uv tool install` で personagent をインストールします。[はじめに](start.ja.md#開く)に説明があります |
 | インストールせずに実行 | `uvx personagent`（[uv](https://docs.astral.sh/uv/) の機能で、Python も自動的に取得します） |
 | 常設の `personagent` コマンド | `uv tool install personagent` または `pipx install personagent` |
 | Windows、ソース ZIP から | 展開して `start.bat` をダブルクリック |
@@ -44,17 +45,44 @@ personagent は Python 3.10–3.14 で動きます。`start.bat` は `.venv` を
 **personagent フォルダー**には、設定（`.env`）、キャラクター（`persona.txt`）、学習内容（`runtime/`）、チャットプラットフォーム（`platforms/`）が入ります。`platforms/` には管理下の AstrBot と、personagent が直接連携するプラットフォームの認証情報を保存する `direct.json` があります。personagent は次のうち最初に当てはまるフォルダーを使います。
 
 1. `--home DIR` または `AGENT_HOME` で指定したフォルダー。`--home` は `personagent chat --home D:\bot` のように、コマンドの前後どちらにも置けます。
-2. クローンから実行している場合はそのクローン。
+2. クローンまたは展開したソース ZIP から実行している場合は、そのフォルダー。
 3. `.env` と `persona.txt` の両方があれば現在のフォルダー。
-4. 初回セットアップで作られる `~/personagent`。
+4. 初回セットアップで作られる `~/personagent`。ユーザーフォルダー内の `personagent` フォルダーで、Windows では `C:\Users\<name>\personagent`、macOS では `/Users/<name>/personagent`、Linux では `/home/<name>/personagent` です。
+
+どのフォルダーが使われているかは、ローカルページの **アプリ** で確認できます。**データ** にパスが表示され、そこから開けます。ターミナルでは、`personagent run` が起動時にこのフォルダーを出力し、`personagent chat` はその中の `runtime/trial/` のパスを出力します。
 
 1 つのインストールで複数のキャラクターを動かすには、それぞれに別のホームを与えてください。
 
 このガイドではコマンドを `personagent ...` と書きます。インストールしていない場合は前に `uvx` を付けてください。クローンでは `.venv/bin/python -m persona_agent ...` が同じ働きをします（Windows では `.venv\Scripts\python.exe -m persona_agent ...`）。
 
+### インストール方法ごとの更新と削除
+
+PyPI に新しいバージョンがあると、ページ、`personagent up`、`personagent doctor` が、お使いのインストールに合った更新コマンドを示します。`personagent chat` は確認しません。更新の前に personagent を終了してください。更新してもアンインストールしても personagent フォルダーはそのまま残ります。ただし、ソース ZIP とクローンではプログラムのフォルダーが personagent フォルダーを兼ねます。
+
+| インストール方法 | 更新 | プログラムの削除 | personagent フォルダー（指定していない場合） |
+|---|---|---|---|
+| 1 行インストーラー、または `uv tool install` | インストーラーの行をもう一度実行するか、`uv tool upgrade personagent` | `uv tool uninstall personagent` | `~/personagent` |
+| `pipx install` | `pipx upgrade personagent` | `pipx uninstall personagent` | `~/personagent` |
+| `python -m pip install` | `python -m pip install -U personagent` | `python -m pip uninstall personagent` | `~/personagent` |
+| `uvx`（何もインストールしません） | `uvx personagent@latest` | アンインストールするものはありません | `~/personagent` |
+| ソース ZIP | [リリースページ](https://github.com/wangkant/personagent/releases)から新しいソースをダウンロードし、フォルダー内の自分のファイルは残したまま、プログラムのファイルを手動で置き換えます | フォルダーを削除します。personagent フォルダーも一緒に消えます | 展開したフォルダー |
+| クローン | `git pull` のあと、もう一度 `.venv/bin/python -m pip install -e .` | フォルダーを削除します。personagent フォルダーも一緒に消えます | クローン |
+| [Docker](deploy.ja.md#docker) | `docker compose pull && docker compose up -d` | `docker compose down` | ボリューム `personagent-data`（コンテナー内では `/data`） |
+
+uvx では、`uvx personagent` だけだと uv が以前に取得したバージョンが起動し続けます。最新版を取得するには、`uvx personagent@latest chat` のように `@latest` を付けてください。`uv tool install personagent` を実行すると常設のコマンドになり、同じ personagent フォルダーが使われます。
+
+多くのインストールでは、アプリビューから更新をインストールできます。[バージョンと更新](#バージョンと更新)を参照してください。ほかに削除するものは [personagent を削除する](#personagent-を削除する)にまとめてあります。
+
 ## ローカルページ
 
-`personagent`（または `personagent start`）は、このコンピューターからだけ開けるページを提供します。Windows では専用のウィンドウで開きます。macOS と Linux ではブラウザーで開きますが、`pip install "personagent[app]"` で [pywebview](https://pywebview.flowrl.com/) を入れればウィンドウでも開けます（Linux では Qt も一緒に入ります）。ページには 6 つのビューがあり、サイドバーに次の順で並びます。
+`personagent`（または `personagent start`）は、このコンピューターからだけ開けるページを提供します。Windows では専用のウィンドウで開きます。macOS と Linux ではブラウザーで開きますが、追加機能 `app` で [pywebview](https://pywebview.flowrl.com/) を入れればウィンドウでも開けます（Linux では Qt も一緒に入ります）。追加機能を入れるコマンドは、personagent のインストール方法によって異なります。
+
+- 1 行インストーラーまたは `uv tool install`：`uv tool install --python 3.12 "personagent[app]"`。インストーラーの行は追加機能なしで personagent をインストールするため、その行をもう一度実行したあとは、このコマンドを再度実行してください。
+- pipx：`pipx inject personagent pywebview`。Linux では `pipx inject personagent "pywebview[qt]"`。
+- pip：`python -m pip install "personagent[app]"`。
+- uvx：`uvx --from "personagent[app]" personagent` で起動します。
+
+ページには 6 つのビューがあり、サイドバーに次の順で並びます。
 
 - **チャット** はページ上でキャラクターと 1 対 1 で話すチャットです。チャットプラットフォームに応答しているのと同じエージェントが答えます。このチャットでは、あなたが管理者です。キャラクターが送ったスタンプや画像はチャットに表示され、保存されなくなった画像の位置には短い説明が表示されます。キャラクターが返信の後に送るメッセージ（返信中に送った記憶コマンドへの回答、キャラクターが自分から話しかけるメッセージなど）は、チャットビューを開いている間、数秒以内に表示されます。どちらもチャットの履歴に残ります。モデルが応答しない場合は、返信の代わりにその旨がページに表示され、**再送信** を選択できます。入力欄の下の **記憶コマンド** は[記憶コマンド](#記憶コマンド)を一覧にし、選んだコマンドを入力欄に挿入します。**このページのチャットの記憶を削除** は、キャラクターがこのチャットと、このページの以前のチャットについて記憶しているすべての内容を削除し、新しいチャットを始めます。連携したアプリのチャットについての記憶は保持され、この削除は元に戻せません。この機能には[アクティビティ](#アクティビティ)の裏にあるデータが必要です。**新しいチャット** は、キャラクターの記憶を保ったまま新しいチャットを始めます。
 - **アクティビティ** はキャラクターがいるチャット、最近の発言、記憶している内容、学んだことを表示します。[アクティビティ](#アクティビティ)を参照してください。
@@ -67,7 +95,7 @@ personagent は Python 3.10–3.14 で動きます。`start.bat` は `.venv` を
 
 `personagent` をもう一度実行すると、すでに開いているページが前面に戻ります。`--browser` はウィンドウの代わりにブラウザーでページを開き、`--no-browser` はリンクを出力するだけで何も開きません。Windows では、`personagent shortcut` がデスクトップとスタートメニューにアイコンを置きます。そのアイコンからはターミナルなしでウィンドウが開きます。`personagent shortcut --remove` でアイコンを削除できます。アプリビューからも同じ操作ができます。
 
-PyPI に新しい personagent があると、チャットビューに、pip、uvx、uv tool、pipx、Git クローンのどれで入れたかに応じた更新コマンドの通知が表示されます。展開したソース ZIP の場合、通知はリリースページへのリンクになります。ターミナルにも同じコマンドが出力されます。通知を閉じるとそのバージョンでは非表示になり、バージョン番号の下の **N が利用可能** で再表示できます。`personagent up` と `personagent doctor` も新しいバージョンを報告します。ページと `up` は多くても 1 日 1 回、バックグラウンドで pypi.org に尋ねます。`doctor` は前回の回答から 1 日を超えていればすぐに尋ねます。確認をオフにするには `UPDATE_CHECK_ENABLED=false` を設定してください。アプリビューから更新をインストールすることもできます。[バージョンと更新](#バージョンと更新)を参照してください。
+PyPI に新しい personagent があると、チャットビューに、1 行インストーラー、pip、uvx、uv tool、pipx、Git クローンのどれで入れたかに応じた更新コマンドの通知が表示されます。展開したソース ZIP の場合、通知はリリースページへのリンクになります。ターミナルにも同じコマンドが出力されます。コマンドの一覧は[インストール方法ごとの更新と削除](#インストール方法ごとの更新と削除)にあります。通知を閉じるとそのバージョンでは非表示になり、バージョン番号の下の **N が利用可能** で再表示できます。`personagent up` と `personagent doctor` も新しいバージョンを報告します。ページと `up` は多くても 1 日 1 回、バックグラウンドで pypi.org に尋ねます。`doctor` は前回の回答から 1 日を超えていればすぐに尋ねます。確認をオフにするには `UPDATE_CHECK_ENABLED=false` を設定してください。アプリビューから更新をインストールすることもできます。[バージョンと更新](#バージョンと更新)を参照してください。
 
 ページはエージェントと連携中のプラットフォームをバックグラウンドで起動するので、使っている間はウィンドウを開いたままにしてください。**終了** をクリックしても、Ctrl+C を押しても、ウィンドウを閉じても、起動したものはすべて一緒に止まります。プラットフォームを連携している間は、ウィンドウを閉じる前に確認が表示されます。Windows では、ウィンドウを閉じても personagent が動き続けるように設定することもできます。[バックグラウンドで実行](#バックグラウンドで実行)を参照してください。以前の実行がクラッシュしてプロセスが残っていれば、次の起動時に先に止めます。
 
@@ -98,7 +126,7 @@ PyPI に新しい personagent があると、チャットビューに、pip、uv
 - **確認が必要な設定**：`.env` で見つかった問題です。モデルキーの欠落、personagent が読み取らない設定、空の値、バイトオーダーマークなどが該当します。
 - **ログ**：`runtime/desktop/` にある各ログの末尾の行です（キャラクター、AstrBot、プラットフォーム接続、ダウンロードとインストール、アプリ、練習、直前の更新）。判別できるキーやトークンは伏せられますが、チャットの内容は表示される場合があります。**さらに表示** は最大 200 行まで表示し、**ログフォルダーを開く** はそのフォルダーを開きます。
 
-**モデルの使用量。** personagent は、自身が行うすべてのモデルへのリクエストを、モデルサービスが報告する使用量をもとに、モデルごと、日ごとに集計します。対象はリクエスト数、トークン数、および OpenRouter のようにサービスが報告する場合の費用です。アプリビューには本日と過去 7 日間の値が表示され、本日のリクエストは返信、学習、記憶の整理、起動時のモデル確認などの用途別にも示されます。`personagent doctor` は合計を出力し、`doctor --json` はそれを `model_use` として加えます。集計は `runtime/model_usage.json` に 8 日間保持されます。集計によって返信が遅れることのないよう、personagent はこのファイルをバックグラウンドで書き込みます。書き込みは多くても 1 分に 1 回で、停止時にもう 1 回行います。リクエストはモデルサービスへの 1 回の呼び出しで、1 件のメッセージから通常は複数発生します。返信そのもののほか、ウェブ検索をするかどうかの判断、グループでは発言するかどうかの判断が行われることがあり、その後、返信への反応の判定も行われます。キャラクターが起動するたびに（保存後の再起動を含む）モデルの確認が 1 回加わります。ファイルの書き込みは多くても 1 分に 1 回のため、強制終了すると最後の 1 分間の集計が失われることがあります。
+**モデルの使用量。** personagent は、自身が行うすべてのモデルへのリクエストを、モデルサービスが報告する使用量をもとに、モデルごと、日ごとに集計します。対象はリクエスト数、トークン数、および OpenRouter のようにサービスが報告する場合の費用です。アプリビューには本日と過去 7 日間の値が表示され、本日のリクエストは返信、学習、記憶の整理、起動時のモデル確認などの用途別にも示されます。`personagent doctor` は合計を出力し、`doctor --json` はそれを `model_use` として加えます。集計は `runtime/model_usage.json` に 8 日間保持されます。集計によって返信が遅れることのないよう、personagent はこのファイルをバックグラウンドで書き込みます。書き込みは多くても 1 分に 1 回で、停止時にもう 1 回行います。リクエストはモデルサービスへの 1 回の呼び出しで、1 件のメッセージから通常は複数発生します。返信そのもののほか、ウェブ検索をするかどうかの判断、グループでは発言するかどうかの判断が行われることがあり、その後、返信への反応の判定も行われます。キャラクターが起動するたびに（保存後の再起動を含む）モデルの確認が 1 回加わります。ファイルの書き込みは多くても 1 分に 1 回のため、強制終了すると最後の 1 分間の集計が失われることがあります。`personagent chat` と練習用グループはこの集計に含まれません。これらは `runtime/trial/` に別の集計を持ち、アプリビューにも `doctor` にも表示されません。`personagent doctor` が送るテスト用のリクエストも数えられません。
 
 #### バックグラウンドで実行
 
@@ -188,7 +216,7 @@ PyPI に新しい personagent があると、チャットビューに、pip、uv
 
 `personagent init --terminal` はページと同じ質問を、最初に選んだ言語で尋ね、各用語を 1 行で説明します。
 
-- **AI サービス。** プリセットはページと同じです。既定は OpenRouter の `openrouter/free` で、各リクエストを無料モデルのどれかに渡します。キーは無料です。**OpenRouter でサインイン**（またはターミナルでのコードによるサインイン）で取得したキーは、`personagent` というラベルの付いた通常の OpenRouter キーです。貼り付けたキーと同じように `.env` に保存され、[openrouter.ai/keys](https://openrouter.ai/keys) で削除するまで、そのアカウントのクレジットを使用できます。ただし、無料モデルにクレジットは不要です。上限は 1 分あたり 20 リクエストと 1 日 50 リクエストで、10 クレジット以上購入すると 1 日 1000 になります。返信だけでなくすべてのモデル呼び出しが数えられ、日付は UTC の午前 0 時に切り替わります。上限に達するとキャラクターは今は答えられないと言い、`runtime/desktop/agent.log` に OpenRouter の理由が残ります。リクエストごとにモデルが変わるので、1 つのモデルを選んだときよりキャラクターの声はぶれやすく、無料プロバイダーの中には受け取った内容を保存するものもあります。キャラクターを安定させるには、同じキーで有料モデルを使ってください。OpenRouter につながりにくい地域では、Zhipu の `glm-4.7-flash` も無料です。Ollama では、すでに取得済みのモデルを指定してください。Ollama にキーは要りません。
+- **AI サービス。** プリセットはページと同じです。既定は OpenRouter の `openrouter/free` で、各リクエストを無料モデルのどれかに渡します。キーは無料です。**OpenRouter でサインイン**（またはターミナルでのコードによるサインイン）で取得したキーは、`personagent` というラベルの付いた通常の OpenRouter キーです。貼り付けたキーと同じように `.env` に保存され、[openrouter.ai/keys](https://openrouter.ai/keys) で削除するまで、そのアカウントのクレジットを使用できます。ただし、無料モデルにクレジットは不要です。上限は 1 分あたり 20 リクエストと 1 日 50 リクエストで、10 クレジット以上購入すると 1 日 1000 になります。返信だけでなくすべてのモデル呼び出しが数えられ、日付は UTC の午前 0 時に切り替わります。上限に達するとキャラクターは今は答えられないと言い、`runtime/desktop/agent.log` に OpenRouter の理由が残ります。この場合を含め、モデル呼び出しが失敗したときの対処は[トラブルシューティング](#トラブルシューティング)にあります。リクエストごとにモデルが変わるので、1 つのモデルを選んだときよりキャラクターの声はぶれやすく、無料プロバイダーの中には受け取った内容を保存するものもあります。キャラクターを安定させるには、同じキーで有料モデルを使ってください。OpenRouter につながりにくい地域では、Zhipu の `glm-4.7-flash` も無料です。Ollama では、すでに取得済みのモデルを指定してください。Ollama にキーは要りません。
 - **キー。** 入力は既定で隠されます。表示を選ぶこともでき、その場合は再設定時に保存済みのキーも見えます。ウィザードは小さなリクエスト 1 回でキーを試します。失敗すると、呼び出したアドレス、HTTP ステータス、考えられる対処を表示します。
 - **キャラクター。** 名前と、7 つの既成キャラクター（辛口の友人、温かな聞き手、ゲーム仲間、読書家、そしてコミュニティですでに描かれている 3 人：クジラの少女 DeepSeekちゃん、ドラゴンの少女 GPTちゃん、お嬢様の Claudeちゃん）のいずれか、または後で自分で作成するための基本的なキャラクターを選びます。コミュニティの 3 人のいずれかを選んで名前を決めなければ、キャラクターは擬人化された名前（GPTちゃん、DeepSeekちゃん、Claudeちゃん）になります。ローカルページにはその動く立ち絵が表示されます。ペルソナを自分で書いた後は、「キャラクターと設定」で立ち絵をクリックしても画像だけが変わります。同じ場所の「自分の画像を使う」では 2 MB までの PNG、JPEG、WebP ファイルを選べます。画像は personagent フォルダーの `avatar.png`（または `.jpg`、`.webp`）に保存され、ローカルページにのみ表示されます。
 - **チャットプラットフォーム。** 任意で、初回はこの手順を飛ばせます。セットアップでは personagent が直接連携する 10 個のプラットフォームが示されます。これらはセットアップの後で [`personagent connect <platform>`](#ターミナルでプラットフォームと連携する) を使って接続します。その他のプラットフォームについては、この手順で AstrBot を接続でき、AstrBot がなければ先にダウンロードしてインストールします。[自分で動かすブリッジ](#自分で動かすブリッジ)を参照してください。
@@ -927,6 +955,14 @@ personagent フォルダーの主なファイルとフォルダーの内容は�
 
 **ターミナルでは `personagent doctor` を実行します。** 設定を確認し、つづりの誤った設定や名前の変わった設定を指摘します。次に personagent が依存する各サービスを調べます。調査は小さなリクエストを送るので、わずかにクレジットを消費することがあります。`--json` は同じ結果を JSON で出力します。`--fix` は 1.0 で廃止された設定の名前を変え、古いファイルを `.env.bak` に保存します。
 
+**キャラクターが返信しない、または `personagent chat` が `[error: ...]` を出力する。** モデル呼び出しが失敗しています。ページでは返信の代わりにその旨が表示され、アプリビューの **ログ** にモデルサービスの示した理由が残ります。`personagent chat` は原因と HTTP ステータスを 1 行で出力します。よくある原因は次のとおりです。
+
+1. キーまたはアカウントが拒否された（HTTP 401 または 403）。personagent フォルダーの `.env` にある `LLM_API_KEY` を確認するか、**キャラクターと設定** または `personagent init` でキーを入力し直してください。HTTP 402 はアカウントの残高がなくなったことを示します。モデルサービスでチャージしてください。
+2. サービスの上限に達した（HTTP 429）。OpenRouter の無料モデルでは、上限は 1 分あたり 20 リクエストと 1 日 50 リクエストで、すべてのモデル呼び出しが数えられ、日付は UTC の午前 0 時に切り替わります。詳しくは[ターミナルでセットアップする](#ターミナルでセットアップする)を参照してください。上限がリセットされるのを待つか、有料モデルを選んでください。残高がなくなったときにも 429 を返すサービスがあります。
+3. モデルサービスに接続できなかった。`LLM_BASE_URL` とネットワークを確認してください。プロキシ経由の場合は、シェルまたは personagent フォルダーの `.env` に `HTTPS_PROXY=http://host:port` を設定してから、personagent を再起動してください。
+
+`personagent doctor` は同じキー、アドレス、モデルをテストします。アプリビューの **モデルの使用量** が数えるのは稼働中のキャラクターのリクエストで、`personagent chat` のリクエストは含まれません。
+
 **プラットフォームがつながらない。** プラットフォームが認証情報を拒否すると、ページが理由を伝えます。ターミナルの `personagent connect <platform>` も同様に理由を伝えます。プラットフォームのコンソールで確認し、Discord では Message Content Intent がオンか確かめてください。QR コードは期限が切れたら再発行でき、失敗した AstrBot のダウンロードは再試行できます。約 2 分間接続できないプラットフォームは、理由とともに **再試行中** と表示され、回復すると自動的に連携済みに戻ります。中国本土では、Telegram と Discord に HTTP プロキシが必要です。システム設定または `HTTPS_PROXY` で設定してから再起動してください。ボットのリクエストを拒否し続けるプラットフォームも、同じように理由が表示されます。連携中の各プラットフォームの下には、そこでキャラクターが誰に返信するかが表示され、それを制限する返信設定へのリンクがあります。アプリビューの **プラットフォーム接続** には、personagent が直接連携する各プラットフォームの状態が表示されます。ページか `personagent up` が起動したものすべてのログは、personagent フォルダーの `runtime/desktop/` にあり、アプリビューの **ログ** にも表示されます。
 
 **動いているのに返信しない。** よくある原因は 3 つです。
@@ -943,15 +979,21 @@ personagent フォルダーの主なファイルとフォルダーの内容は�
 
 **設定が効かない。** それを読むプロセスを再起動し、つづりを確認し、`.env` を BOM なしの UTF-8 で保存してください。シェルの環境変数は `.env` より優先されます。真偽値は `true` か `false` です。`PERSONA_TZ_OFFSET_HOURS` はキャラクターのタイムゾーンを決めます。夜間の時間帯と、記憶している内容の日付はこれに従います。空（既定）の場合、`AGENT_LANG=zh` または `zh-TW` では UTC+8、それ以外はこのマシンのタイムゾーンを使います。別のオフセットにするには数値を設定してください。
 
+**どれも役に立たなかった。** [新しい issue](https://github.com/wangkant/personagent/issues/new/choose) を開き、合うフォームを選んでください。何が問題なのか、またはやり方がわからないときは **Question**、何かが失敗するときは **Bug report**、返信がキャラクターに合わないときは **Persona report**、personagent にまだない機能の要望は **Feature request** です。**Bug report** では、バージョン、インストール方法、`personagent doctor` の出力を尋ねられます。`doctor` はキーを隠しますが、貼り付ける前に出力を確認してください。
+
 ## personagent を削除する
 
 1. キャラクターをコーディングアシスタントと連携している場合は、先に **プラットフォーム連携** → **コーディングアシスタント** で外すか、`personagent connect claude-code --remove` を実行します（`codex` と `dsh` も同様です）。
-2. Windows では、アプリビューの **デスクトップとスタートメニューのアイコン** で **アイコンを削除** をクリックし、**Windows へのサインイン後に personagent を起動** をオフにします。
-3. ページの **終了** をクリックします。
-4. `python -m pip uninstall personagent` でパッケージをアンインストールします。uv でインストールした場合は `uv tool uninstall personagent` です。ソース ZIP から展開したものは、そのフォルダーを削除すれば削除できます。
-5. personagent フォルダーを削除します。既定ではユーザーフォルダー内の `personagent` フォルダー、または `--home` で指定したフォルダーです。キー、記憶、プラットフォームのログイン情報、`backups/` が入っています。
-6. デスクトップや「ドキュメント」に保存したバックアップを削除します。
-7. モデルサービスのキーのページで API キーを無効にし、各プラットフォームでボットをグループから外します。
+2. Linux または macOS で `personagent service install` を実行した場合は、プログラムがまだインストールされているうちに、ここで `personagent service remove` を実行します。サービスを停止し、そのファイルを削除します。Linux では `~/.config/systemd/user/personagent.service`、macOS では `~/Library/LaunchAgents/com.github.wangkant.personagent.plist` です。Linux では `install` が `loginctl enable-linger` も実行していますが、`remove` はこれをオンのままにします。オフにするには `loginctl disable-linger` を実行してください。
+3. Windows では、アプリビューの **デスクトップとスタートメニューのアイコン** で **アイコンを削除** をクリックし、**Windows へのサインイン後に personagent を起動** をオフにします。
+4. ページの **終了** をクリックするか、`personagent up` または `personagent run` を実行している画面で Ctrl+C を押します。Docker では `docker compose down` を実行します。
+5. [インストール方法ごとの更新と削除](#インストール方法ごとの更新と削除)にある、お使いのインストール用のコマンドでプログラムをアンインストールします。1 行インストーラーまたは `uv tool install` の場合は `uv tool uninstall personagent`、pipx は `pipx uninstall personagent`、pip は `python -m pip uninstall personagent` です。uvx は何もインストールしていません。ソース ZIP から展開したものは、そのフォルダーを削除すれば削除できます。
+6. 1 行インストーラーが作ったランチャーを削除します。macOS ではデスクトップの `personagent.command`、Linux では `~/.local/share/applications/personagent.desktop` です（`XDG_DATA_HOME` を設定している場合は `$XDG_DATA_HOME/applications` の中）。
+7. personagent フォルダーを削除します。既定ではユーザーフォルダー内の `personagent` フォルダー、または `--home` で指定したフォルダーです。キー、記憶、プラットフォームのログイン情報、`backups/` が入っています。Docker では personagent フォルダーはボリュームです。`docker compose down -v` で削除できます。`docker run` でコンテナーを起動した場合は、`docker rm -f personagent` のあとに `docker volume rm personagent-data` を実行します。
+8. デスクトップや「ドキュメント」に保存したバックアップを削除します。
+9. モデルサービスのキーのページで API キーを無効にし、各プラットフォームでボットをグループから外します。
+
+1 行インストーラーは、personagent の一部ではないものも追加しています。uv 0.8 以降が見つからなかった場合は `uv` を `~/.local/bin` に置きました。コンピューターに Python 3.12 が見つからなければ uv がそれをダウンロードし、`personagent` コマンドのあるフォルダーが `PATH` に追加されました。これらを削除するのは、ほかに uv を使うものがない場合だけにしてください。手順は [uv のドキュメント](https://docs.astral.sh/uv/getting-started/installation/#uninstallation)にあります。
 
 ## 0.x からのアップグレード
 
@@ -965,4 +1007,4 @@ personagent 1.5.0 は PyPI にあります。CI は Linux の Python 3.10–3.14
 
 - [はじめに](start.ja.md) · [デプロイガイド](deploy.ja.md) · [中国語の手順ガイド（QQ のスキャン接続とトラブルシューティング）](deploy.zh-CN.md)
 - コネクター：[AstrBot プラグイン](../integrations/astrbot/astrbot_plugin_personagent/README.ja.md) · [Satori](../integrations/satori/README.ja.md) · [Matrix](../integrations/matrix/README.ja.md) · [プロトコル](connectors.ja.md)
-- [すべての設定](../.env.example) · [変更履歴](../CHANGELOG.md) · [貢献](../.github/CONTRIBUTING.md) · [セキュリティポリシー](../.github/SECURITY.md)
+- [すべての設定](../.env.example) · [変更履歴](../CHANGELOG.md) · [貢献](../.github/CONTRIBUTING.md) · [セキュリティポリシー](../.github/SECURITY.md) · [質問する・問題を報告する](https://github.com/wangkant/personagent/issues/new/choose)

@@ -7,7 +7,7 @@ body:
       value: |
         One request per issue, please. Several small ones are easier to answer, and to close, as separate issues.
 
-        If the bot **said the wrong thing**, use the "Persona report" form instead. If something **does not work**, use "Bug report".
+        If the bot **said the wrong thing**, use the "Persona report" form instead. If something **does not work**, use "Bug report". If you have a **question**, use "Question".
 
         Never paste API keys, tokens or real chat logs. Redact names and IDs.
   - type: textarea
@@ -46,5 +46,5 @@ body:
     id: version
     attributes:
       label: Version (optional)
-      description: The output of `personagent --version`, so we can tell whether a newer release already has it.
+      description: The output of `personagent --version`, so we can tell whether a newer release already has it. If you run it with uvx and did not install it, put `uvx` in front. The local page shows it under **App** > **Version and updates**.
       placeholder: personagent 1.5.0

@@ -478,5 +478,7 @@
 "Paste a key instead.": "Вместо этого вставьте ключ.",
 "New chats on {name} wait for your approval: whoever writes to the bot receives a short code, and `{list}` shows the requests. To answer everyone without approval instead, run `{open}`.": "Новые чаты на {name} ждут вашего одобрения: каждый, кто пишет боту, получает короткий код, а `{list}` показывает запросы. Чтобы вместо этого отвечать всем без одобрения, выполните `{open}`.",
 "  it searched the web first": "  перед ответом выполнил веб-поиск",
-"  it used the tool {name} first": "  перед ответом использовал инструмент {name}"
+"  it used the tool {name} first": "  перед ответом использовал инструмент {name}",
+"The reply style file {path} cannot be read ({why}). Correct it or move it elsewhere, then start again.": "Не удаётся прочитать файл стиля ответов {path} ({why}). Исправьте его или переместите в другое место, затем запустите снова.",
+"The trial's own file {path} is damaged; the live bot is not affected. Delete the folder {folder} to start the trial clean.": "Собственный файл пробы {path} повреждён; настоящий бот не затронут. Удалите папку {folder}, чтобы начать пробу заново."
 }

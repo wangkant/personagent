@@ -4,7 +4,7 @@
 
 Este guia explica como configurar o personagent, conectá-lo às suas conversas, ensiná-lo e mantê-lo. O [README](readme/README.pt-BR.md) é a versão curta, e o [início rápido](start.pt-BR.md) percorre a página local tela por tela.
 
-1. [Instalação e a pasta do personagent](#instalação-e-a-pasta-do-personagent)
+1. [Instalação e a pasta do personagent](#instalação-e-a-pasta-do-personagent): [Atualizar e remover, conforme a forma de instalação](#atualizar-e-remover-conforme-a-forma-de-instalação)
 2. [A página local](#a-página-local): [Configurações avançadas](#configurações-avançadas) · [A tela Aplicativo](#a-tela-aplicativo)
 3. [Veja primeiro: a demonstração](#veja-primeiro-a-demonstração)
 4. [Comandos de terminal](#comandos-de-terminal): [configuração](#configurar-no-terminal) · [conectar uma plataforma](#conectar-uma-plataforma-no-terminal) · [chat](#conversar-no-terminal) · [executar o serviço](#executar-o-serviço)
@@ -34,6 +34,7 @@ personagent
 
 | Caminho | Comando |
 |---|---|
+| O instalador de uma linha, que não precisa do Python | No PowerShell, no Windows: `irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 \| iex`. No macOS e no Linux: `curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh \| sh`. Ele baixa o uv e instala o personagent com `uv tool install`. O [início rápido](start.pt-BR.md#abrir) o descreve |
 | Executar sem instalar | `uvx personagent` (parte do [uv](https://docs.astral.sh/uv/), que também baixa o Python para você) |
 | Um comando `personagent` permanente | `uv tool install personagent` ou `pipx install personagent` |
 | Windows, a partir do ZIP do código-fonte | descompacte e dê dois cliques em `start.bat` |
@@ -44,17 +45,44 @@ O personagent funciona com o Python 3.10–3.14. `start.bat` cria `.venv`, insta
 A **pasta do personagent** guarda as configurações (`.env`), o personagem (`persona.txt`), o que ele aprende (`runtime/`) e as plataformas de chat (`platforms/`). `platforms/` contém o AstrBot gerenciado e `direct.json`, que armazena as credenciais das plataformas que o personagent conecta por conta própria. O personagent usa a primeira destas pastas:
 
 1. a pasta de `--home DIR` ou `AGENT_HOME`. `--home` pode vir antes ou depois do comando, como em `personagent chat --home D:\bot`.
-2. o clone, quando você executa a partir de um clone.
+2. o clone ou o ZIP do código-fonte descompactado, quando você executa a partir de um deles.
 3. a pasta atual, se ela tiver tanto `.env` quanto `persona.txt`.
-4. `~/personagent`, criada na primeira configuração.
+4. `~/personagent`, criada na primeira configuração. É a pasta `personagent` na sua pasta de usuário: `C:\Users\<name>\personagent` no Windows, `/Users/<name>/personagent` no macOS e `/home/<name>/personagent` no Linux.
+
+Para saber qual pasta está em uso, abra **Aplicativo** na página local: **Seus dados** mostra o caminho dela e a abre. Em um terminal, `personagent run` a imprime ao iniciar, e `personagent chat` imprime o caminho de `runtime/trial/` dentro dela.
 
 Para executar vários personagens a partir de uma instalação, dê a cada um a sua própria pasta do personagent.
 
 Este guia escreve os comandos como `personagent ...`. Se você não o instalou, coloque `uvx` na frente. Em um clone, `.venv/bin/python -m persona_agent ...` faz o mesmo (no Windows, `.venv\Scripts\python.exe -m persona_agent ...`).
 
+### Atualizar e remover, conforme a forma de instalação
+
+Quando há uma versão mais nova no PyPI, a página, `personagent up` e `personagent doctor` informam o comando de atualização da sua instalação. `personagent chat` não verifica isso. Feche o personagent antes de atualizar. Atualizar e desinstalar deixam a pasta do personagent como está, exceto com o ZIP do código-fonte ou um clone, em que a pasta do programa também é a pasta do personagent.
+
+| Instalado com | Atualizar | Remover o programa | Pasta do personagent, se você não escolheu outra |
+|---|---|---|---|
+| O instalador de uma linha, ou `uv tool install` | execute a linha do instalador novamente, ou `uv tool upgrade personagent` | `uv tool uninstall personagent` | `~/personagent` |
+| `pipx install` | `pipx upgrade personagent` | `pipx uninstall personagent` | `~/personagent` |
+| `python -m pip install` | `python -m pip install -U personagent` | `python -m pip uninstall personagent` | `~/personagent` |
+| `uvx`, que não instala nada | `uvx personagent@latest` | nada a desinstalar | `~/personagent` |
+| O ZIP do código-fonte | baixe o novo código na [página de versões](https://github.com/wangkant/personagent/releases) e substitua manualmente os arquivos do programa, mantendo os seus próprios arquivos na pasta | exclua a pasta, e com ela a pasta do personagent | a pasta descompactada |
+| Um clone | `git pull` e, depois, `.venv/bin/python -m pip install -e .` novamente | exclua a pasta, e com ela a pasta do personagent | o clone |
+| [Docker](deploy.pt-BR.md#docker) | `docker compose pull && docker compose up -d` | `docker compose down` | o volume `personagent-data`, que é `/data` no contêiner |
+
+Com o uvx, `uvx personagent` sozinho continua iniciando a versão que o uv baixou antes. Acrescente `@latest` para obter a mais nova, como em `uvx personagent@latest chat`. `uv tool install personagent` dá a você um comando permanente e usa a mesma pasta do personagent.
+
+Na maioria das instalações, a tela Aplicativo pode instalar a atualização por conta própria; veja [Versão e atualizações](#versão-e-atualizações). [Remover o personagent](#remover-o-personagent) lista o que mais remover.
+
 ## A página local
 
-`personagent` (ou `personagent start`) serve uma página acessível apenas deste computador. No Windows, ela abre em uma janela própria. No macOS e no Linux, abre no navegador, ou também em uma janela depois que `pip install "personagent[app]"` instalar o [pywebview](https://pywebview.flowrl.com/), junto com o Qt no Linux. A página tem seis telas, listadas na barra lateral nesta ordem:
+`personagent` (ou `personagent start`) serve uma página acessível apenas deste computador. No Windows, ela abre em uma janela própria. No macOS e no Linux, abre no navegador, ou também em uma janela depois que o extra `app` instalar o [pywebview](https://pywebview.flowrl.com/), junto com o Qt no Linux. O comando que adiciona o extra depende de como você instalou o personagent:
+
+- o instalador de uma linha ou `uv tool install`: `uv tool install --python 3.12 "personagent[app]"`. A linha do instalador instala o personagent sem o extra, então repita este comando depois de executá-la novamente.
+- pipx: `pipx inject personagent pywebview`, ou no Linux `pipx inject personagent "pywebview[qt]"`.
+- pip: `python -m pip install "personagent[app]"`.
+- uvx: inicie-o com `uvx --from "personagent[app]" personagent`.
+
+A página tem seis telas, listadas na barra lateral nesta ordem:
 
 - **Conversa** é uma conversa individual com o personagem na página. O mesmo agente que atende às suas plataformas de chat responde aqui. Nesta conversa, você é o administrador. As figurinhas e as imagens que o personagem envia aparecem na conversa, e uma imagem que não está mais armazenada é substituída por uma breve observação. As mensagens que o personagem envia depois da resposta, como a resposta a um comando de memória enviado enquanto ele respondia ou uma mensagem iniciada por ele mesmo, aparecem em poucos segundos enquanto a tela Conversa estiver aberta. Ambas permanecem na conversa exibida. Quando o modelo não responde, a página informa isso no lugar de uma resposta e oferece **Enviar novamente**. **Comandos de memória**, abaixo da caixa de mensagem, lista os [comandos de memória](#comandos-de-memória), e selecionar um deles o insere na caixa de mensagem. **Esquecer as conversas desta página** esquece tudo o que o personagem lembra desta conversa e das conversas anteriores da página, e inicia uma nova; o que ele lembra das conversas nos aplicativos conectados é mantido, e esse esquecimento não pode ser desfeito. Esse recurso depende dos dados por trás da [Atividade](#atividade). **Nova conversa** inicia uma nova conversa e mantém o que o personagem lembra.
 - **Atividade** mostra os chats em que o personagem está, o que ele disse recentemente, o que ele lembra e o que aprendeu. Veja [Atividade](#atividade).
@@ -67,7 +95,7 @@ Este guia escreve os comandos como `personagent ...`. Se você não o instalou, 
 
 Executar `personagent` novamente exibe a página que já está aberta. `--browser` abre a página no navegador em vez de em uma janela, e `--no-browser` imprime o link e não abre nada. No Windows, `personagent shortcut` coloca na área de trabalho e no menu Iniciar um ícone que abre a janela sem nenhum terminal por trás, e `personagent shortcut --remove` o remove. A tela Aplicativo oferece o mesmo recurso.
 
-Quando há um personagent mais novo no PyPI, a tela Conversa mostra um aviso com o comando que atualiza sua instalação, seja ela do pip, uvx, uv tool, pipx ou de um clone Git. Para um ZIP do código-fonte descompactado, o aviso aponta para a página de versões. O terminal imprime o mesmo comando. Fechar o aviso o oculta para aquela versão, e **N disponível** abaixo do número da versão o traz de volta. `personagent up` e `personagent doctor` também informam uma versão nova. A página e `up` consultam pypi.org no máximo uma vez por dia, em segundo plano. `doctor` consulta na hora quando a última resposta tem mais de um dia. Defina `UPDATE_CHECK_ENABLED=false` para desativar a verificação. A tela Aplicativo também pode instalar a atualização por conta própria; veja [Versão e atualizações](#versão-e-atualizações).
+Quando há um personagent mais novo no PyPI, a tela Conversa mostra um aviso com o comando que atualiza sua instalação, seja ela do instalador de uma linha, do pip, uvx, uv tool, pipx ou de um clone Git. Para um ZIP do código-fonte descompactado, o aviso aponta para a página de versões. O terminal imprime o mesmo comando, e [Atualizar e remover, conforme a forma de instalação](#atualizar-e-remover-conforme-a-forma-de-instalação) lista os comandos. Fechar o aviso o oculta para aquela versão, e **N disponível** abaixo do número da versão o traz de volta. `personagent up` e `personagent doctor` também informam uma versão nova. A página e `up` consultam pypi.org no máximo uma vez por dia, em segundo plano. `doctor` consulta na hora quando a última resposta tem mais de um dia. Defina `UPDATE_CHECK_ENABLED=false` para desativar a verificação. A tela Aplicativo também pode instalar a atualização por conta própria; veja [Versão e atualizações](#versão-e-atualizações).
 
 A página inicia o agente e as plataformas conectadas em segundo plano, então mantenha a janela aberta enquanto os usa. Tudo o que ela iniciou termina com ela, seja ao selecionar **Sair**, ao pressionar Ctrl+C ou ao fechar a janela. Enquanto houver uma plataforma conectada, fechar a janela pede confirmação antes. No Windows, é possível fazer com que o personagent continue em execução quando a janela é fechada; veja [Executar em segundo plano](#executar-em-segundo-plano). Se uma execução anterior travou e deixou processos, a próxima inicialização os encerra primeiro.
 
@@ -98,7 +126,7 @@ Depois que um modelo é configurado, **Personagem e configurações** termina co
 - **Configurações a revisar**: problemas encontrados no `.env`, como uma chave de modelo ausente, uma configuração que o personagent não lê, um valor vazio ou uma marca de ordem de bytes (BOM);
 - **Registros**: as últimas linhas de cada registro em `runtime/desktop/` (o personagem, o AstrBot, as conexões com plataformas, os downloads e a instalação, o aplicativo, a Prática e a última atualização). Chaves e tokens reconhecíveis são ocultados, mas o conteúdo das conversas pode aparecer. **Mostrar mais linhas** exibe até 200 linhas, e **Abrir a pasta de registros** abre a pasta.
 
-**Uso do modelo.** O personagent contabiliza cada solicitação que faz a um modelo, por modelo e por dia, a partir do uso que o serviço de modelos informa: as solicitações, os tokens e o custo, quando o serviço o informa, como faz o OpenRouter. A tela Aplicativo mostra o dia de hoje e os últimos 7 dias, e divide as solicitações de hoje por finalidade, como respostas, aprendizado, organização da memória e verificação do modelo na inicialização. `personagent doctor` imprime os totais, e `doctor --json` os acrescenta como `model_use`. As contagens são mantidas por 8 dias em `runtime/model_usage.json`. O personagent grava esse arquivo em segundo plano, no máximo uma vez por minuto e mais uma vez quando é encerrado, para que a contagem nunca atrase uma resposta. Uma solicitação é uma chamada ao serviço de modelos, e uma mensagem costuma gerar várias: a própria resposta, às vezes a decisão de pesquisar algo na web, em um grupo às vezes a decisão de falar e, depois, a avaliação da reação à resposta. Cada início do personagem, inclusive o reinício após salvar, acrescenta uma verificação do modelo. Como o arquivo é gravado no máximo uma vez por minuto, uma parada forçada pode perder as contagens do último minuto.
+**Uso do modelo.** O personagent contabiliza cada solicitação que faz a um modelo, por modelo e por dia, a partir do uso que o serviço de modelos informa: as solicitações, os tokens e o custo, quando o serviço o informa, como faz o OpenRouter. A tela Aplicativo mostra o dia de hoje e os últimos 7 dias, e divide as solicitações de hoje por finalidade, como respostas, aprendizado, organização da memória e verificação do modelo na inicialização. `personagent doctor` imprime os totais, e `doctor --json` os acrescenta como `model_use`. As contagens são mantidas por 8 dias em `runtime/model_usage.json`. O personagent grava esse arquivo em segundo plano, no máximo uma vez por minuto e mais uma vez quando é encerrado, para que a contagem nunca atrase uma resposta. Uma solicitação é uma chamada ao serviço de modelos, e uma mensagem costuma gerar várias: a própria resposta, às vezes a decisão de pesquisar algo na web, em um grupo às vezes a decisão de falar e, depois, a avaliação da reação à resposta. Cada início do personagem, inclusive o reinício após salvar, acrescenta uma verificação do modelo. Como o arquivo é gravado no máximo uma vez por minuto, uma parada forçada pode perder as contagens do último minuto. `personagent chat` e o grupo de treino não entram nessa contagem: eles mantêm a própria em `runtime/trial/`, que nem a tela Aplicativo nem `doctor` mostram. As solicitações de teste que `personagent doctor` envia também não são contadas.
 
 #### Executar em segundo plano
 
@@ -188,7 +216,7 @@ Todos os comandos aceitam `--help`.
 
 `personagent init --terminal` faz as mesmas perguntas da página, no idioma que você escolhe primeiro, e explica cada termo em uma linha:
 
-- **O serviço de IA.** As predefinições são as da página. O padrão é `openrouter/free` do OpenRouter, que encaminha cada solicitação a um dos seus modelos gratuitos. A chave é gratuita. Uma chave obtida com **Entrar com o OpenRouter** (ou com o login por código do terminal) é uma chave comum do OpenRouter com o rótulo `personagent`: ela é salva no `.env` como uma chave colada e, até você removê-la em [openrouter.ai/keys](https://openrouter.ai/keys), pode gastar o crédito dessa conta, embora os modelos gratuitos não precisem de nenhum. O limite é de 20 solicitações por minuto e 50 por dia, ou 1000 por dia depois que você compra pelo menos 10 créditos. Toda chamada ao modelo conta, não só as respostas, e o dia recomeça à meia-noite UTC. Depois do limite, o personagem diz que não pode responder agora, e `runtime/desktop/agent.log` traz o motivo do OpenRouter. O modelo muda de uma solicitação para outra, então a voz do personagem oscila mais do que com um modelo escolhido, e alguns provedores gratuitos guardam o que recebem. Para um personagem mais estável, use um modelo pago com a mesma chave. Se o OpenRouter for difícil de acessar onde você está, `glm-4.7-flash` da Zhipu também é gratuito. Para o Ollama, informe um modelo que você já baixou. O Ollama não precisa de chave.
+- **O serviço de IA.** As predefinições são as da página. O padrão é `openrouter/free` do OpenRouter, que encaminha cada solicitação a um dos seus modelos gratuitos. A chave é gratuita. Uma chave obtida com **Entrar com o OpenRouter** (ou com o login por código do terminal) é uma chave comum do OpenRouter com o rótulo `personagent`: ela é salva no `.env` como uma chave colada e, até você removê-la em [openrouter.ai/keys](https://openrouter.ai/keys), pode gastar o crédito dessa conta, embora os modelos gratuitos não precisem de nenhum. O limite é de 20 solicitações por minuto e 50 por dia, ou 1000 por dia depois que você compra pelo menos 10 créditos. Toda chamada ao modelo conta, não só as respostas, e o dia recomeça à meia-noite UTC. Depois do limite, o personagem diz que não pode responder agora, e `runtime/desktop/agent.log` traz o motivo do OpenRouter; [Solução de problemas](#solução-de-problemas) trata desse caso e das outras formas como uma chamada ao modelo falha. O modelo muda de uma solicitação para outra, então a voz do personagem oscila mais do que com um modelo escolhido, e alguns provedores gratuitos guardam o que recebem. Para um personagem mais estável, use um modelo pago com a mesma chave. Se o OpenRouter for difícil de acessar onde você está, `glm-4.7-flash` da Zhipu também é gratuito. Para o Ollama, informe um modelo que você já baixou. O Ollama não precisa de chave.
 - **A chave.** A digitação fica oculta por padrão. Você pode optar por mostrá-la, o que também revela a chave salva ao reconfigurar. O assistente testa a chave com uma pequena solicitação. Se ela falhar, ele mostra o endereço chamado, o status HTTP e uma provável correção.
 - **O personagem.** Um nome e um dos sete personagens prontos (Amigo de humor seco, Ouvinte acolhedor, Gamer, Leitor dedicado e três que a comunidade já desenha: A garota-baleia do DeepSeek, A garota-dragão do GPT e A senhorita Claude) ou um personagem básico que você mesmo escreve (Escrever o meu depois). Se você escolher um dos três últimos sem definir um nome, o personagem recebe o nome da personificação: GPT-chan, DeepSeek-chan ou Claude-chan. A página local mostra o retrato animado dele. Depois que você escreve a sua própria persona, clicar em um retrato em **Personagem e configurações** troca só a imagem. Ali mesmo, **Usar minha própria imagem** aceita um arquivo PNG, JPEG ou WebP de até 2 MB, guardado na pasta do personagent como `avatar.png` (ou `.jpg`, `.webp`) e mostrado apenas na página local.
 - **Plataformas de chat.** Opcional; esta etapa pode ser ignorada na primeira vez. A configuração lista as dez plataformas que o personagent conecta por conta própria, que você conecta depois com [`personagent connect <plataforma>`](#conectar-uma-plataforma-no-terminal). Para as demais plataformas, ela pode conectar o AstrBot e, antes disso, baixá-lo e instalá-lo. Veja [Pontes que você mesmo executa](#pontes-que-você-mesmo-executa).
@@ -927,6 +955,14 @@ Um backup é um zip sem criptografia que contém a chave, a memória, o que o pe
 
 **No terminal, execute `personagent doctor`.** Ele verifica a configuração e nomeia configurações com erro de grafia ou renomeadas. Depois testa cada serviço de que o personagent depende. Os testes enviam solicitações minúsculas e podem custar um pouco de crédito. `--json` imprime os mesmos resultados em JSON. `--fix` renomeia as configurações removidas na 1.0 e salva o arquivo antigo como `.env.bak`.
 
+**O personagem não responde, ou `personagent chat` imprime `[error: ...]`.** Uma chamada ao modelo falhou. A página diz isso no lugar de uma resposta, e **Registros**, na tela Aplicativo, traz o motivo informado pelo serviço de modelos. `personagent chat` imprime a causa e o status HTTP em uma linha. As causas usuais são:
+
+1. A chave ou a conta foi recusada (HTTP 401 ou 403). Verifique `LLM_API_KEY` no `.env` da pasta do personagent, ou informe a chave novamente em **Personagem e configurações** ou com `personagent init`. HTTP 402 significa que o saldo da conta acabou: recarregue-o no serviço de modelos.
+2. O limite do serviço foi atingido (HTTP 429). Nos modelos gratuitos do OpenRouter, o limite é de 20 solicitações por minuto e 50 por dia, toda chamada ao modelo conta, e o dia recomeça à meia-noite UTC; [Configurar no terminal](#configurar-no-terminal) traz os detalhes. Espere o limite recomeçar, ou escolha um modelo pago. Alguns serviços também respondem 429 quando o saldo acabou.
+3. O serviço de modelos não pôde ser acessado. Verifique `LLM_BASE_URL` e a rede. Atrás de um proxy, defina `HTTPS_PROXY=http://host:port` no shell ou no `.env` da pasta do personagent e, depois, reinicie o personagent.
+
+`personagent doctor` testa a mesma chave, o mesmo endereço e o mesmo modelo. **Uso do modelo**, na tela Aplicativo, conta as solicitações do personagem em produção, não as de `personagent chat`.
+
 **Uma plataforma não conecta.** Quando a plataforma recusa as credenciais, a página diz por quê, assim como `personagent connect <plataforma>` em um terminal. Verifique-as no console da plataforma e, no Discord, confirme que Message Content Intent está ativado. Você pode pedir um novo código QR quando ele expira e tentar de novo um download do AstrBot que falhou. Uma plataforma que fica inacessível por cerca de dois minutos aparece como **Tentando novamente**, com o motivo, e volta a se conectar sozinha; na China continental, o Telegram e o Discord precisam de um proxy HTTP, definido nas configurações do sistema ou em `HTTPS_PROXY`, seguido de uma reinicialização. Uma plataforma que continua recusando as solicitações do bot é indicada da mesma forma. Abaixo de cada plataforma conectada, a página informa a quem o personagem responde ali, com um link para as configurações de resposta que limitam isso. **Conexões com plataformas**, na tela Aplicativo, mostra o estado de cada plataforma que o personagent conecta por conta própria. Os registros de tudo o que a página ou `personagent up` iniciou ficam em `runtime/desktop/` na pasta do personagent, e a tela Aplicativo os exibe em **Registros**.
 
 **Está em execução, mas nunca responde.** As três causas mais comuns são:
@@ -943,15 +979,21 @@ O guia de implantação tem [a lista de verificação completa](deploy.pt-BR.md#
 
 **Uma configuração não tem efeito.** Reinicie o processo que a lê, verifique a grafia e salve `.env` como UTF-8 sem BOM. As variáveis de ambiente do shell têm prioridade sobre `.env`. Os booleanos são `true` ou `false`. `PERSONA_TZ_OFFSET_HOURS` define o fuso horário do personagem: o período noturno e as datas do que ele lembra o seguem. Quando está vazio (padrão), o personagent usa UTC+8 com `AGENT_LANG=zh` ou `zh-TW` e, nos outros casos, o fuso horário desta máquina. Informe um número para escolher outro deslocamento.
 
+**Nada disso ajudou.** Abra [uma nova issue](https://github.com/wangkant/personagent/issues/new/choose) e escolha o formulário adequado: **Question** se você não sabe ao certo o que está errado ou como fazer algo, **Bug report** se algo falha, **Persona report** se uma resposta não combina com o personagem, **Feature request** para algo que o personagent ainda não faz. O formulário **Bug report** pede a versão, a forma de instalação e a saída de `personagent doctor`. `doctor` oculta as chaves, mas confira a saída antes de colá-la.
+
 ## Remover o personagent
 
 1. Se o personagem estiver conectado a um assistente de programação, remova-o primeiro em **Conectar plataformas** → **Assistentes de programação**, ou com `personagent connect claude-code --remove` (o mesmo vale para `codex` e `dsh`).
-2. No Windows, na tela Aplicativo, clique em **Remover o ícone** em **Ícone na área de trabalho e no menu Iniciar** e desative **Iniciar o personagent após entrar no Windows**.
-3. Clique em **Sair** na página.
-4. Desinstale o pacote com `python -m pip uninstall personagent`, ou com `uv tool uninstall personagent` se você o instalou com uv. Uma cópia extraída do ZIP do código-fonte é removida ao excluir a pasta dela.
-5. Exclua a pasta do personagent: por padrão, a pasta `personagent` na sua pasta de usuário, ou a que você indicou com `--home`. Ela guarda a chave, a memória, os logins das plataformas e `backups/`.
-6. Exclua os backups que você salvou na Área de Trabalho ou em Documentos.
-7. Revogue a chave de API na página de chaves do serviço de modelo e remova o bot dos grupos em cada plataforma.
+2. Se você executou `personagent service install` no Linux ou no macOS, execute agora `personagent service remove`, enquanto o programa ainda está instalado. Ele para o serviço e exclui o arquivo dele: `~/.config/systemd/user/personagent.service` no Linux, `~/Library/LaunchAgents/com.github.wangkant.personagent.plist` no macOS. No Linux, `install` também executou `loginctl enable-linger`, que `remove` deixa ativado; `loginctl disable-linger` o desativa.
+3. No Windows, na tela Aplicativo, clique em **Remover o ícone** em **Ícone na área de trabalho e no menu Iniciar** e desative **Iniciar o personagent após entrar no Windows**.
+4. Clique em **Sair** na página, ou pressione Ctrl+C onde `personagent up` ou `personagent run` estiver em execução. Com o Docker, execute `docker compose down`.
+5. Desinstale o programa com o comando da sua instalação em [Atualizar e remover, conforme a forma de instalação](#atualizar-e-remover-conforme-a-forma-de-instalação): `uv tool uninstall personagent` depois do instalador de uma linha ou de `uv tool install`, `pipx uninstall personagent` para o pipx, `python -m pip uninstall personagent` para o pip. O uvx não instalou nada. Uma cópia extraída do ZIP do código-fonte é removida ao excluir a pasta dela.
+6. Exclua o atalho que o instalador de uma linha criou: `personagent.command` na área de trabalho no macOS, ou `~/.local/share/applications/personagent.desktop` no Linux (em `$XDG_DATA_HOME/applications` se `XDG_DATA_HOME` estiver definida).
+7. Exclua a pasta do personagent: por padrão, a pasta `personagent` na sua pasta de usuário, ou a que você indicou com `--home`. Ela guarda a chave, a memória, os logins das plataformas e `backups/`. Com o Docker, a pasta do personagent é um volume: `docker compose down -v` o exclui, ou `docker rm -f personagent` e depois `docker volume rm personagent-data` se você iniciou o contêiner com `docker run`.
+8. Exclua os backups que você salvou na Área de Trabalho ou em Documentos.
+9. Revogue a chave de API na página de chaves do serviço de modelo e remova o bot dos grupos em cada plataforma.
+
+O instalador de uma linha também adicionou coisas que não fazem parte do personagent. Quando não encontrou um uv 0.8 ou mais novo, ele colocou `uv` em `~/.local/bin`. O uv baixou o Python 3.12 se não encontrou nenhum no computador, e a pasta que contém o comando `personagent` foi adicionada ao `PATH`. Remova-os somente se nada mais usar o uv; [a documentação do uv](https://docs.astral.sh/uv/getting-started/installation/#uninstallation) lista os passos.
 
 ## Atualização a partir da 0.x
 
@@ -965,4 +1007,4 @@ O caminho direto OneBot (`/v1/onebot`) está obsoleto, mas permanece durante tod
 
 - [Início rápido](start.pt-BR.md) · [Guia de implantação](deploy.pt-BR.md) · [Passo a passo em chinês (QQ por leitura de código e solução de problemas)](deploy.zh-CN.md)
 - Conectores: [plugin do AstrBot](../integrations/astrbot/astrbot_plugin_personagent/README.pt-BR.md) · [Satori](../integrations/satori/README.pt-BR.md) · [Matrix](../integrations/matrix/README.pt-BR.md) · [protocolo](connectors.pt-BR.md)
-- [Todas as configurações](../.env.example) · [Registro de alterações](../CHANGELOG.md) · [Contribuir](../.github/CONTRIBUTING.md) · [Política de segurança](../.github/SECURITY.md)
+- [Todas as configurações](../.env.example) · [Registro de alterações](../CHANGELOG.md) · [Contribuir](../.github/CONTRIBUTING.md) · [Política de segurança](../.github/SECURITY.md) · [Fazer uma pergunta ou relatar um problema](https://github.com/wangkant/personagent/issues/new/choose)

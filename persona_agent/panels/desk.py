@@ -77,8 +77,36 @@ def _known_folder(kind: str) -> Path | None:
         if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buffer) == 0 and buffer.value:
             return Path(buffer.value)
         return None
-    path = Path.home() / ("Desktop" if kind == "desktop" else "Documents")
+    home = Path.home()
+    path = _xdg_folder(kind, home) or home / ("Desktop" if kind == "desktop" else "Documents")
     return path if path.is_dir() else None
+
+
+def _xdg_folder(kind: str, home: Path) -> Path | None:
+    """The folder a Linux desktop names in user-dirs.dirs, where Desktop and
+    Documents carry the names of the system's language (Schreibtisch, 桌面)."""
+    config = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    try:
+        text = ((Path(config) if config else home / ".config") / "user-dirs.dirs").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    name = "XDG_DESKTOP_DIR" if kind == "desktop" else "XDG_DOCUMENTS_DIR"
+    found = None
+    for line in text.splitlines():
+        # NAME="$HOME/folder" or NAME="/folder", shell-escaped: the only forms the file allows.
+        match = re.fullmatch(rf'\s*{name}\s*=\s*"(.*)"\s*', line)
+        if not match:
+            continue
+        value = re.sub(r"\\(.)", r"\1", match[1])
+        if value.startswith("$HOME/"):
+            path = home / value[len("$HOME/"):]
+        elif value.startswith("/"):
+            path = Path(value)
+        else:
+            continue
+        # A folder that is turned off is written as the home folder itself.
+        found = path if path != home and path.is_dir() else None
+    return found
 
 
 def _size(path: Path) -> int:

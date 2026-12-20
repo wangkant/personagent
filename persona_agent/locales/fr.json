@@ -486,5 +486,7 @@
 "Paste a key instead.": "Collez plutôt une clé.",
 "New chats on {name} wait for your approval: whoever writes to the bot receives a short code, and `{list}` shows the requests. To answer everyone without approval instead, run `{open}`.": "Les nouvelles discussions sur {name} attendent votre approbation : quiconque écrit au bot reçoit un code court, et `{list}` affiche les demandes. Pour répondre plutôt à tout le monde sans approbation, exécutez `{open}`.",
 "  it searched the web first": "  il a d'abord fait une recherche sur le web",
-"  it used the tool {name} first": "  il a d'abord utilisé l'outil {name}"
+"  it used the tool {name} first": "  il a d'abord utilisé l'outil {name}",
+"The reply style file {path} cannot be read ({why}). Correct it or move it elsewhere, then start again.": "Le fichier de style des réponses {path} est illisible ({why}). Corrigez-le ou déplacez-le ailleurs, puis relancez.",
+"The trial's own file {path} is damaged; the live bot is not affected. Delete the folder {folder} to start the trial clean.": "Le fichier {path}, propre à la répétition, est endommagé ; le vrai bot n'est pas concerné. Supprimez le dossier {folder} pour reprendre la répétition de zéro."
 }

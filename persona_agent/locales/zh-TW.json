@@ -483,5 +483,7 @@
 "Paste a key instead.": "請改為貼上金鑰。",
 "New chats on {name} wait for your approval: whoever writes to the bot receives a short code, and `{list}` shows the requests. To answer everyone without approval instead, run `{open}`.": "{name} 上的新對話須經你核准：傳訊息給機器人的人會收到一組簡短代碼，使用 `{list}` 可查看申請。如需改為不經核准即回覆所有人，請執行 `{open}`。",
 "  it searched the web first": "  回覆前進行了網路搜尋",
-"  it used the tool {name} first": "  回覆前使用了工具 {name}"
+"  it used the tool {name} first": "  回覆前使用了工具 {name}",
+"The reply style file {path} cannot be read ({why}). Correct it or move it elsewhere, then start again.": "回覆風格檔案 {path} 無法讀取（{why}）。請修正該檔案或將其移至別處，然後重新啟動。",
+"The trial's own file {path} is damaged; the live bot is not affected. Delete the folder {folder} to start the trial clean.": "試用自身的檔案 {path} 已損壞；正式執行的角色不受影響。刪除資料夾 {folder} 即可讓試用重新開始。"
 }

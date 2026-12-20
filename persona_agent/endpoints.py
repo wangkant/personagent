@@ -1,4 +1,5 @@
 """Which OpenAI-compatible endpoint a call goes to, and its URL spelling."""
+import ipaddress
 import re
 from urllib.parse import urlsplit, urlunsplit
 
@@ -36,6 +37,22 @@ def has_scheme(url: str) -> bool:
     """Does `url` start with http:// or https://? Without it httpx cannot
     send anything."""
     return url.strip().lower().startswith(("http://", "https://"))
+
+
+def is_loopback(url: str) -> bool:
+    """Is `url` on this computer (localhost, *.localhost, a loopback address)?
+    Such a service, Ollama or LM Studio, is reached directly, never through
+    the proxy the shell or the system names for the internet."""
+    try:
+        host = (urlsplit(url or "").hostname or "").lower()
+    except ValueError:
+        return False
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def misjoined_chat_url(base: str) -> str:

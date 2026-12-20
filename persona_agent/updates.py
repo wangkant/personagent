@@ -145,7 +145,7 @@ def how_to_update() -> tuple[str, bool]:
     if langs.under_uvx():
         return "uvx personagent@latest", True
     if (prefix / "uv-receipt.toml").is_file():
-        return "uv tool upgrade personagent", False
+        return f"{_program(_uv())} tool upgrade personagent", False
     if (prefix / "pipx_metadata.json").is_file():
         return "pipx upgrade personagent", False
     try:
@@ -153,7 +153,7 @@ def how_to_update() -> tuple[str, bool]:
     except OSError:
         config = ""
     if re.search(r"^uv\s*=", config, re.MULTILINE):  # uv's venvs have no pip
-        return f"uv pip install -U personagent --python {_quote(_python())}", False
+        return f"{_program(_uv())} pip install -U personagent --python {_quote(_python())}", False
     return f"{_program(_python())} -m pip install -U personagent", False
 
 
@@ -177,7 +177,7 @@ def plan() -> tuple[str, list[list[str]]]:
     if langs.under_uvx():
         return "uvx", []
     if (prefix / "uv-receipt.toml").is_file():
-        return "uv-tool", [["uv", "tool", "upgrade", "personagent"]]
+        return "uv-tool", [[_uv(), "tool", "upgrade", "personagent"]]
     if (prefix / "pipx_metadata.json").is_file():
         return "pipx", [["pipx", "upgrade", "personagent"]]
     try:
@@ -185,7 +185,7 @@ def plan() -> tuple[str, list[list[str]]]:
     except OSError:
         config = ""
     if re.search(r"^uv\s*=", config, re.MULTILINE):
-        return "uv-pip", [["uv", "pip", "install", "-U", "personagent", "--python", python]]
+        return "uv-pip", [[_uv(), "pip", "install", "-U", "personagent", "--python", python]]
     return "pip", [[python, "-m", "pip", "install", "-U", "personagent"]]
 
 
@@ -220,6 +220,19 @@ def _python() -> str:
     return str(console if here.name.lower() == "pythonw.exe" and console.is_file() else here)
 
 
+def _uv() -> str:
+    """`uv` as this session can run it: the plain name when PATH has it, else
+    the copy where the installers put it, which a PATH read before the
+    installer ran does not have."""
+    import shutil
+
+    if shutil.which("uv"):
+        return "uv"
+    from .mcp_client import find_program
+
+    return find_program("uv") or "uv"
+
+
 def notice(home: Path, latest: str | None = None, *, always: bool = False) -> dict | None:
     """The newer release the last check found, and how to install it.
     `always`: also with the daily check turned off, for someone who asked."""
@@ -250,3 +263,14 @@ def line(found: dict | None, sub: str = "") -> str:
         return f"{head} Quit personagent, then start the new version with:\n  {found['command']} {sub}".rstrip()
     commands = "\n  ".join(found["command"].splitlines())
     return f"{head} Quit personagent, run this, then start it again:\n  {commands}"
+
+
+def start_line(home: Path, sub: str = "") -> str:
+    """The notice for a command to print as it starts, in the language of this
+    install, or ''. It reads what the last check remembered and asks nothing
+    (refresh_soon asks, in the background); whatever is wrong with the
+    remembered answer, the command still starts."""
+    try:
+        return langs.term(line(notice(home), sub))
+    except Exception:
+        return ""

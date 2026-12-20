@@ -64,6 +64,62 @@ def test_a_misspelt_option_before_the_command_is_called_unknown(monkeypatch, cap
     assert cli._unknown_leading_option(["doctor", "--jsn"]) is None
 
 
+def test_help_and_version_typed_as_words_are_answered(monkeypatch, capsys) -> None:
+    import pytest
+
+    import persona_agent
+    from persona_agent import cli
+
+    monkeypatch.setenv("AGENT_LANG", "en")
+    for words, starts in ((["help"], "usage: personagent [-h]"), (["help", "nonsense"], "usage: personagent [-h]"),
+                          (["help", "doctor"], "usage: personagent doctor"),
+                          (["version"], f"personagent {persona_agent.__version__}")):
+        with pytest.raises(SystemExit) as stop:
+            cli.main(words)
+        out = capsys.readouterr().out
+        assert stop.value.code == 0 and out.startswith(starts), (words, out)
+    assert cli._plain_words(["doctor", "help"]) == ["doctor", "help"], "only as the first word"
+
+
+def test_help_ends_with_where_to_read_on_and_where_to_report(monkeypatch, capsys) -> None:
+    import pytest
+
+    from persona_agent import cli
+
+    monkeypatch.setenv("AGENT_LANG", "en")
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    out = capsys.readouterr().out
+    assert "\n`personagent <command> --help` lists a command's options.\n" in out, out
+    assert out.rstrip().splitlines()[-2:] == [
+        "Troubleshooting: https://github.com/wangkant/personagent/blob/main/docs/guide.md#troubleshooting",
+        "Problems, questions and ideas: https://github.com/wangkant/personagent/issues/new/choose"], out
+    monkeypatch.setenv("AGENT_LANG", "zh")
+    assert cli.pointers() == [f"问题排查：{cli.TROUBLESHOOTING_URL}", f"反馈问题、提问或建议：{cli.FEEDBACK_URL}"]
+
+
+def test_doctor_hints_spell_the_command_as_this_install_runs_it(monkeypatch, tmp_path: Path) -> None:
+    from persona_agent import doctor
+
+    _not_checkout(monkeypatch, tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AGENT_LANG", "en")
+    monkeypatch.setattr(sw.langs, "under_uvx", lambda: True)
+    page = {"remote": True, "host": "0.0.0.0", "port": 8090, "password": False, "hashed": False, "problems": []}
+    assert doctor.chat_api_row({"enabled": False, "key": False}) == (
+        "  -  ", "off (CHAT_API_ENABLED=false); `uvx personagent connect api` turns it on")
+    assert doctor.tools_row({"servers": 0, "tools_on": 0, "running": False, "failing": []}) == (
+        "  -  ", "none added; `uvx personagent tools add` adds a server")
+    assert doctor.page_row(page) == (" FAIL", "listens on 0.0.0.0:8090 without a password, so it will not "
+                                              "start; run `uvx personagent page password`")
+    monkeypatch.setenv("AGENT_LANG", "zh")
+    assert doctor.chat_api_row({"enabled": False, "key": False})[1] == (
+        "未开启（CHAT_API_ENABLED=false）；`uvx personagent connect api` 可开启")
+    assert doctor.tools_row({"servers": 0, "tools_on": 0, "running": False, "failing": []})[1] == (
+        "尚未添加；可使用 `uvx personagent tools add` 添加服务器")
+    assert doctor.page_row(page)[1] == "监听 0.0.0.0:8090 但没有密码，因此不会启动；请运行 `uvx personagent page password`"
+
+
 # --- connector endpoints ------------------------------------------------------
 
 def _event(**changes) -> dict:

@@ -1198,6 +1198,11 @@ def _memory_problem() -> str | None:
     return None
 
 
+#: The exit status of a start that failed after the checks of `startup_problem`
+#: passed; uvicorn's own for the same case. 2 stays the refusal a restart cannot fix.
+STARTUP_FAILED = 3
+
+
 def main(host: str | None = None, port: int | None = None) -> None:
     import uvicorn
 
@@ -1219,8 +1224,14 @@ def main(host: str | None = None, port: int | None = None) -> None:
                 await served.agent.outbox.aclose()
             await super().shutdown(sockets=sockets)
 
-    _Server(uvicorn.Config("persona_agent.server:app", host=host, port=port,
-                           reload=False)).run()
+    serving = _Server(uvicorn.Config("persona_agent.server:app", host=host, port=port,
+                                     reload=False))
+    serving.run()
+    if not serving.started:
+        # A start that failed (the log says why) must not end as a success: a
+        # service manager or a loop restarts on the exit status. Newer uvicorn
+        # exits with this status itself; older ones only return.
+        raise SystemExit(STARTUP_FAILED)
 
 
 if __name__ == "__main__":
