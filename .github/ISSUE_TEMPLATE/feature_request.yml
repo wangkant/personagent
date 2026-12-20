@@ -1,0 +1,48 @@
+name: Feature request
+description: Something personagent does not do yet, or could do better
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One request per issue, please. Several small ones are easier to answer, and to close, as separate issues.
+
+        If the bot **said the wrong thing**, use the "Persona report" form instead. If something **does not work**, use "Bug report".
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The situation you were in and what got in the way. This matters more than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: The command, setting or behaviour you have in mind, as you would expect to use it.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today instead (optional)
+      description: A workaround, another tool, or nothing.
+  - type: dropdown
+    id: area
+    attributes:
+      label: The part it concerns
+      options:
+        - Terminal chat (personagent chat)
+        - The local page
+        - Setup and settings
+        - A chat platform or connector
+        - The persona and how it replies
+        - Learning and memory
+        - Documentation
+        - Something else
+  - type: input
+    id: version
+    attributes:
+      label: Version (optional)
+      description: The output of `personagent --version`, so we can tell whether a newer release already has it.
+      placeholder: personagent 1.5.0
