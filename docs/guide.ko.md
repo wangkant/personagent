@@ -57,7 +57,7 @@ personagent는 Python 3.10–3.14에서 실행됩니다. `start.bat`은 `.venv`�
 
 ### 설치 방법별 업데이트와 제거
 
-PyPI에 새 버전이 있으면 페이지, `personagent up`, `personagent doctor`가 사용 중인 설치에 맞는 업데이트 명령을 알려 줍니다. 1.5.0보다 새로운 버전에서는 `personagent chat`도 알려 줍니다. 업데이트하기 전에 personagent를 종료하십시오. 업데이트하거나 제거해도 personagent 폴더는 그대로 남습니다. 다만 소스 ZIP과 클론에서는 프로그램 폴더가 곧 personagent 폴더입니다.
+PyPI에 새 버전이 있으면 페이지, `personagent up`, `personagent chat`, `personagent doctor`가 사용 중인 설치에 맞는 업데이트 명령을 알려 줍니다. 업데이트하기 전에 personagent를 종료하십시오. 업데이트하거나 제거해도 personagent 폴더는 그대로 남습니다. 다만 소스 ZIP과 클론에서는 프로그램 폴더가 곧 personagent 폴더입니다.
 
 | 설치 방법 | 업데이트 | 프로그램 제거 | personagent 폴더(따로 지정하지 않은 경우) |
 |---|---|---|---|

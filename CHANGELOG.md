@@ -6,6 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+The checks on a reply let through what people ordinarily write; until now many short or everyday answers were never sent.
+
+### Changed
+
+- **A "hope this helps" at the end no longer costs the whole reply.** When it is a sentence or the last clause, it is cut in all ten languages and the rest is sent. A reply that is nothing else, or has it woven into a longer sentence, is still dropped, as is a provider's refusal.
+- **The notice for a reply that was not sent says where the reason is.** The page names Activity, which lists it, instead of advising a different topic. `personagent chat --dm` says that the output filter or the character check stopped the reply, as the group chat already did.
+- **Names are kept up to 32 characters.** The character saw only the first 8, so Christopher was Christop.
+
+### Fixed
+
+- **An answered private message is no longer answered again after a restart.** It could be saved as still waiting, and the next reply then answered it a second time.
+- **Everyday sentences pass the built-in word filters.** In Chinese, `你好，我是…`, `你说的对` and `刚刷完碗`, and in English "it came out today", "this movie is a mess" and "let me know if you need anything" dropped the whole reply. The rules for opinions, films just watched and releases of the day are gone, and those for introductions, plot summaries and sign-offs are narrower. A filter file of your own is not changed.
+- **An answer that is only a price, a temperature, opening hours or a sum is sent:** `$50`, `30°`, `10:00-18:00`, `2+3=5`, `99+`.
+- **One ordinary symbol no longer drops the reply.** `<3`, `>_<`, `3 > 2`, `≥18`, units such as `㎡`, `㎏`, `μm` and `kΩ`, and the ordinals in `3º andar` and `2ª feira` are sent. Tags, role markers and template tokens are refused as before.
+- **A reply says what the model wrote.** `25℃` is sent as `25°C`, `①` as `(1)`, and an arrow between words as a comma; all three used to vanish. `5 * 3 and 2 * 4` keeps its asterisks, and `;)` and a link with a semicolon arrive as written.
+- **A tool that timed out or reported an error is no longer described as having done nothing.** The character is told that the outcome is not known, so it does not invite a second booking or note.
+- **Portuguese notes with `resenha` or `desenha` are kept.** They were taken for a password because both words contain `senha`.
+
 ## [1.6.0] — 2026-12-21
 
 For the people who find personagent by themselves: the page is rebuilt around the character, with a first run in three steps and settings one section at a time; a message that got no reply says why, on the page and in the terminal; and there is a place to ask, to report and to suggest.

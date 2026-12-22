@@ -57,7 +57,7 @@ Esta guía escribe los comandos como `personagent ...`. Si no lo ha instalado, a
 
 ### Actualizar y desinstalar, según la vía de instalación
 
-Cuando hay una versión más reciente en PyPI, la página, `personagent up` y `personagent doctor` indican el comando de actualización correspondiente a su instalación, y también lo hace `personagent chat` en las versiones posteriores a la 1.5.0. Cierre personagent antes de actualizar. Actualizar y desinstalar dejan la carpeta de personagent como está, salvo con el ZIP de código fuente o un clon, donde la carpeta del programa es también la carpeta de personagent.
+Cuando hay una versión más reciente en PyPI, la página, `personagent up`, `personagent chat` y `personagent doctor` indican el comando de actualización correspondiente a su instalación. Cierre personagent antes de actualizar. Actualizar y desinstalar dejan la carpeta de personagent como está, salvo con el ZIP de código fuente o un clon, donde la carpeta del programa es también la carpeta de personagent.
 
 | Instalado con | Actualizar | Quitar el programa | Carpeta de personagent, si no eligió otra |
 |---|---|---|---|

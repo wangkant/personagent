@@ -57,7 +57,7 @@ Dieses Handbuch gibt Befehle als `personagent ...` an. Wenn Sie personagent nich
 
 ### Aktualisieren und entfernen, je nach Installationsweg
 
-Wenn auf PyPI eine neuere Version verfügbar ist, nennen die Seite, `personagent up` und `personagent doctor` den Update-Befehl für Ihre Installation, in Versionen nach 1.5.0 auch `personagent chat`. Beenden Sie personagent, bevor Sie aktualisieren. Beim Aktualisieren und Deinstallieren bleibt der personagent-Ordner unverändert, außer beim Quellcode-ZIP und bei einem Klon: Dort ist der Ordner des Programms zugleich der personagent-Ordner.
+Wenn auf PyPI eine neuere Version verfügbar ist, nennen die Seite, `personagent up`, `personagent chat` und `personagent doctor` den Update-Befehl für Ihre Installation. Beenden Sie personagent, bevor Sie aktualisieren. Beim Aktualisieren und Deinstallieren bleibt der personagent-Ordner unverändert, außer beim Quellcode-ZIP und bei einem Klon: Dort ist der Ordner des Programms zugleich der personagent-Ordner.
 
 | Installiert mit | Aktualisieren | Programm entfernen | personagent-Ordner, wenn Sie keinen gewählt haben |
 |---|---|---|---|

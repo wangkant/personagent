@@ -60,7 +60,7 @@ personagent
 
 ### 各安装方式的更新与卸载
 
-PyPI 上有新版本时，页面、`personagent up` 和 `personagent doctor` 会给出适合当前安装方式的更新命令，1.5.0 之后的版本中 `personagent chat` 也会给出。更新前请先退出 personagent。更新和卸载程序都不会改动主目录，但源码 ZIP 和 Git 克隆例外：程序所在的文件夹同时也是主目录。
+PyPI 上有新版本时，页面、`personagent up`、`personagent chat` 和 `personagent doctor` 会给出适合当前安装方式的更新命令。更新前请先退出 personagent。更新和卸载程序都不会改动主目录，但源码 ZIP 和 Git 克隆例外：程序所在的文件夹同时也是主目录。
 
 | 安装方式 | 更新 | 卸载程序 | 主目录（未另行指定时） |
 |---|---|---|---|

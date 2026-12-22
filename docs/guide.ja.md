@@ -57,7 +57,7 @@ personagent は Python 3.10–3.14 で動きます。`start.bat` は `.venv` を
 
 ### インストール方法ごとの更新と削除
 
-PyPI に新しいバージョンがあると、ページ、`personagent up`、`personagent doctor` が、お使いのインストールに合った更新コマンドを示します。1.5.0 より後のバージョンでは `personagent chat` も示します。更新の前に personagent を終了してください。更新してもアンインストールしても personagent フォルダーはそのまま残ります。ただし、ソース ZIP とクローンではプログラムのフォルダーが personagent フォルダーを兼ねます。
+PyPI に新しいバージョンがあると、ページ、`personagent up`、`personagent chat`、`personagent doctor` が、お使いのインストールに合った更新コマンドを示します。更新の前に personagent を終了してください。更新してもアンインストールしても personagent フォルダーはそのまま残ります。ただし、ソース ZIP とクローンではプログラムのフォルダーが personagent フォルダーを兼ねます。
 
 | インストール方法 | 更新 | プログラムの削除 | personagent フォルダー（指定していない場合） |
 |---|---|---|---|

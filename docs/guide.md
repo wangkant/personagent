@@ -57,7 +57,7 @@ This guide writes commands as `personagent ...`. If you did not install it, put 
 
 ### Update and remove, by route
 
-When a newer version is on PyPI, the page, `personagent up` and `personagent doctor` name the update command for your installation, and so does `personagent chat` in versions after 1.5.0. Quit personagent before you update. Updating and uninstalling leave the home folder as it is, except with the source ZIP or a clone, where the program's folder is also the home.
+When a newer version is on PyPI, the page, `personagent up`, `personagent chat` and `personagent doctor` name the update command for your installation. Quit personagent before you update. Updating and uninstalling leave the home folder as it is, except with the source ZIP or a clone, where the program's folder is also the home.
 
 | Installed with | Update | Remove the program | Home folder, unless you chose one |
 |---|---|---|---|

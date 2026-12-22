@@ -60,7 +60,7 @@ personagent
 
 ### 各安裝方式的更新與解除安裝
 
-PyPI 上有新版本時，頁面、`personagent up` 和 `personagent doctor` 會提供適用於目前安裝方式的更新指令，1.5.0 之後的版本中 `personagent chat` 也會提供。更新前請先結束 personagent。更新和解除安裝程式都不會變更 personagent 資料夾，但原始碼 ZIP 和 Git 複製例外：程式所在的資料夾同時也是 personagent 資料夾。
+PyPI 上有新版本時，頁面、`personagent up`、`personagent chat` 和 `personagent doctor` 會提供適用於目前安裝方式的更新指令。更新前請先結束 personagent。更新和解除安裝程式都不會變更 personagent 資料夾，但原始碼 ZIP 和 Git 複製例外：程式所在的資料夾同時也是 personagent 資料夾。
 
 | 安裝方式 | 更新 | 解除安裝程式 | personagent 資料夾（未另行指定時） |
 |---|---|---|---|

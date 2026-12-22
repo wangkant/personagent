@@ -57,7 +57,7 @@ Este guia escreve os comandos como `personagent ...`. Se você não o instalou, 
 
 ### Atualizar e remover, conforme a forma de instalação
 
-Quando há uma versão mais nova no PyPI, a página, `personagent up` e `personagent doctor` informam o comando de atualização da sua instalação, assim como `personagent chat` nas versões posteriores à 1.5.0. Feche o personagent antes de atualizar. Atualizar e desinstalar deixam a pasta do personagent como está, exceto com o ZIP do código-fonte ou um clone, em que a pasta do programa também é a pasta do personagent.
+Quando há uma versão mais nova no PyPI, a página, `personagent up`, `personagent chat` e `personagent doctor` informam o comando de atualização da sua instalação. Feche o personagent antes de atualizar. Atualizar e desinstalar deixam a pasta do personagent como está, exceto com o ZIP do código-fonte ou um clone, em que a pasta do programa também é a pasta do personagent.
 
 | Instalado com | Atualizar | Remover o programa | Pasta do personagent, se você não escolheu outra |
 |---|---|---|---|

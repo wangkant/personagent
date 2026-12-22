@@ -57,7 +57,7 @@ Ce guide écrit les commandes sous la forme `personagent ...`. Si vous ne l'avez
 
 ### Mettre à jour et désinstaller, selon la voie d'installation
 
-Quand une version plus récente est sur PyPI, la page, `personagent up` et `personagent doctor` indiquent la commande de mise à jour propre à votre installation, de même que `personagent chat` dans les versions postérieures à la 1.5.0. Quittez personagent avant de mettre à jour. La mise à jour et la désinstallation laissent le dossier personagent tel quel, sauf avec le ZIP des sources ou un clone, où le dossier du programme est aussi le dossier personagent.
+Quand une version plus récente est sur PyPI, la page, `personagent up`, `personagent chat` et `personagent doctor` indiquent la commande de mise à jour propre à votre installation. Quittez personagent avant de mettre à jour. La mise à jour et la désinstallation laissent le dossier personagent tel quel, sauf avec le ZIP des sources ou un clone, où le dossier du programme est aussi le dossier personagent.
 
 | Installé avec | Mettre à jour | Supprimer le programme | Dossier personagent, si vous n'en avez pas choisi un |
 |---|---|---|---|
