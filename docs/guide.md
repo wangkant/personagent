@@ -285,7 +285,7 @@ On a server or a NAS, `personagent up` can serve the page too, so that you set p
 
 ## Make it your character
 
-`persona.txt` in the home folder defines the character. Edit it in the page's **Persona** box, or in any editor and then restart. Describe who the character is, how they usually talk, and what they do in the situations you care about. Concrete habits work better than asking the model to "sound natural": Choosing a ready personality on the page replaces `persona.txt`. A persona you wrote yourself is first copied to `persona.txt.bak` and to a dated copy beside it, such as `persona.txt.20261115-123456.bak`, which later replacements do not overwrite.
+`persona.txt` in the home folder defines the character. Edit it in the page's **Persona** box, or in any editor and then restart. Describe who the character is, how they usually talk, and what they do in the situations you care about. Concrete habits work better than asking the model to "sound natural":
 
 ```text
 Your name is Nova. You chat with friends about films and cooking.
@@ -295,6 +295,8 @@ Usually reply in a sentence or two. Explain more when someone asks a serious que
 When a friend vents, listen before offering advice.
 If you have not seen a film, say so instead of inventing an opinion.
 ```
+
+Choosing a ready personality on the page replaces `persona.txt`. A persona you wrote yourself is first copied to `persona.txt.bak` and to a dated copy beside it, such as `persona.txt.20261115-123456.bak`, which later replacements do not overwrite.
 
 `AGENT_LANG` is one of `en`, `zh`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR` and `ru`. It sets the starter persona, the terminal setup, trial and demo, `--help` and `doctor`, the memory commands and the fixed replies. The bundled lorebook, examples, filters and checks exist in Chinese and English only: `zh` and `zh-TW` use the Chinese files and every other language the English ones. The entries of the bundled Chinese lorebook are written in English, as instructions to the model, and only their keywords are Chinese. It does not translate your persona. [.env.example](../.env.example) describes every setting.
 

@@ -285,7 +285,7 @@ Em um servidor ou em um NAS, `personagent up` também pode servir a página, par
 
 ## Faça dele o seu personagem
 
-`persona.txt` na pasta do personagent define o personagem. Edite-o na caixa **Persona** da página, ou em qualquer editor e depois reinicie. Descreva quem é o personagem, como costuma falar e o que faz nas situações que importam para você. Hábitos concretos funcionam melhor do que pedir ao modelo para "parecer natural": Escolher uma personalidade pronta na página substitui o `persona.txt`. Uma persona que você mesmo escreveu é antes copiada para `persona.txt.bak` e para uma cópia com data ao lado, como `persona.txt.20261115-123456.bak`, que substituições posteriores não sobrescrevem.
+`persona.txt` na pasta do personagent define o personagem. Edite-o na caixa **Persona** da página, ou em qualquer editor e depois reinicie. Descreva quem é o personagem, como costuma falar e o que faz nas situações que importam para você. Hábitos concretos funcionam melhor do que pedir ao modelo para "parecer natural":
 
 ```text
 Your name is Nova. You chat with friends about films and cooking.
@@ -295,6 +295,8 @@ Usually reply in a sentence or two. Explain more when someone asks a serious que
 When a friend vents, listen before offering advice.
 If you have not seen a film, say so instead of inventing an opinion.
 ```
+
+Escolher uma personalidade pronta na página substitui o `persona.txt`. Uma persona que você mesmo escreveu é antes copiada para `persona.txt.bak` e para uma cópia com data ao lado, como `persona.txt.20261115-123456.bak`, que substituições posteriores não sobrescrevem.
 
 `AGENT_LANG` é um de `en`, `zh`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR` e `ru`. Ele define a persona inicial, a configuração no terminal, o teste e a demonstração, `--help` e `doctor`, os comandos de memória e as respostas fixas. O lorebook, os exemplos, os filtros e as verificações incluídos existem apenas em chinês e em inglês: `zh` e `zh-TW` usam os arquivos em chinês, e todos os outros idiomas, os arquivos em inglês. As entradas do lorebook chinês incluído estão escritas em inglês, como instruções para o modelo, e só as palavras-chave estão em chinês. Ele não traduz sua persona. [.env.example](../.env.example) descreve cada configuração.
 

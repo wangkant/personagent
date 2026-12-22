@@ -285,7 +285,7 @@ Sur un serveur ou un NAS, `personagent up` peut aussi servir la page : vous conf
 
 ## En faire votre personnage
 
-`persona.txt` dans le dossier personagent définit le personnage. Modifiez-le dans la zone **Fiche du personnage** de la page, ou dans n'importe quel éditeur puis redémarrez. Décrivez qui est le personnage, comment il parle d'habitude et ce qu'il fait dans les situations qui vous importent. Les habitudes concrètes marchent mieux que de demander au modèle de « paraître naturel » : Choisir une personnalité prête dans la page remplace `persona.txt`. Une fiche que vous avez écrite vous-même est d'abord copiée dans `persona.txt.bak` et dans une copie datée à côté, par exemple `persona.txt.20261115-123456.bak`, que les remplacements suivants n'écrasent pas.
+`persona.txt` dans le dossier personagent définit le personnage. Modifiez-le dans la zone **Fiche du personnage** de la page, ou dans n'importe quel éditeur puis redémarrez. Décrivez qui est le personnage, comment il parle d'habitude et ce qu'il fait dans les situations qui vous importent. Les habitudes concrètes marchent mieux que de demander au modèle de « paraître naturel » :
 
 ```text
 Your name is Nova. You chat with friends about films and cooking.
@@ -295,6 +295,8 @@ Usually reply in a sentence or two. Explain more when someone asks a serious que
 When a friend vents, listen before offering advice.
 If you have not seen a film, say so instead of inventing an opinion.
 ```
+
+Choisir une personnalité prête dans la page remplace `persona.txt`. Une fiche que vous avez écrite vous-même est d'abord copiée dans `persona.txt.bak` et dans une copie datée à côté, par exemple `persona.txt.20261115-123456.bak`, que les remplacements suivants n'écrasent pas.
 
 `AGENT_LANG` est l'un de `en`, `zh`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR` et `ru`. Il définit la fiche du personnage de départ, la configuration en terminal, la répétition et la démo, `--help` et `doctor`, les commandes de mémoire et les réponses fixes. Les notes de contexte, les exemples, les filtres et les vérifications fournis n'existent qu'en chinois et en anglais : `zh` et `zh-TW` utilisent les fichiers chinois, toutes les autres langues les fichiers anglais. Les entrées des notes de contexte chinoises fournies sont rédigées en anglais, comme instructions pour le modèle, et seuls leurs mots-clés sont en chinois. Il ne traduit pas votre fiche du personnage. [.env.example](../.env.example) décrit chaque réglage.
 

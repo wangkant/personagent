@@ -466,6 +466,7 @@
 "on, without a key: only programs on this computer may call it": "已開啟，未設定金鑰：僅本機上的程式可以呼叫",
 "api: replace the key; the previous one stops working": "api：替換金鑰，原金鑰隨即失效",
 "--new-key: used only with api, not with a chat platform": "--new-key：僅用於 api，不能用於聊天平台",
+"api takes only --new-key and --remove, not {0}": "api 僅接受 --new-key 和 --remove，不接受 {0}",
 "--new-key applies only to api": "--new-key 僅適用於 api",
 "Import a character card, save the character as one, or draft a persona": "匯入角色卡、將角色儲存為角色卡，或起草人設",
 "The card file {0} cannot be opened.": "無法開啟角色卡檔案 {0}。",

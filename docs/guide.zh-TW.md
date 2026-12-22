@@ -304,7 +304,7 @@ personagent 執行期間，該連線保持有效。`personagent up` 會啟動 pe
 
 ## 改成你自己的角色
 
-personagent 資料夾中的 `persona.txt` 定義了此角色。可以在頁面的「人設」欄位中修改，也可以使用任何編輯器修改後重新啟動。請寫明角色的身分、平時的說話方式，以及在你關注的情境中的反應。與其要求模型「自然一點」，不如寫下幾項具體的習慣：在頁面上選擇現成個性會取代 `persona.txt`。你自己撰寫的人設會先複製為 `persona.txt.bak`，並在旁邊另存一份帶日期的副本（如 `persona.txt.20261115-123456.bak`），之後再次取代也不會覆寫它。
+personagent 資料夾中的 `persona.txt` 定義了此角色。可以在頁面的「人設」欄位中修改，也可以使用任何編輯器修改後重新啟動。請寫明角色的身分、平時的說話方式，以及在你關注的情境中的反應。與其要求模型「自然一點」，不如寫下幾項具體的習慣：
 
 ```text
 你叫小夏，在群裡和熟人閒聊。喜歡電影和做飯，說話直接，偶爾開玩笑。
@@ -313,6 +313,8 @@ personagent 資料夾中的 `persona.txt` 定義了此角色。可以在頁面�
 朋友抱怨時先聽他說，不急著列解決辦法。
 遇到沒看過的電影就說沒看過，不編觀後感。
 ```
+
+在頁面上選擇現成個性會取代 `persona.txt`。你自己撰寫的人設會先複製為 `persona.txt.bak`，並在旁邊另存一份帶日期的副本（如 `persona.txt.20261115-123456.bak`），之後再次取代也不會覆寫它。
 
 修改 `persona.txt` 不會遺失已學到的內容。修改 `PERSONA_NAME` 或 `PERSONA_VERSION` 則等同於改用新角色，舊角色學到的內容將不再適用。
 
@@ -667,7 +669,7 @@ with urllib.request.urlopen(request, timeout=300) as response:
 | 語言 | 記住 | 忘掉 | 你都記得什麼 | 學到了什麼 |
 |---|---|---|---|---|
 | 繁體中文 | `小夏 記住 阿傑不吃辣` | `小夏 忘掉 喜歡貓` | `小夏 你都記得什麼` | `小夏 你學到了什麼` |
-| 日本語 | `ノヴァ、覚えて：ケイはベジタリアン` | `ノヴァ、貓アレルギーのこと忘れて` | `ノヴァ、何覚えてる？` | `ノヴァ、何を學んだ？` |
+| 日本語 | `ノヴァ、覚えて：ケイはベジタリアン` | `ノヴァ、猫アレルギーのこと忘れて` | `ノヴァ、何覚えてる？` | `ノヴァ、何を学んだ？` |
 | 한국어 | `노바 기억해: 민수는 고양이를 좋아해` | `노바야 회의 얘기는 잊어 줘` | `노바 뭐 기억해?` | `노바 너 뭐 배웠어?` |
 | Español | `Nova, recuerda que Kay es vegetariana` | `Nova, olvídate de la quedada` | `Nova, ¿qué recuerdas?` | `Nova, ¿qué has aprendido?` |
 | Français | `Nova, retiens que Kay est végétarienne` | `Nova, oublie la soirée` | `Nova, tu te souviens de quoi ?` | `Nova, qu'est-ce que tu as appris ?` |

@@ -87,7 +87,7 @@ class InstallerTextTests(unittest.TestCase):
         for said in (fail, helped):
             self.assertIn("-m pip install personagent", said)
             self.assertIn(REPORT, said)
-        self.assertIn("if (-not $PersonagentInstalled) { Write-PaHelp }", ps1)
+        self.assertEqual(ps1.count("\n        Write-PaHelp\n"), 3)  # uv, the package, the missing program
 
     def test_the_source_archive_carries_the_installer_start_ps1_loads(self) -> None:
         start = (ROOT / "start.ps1").read_text(encoding="utf-8")

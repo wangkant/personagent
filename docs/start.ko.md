@@ -18,7 +18,7 @@ macOS에서는 터미널(응용 프로그램 > 유틸리티)을, Linux에서는 
 curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | sh
 ```
 
-처음 실행할 때는 몇 분 걸립니다. personagent를 설치하고 연 뒤, Windows에서는 바탕 화면과 시작 메뉴에 personagent 아이콘을, macOS에서는 바탕 화면에 `personagent.command`를, Linux에서는 애플리케이션 메뉴에 항목을 만듭니다. 설치에는 [uv](https://docs.astral.sh/uv/)를 사용합니다. 컴퓨터에 uv 0.8 이상이 없으면 `uv`를 사용자 폴더의 `.local/bin`에 둡니다. 또한 `personagent` 명령이 있는 폴더를 `PATH`에 추가합니다. PyPI나 GitHub 접속이 느리면 설치 프로그램이 자동으로 중국 본토의 미러를 사용합니다. `raw.githubusercontent.com` 자체에 접속할 수 없다면 같은 두 파일이 `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1`과 `.../install.sh`에서도 제공됩니다. 업데이트하려면 같은 줄을 다시 실행하고, 프로그램을 제거하려면 `uv tool uninstall personagent`를 실행하십시오. personagent 폴더는 그대로 남습니다.
+처음 실행할 때는 몇 분 걸립니다. personagent를 설치하고 연 뒤, Windows에서는 바탕 화면과 시작 메뉴에 personagent 아이콘을, macOS에서는 바탕 화면에 `personagent.command`를, Linux에서는 애플리케이션 메뉴에 항목을 만듭니다. 설치에는 [uv](https://docs.astral.sh/uv/)를 사용합니다. 컴퓨터에 uv 0.8 이상이 없으면 `uv`를 사용자 폴더의 `.local/bin`에 둡니다. 또한 `personagent` 명령이 있는 폴더를 `PATH`에 추가합니다. PyPI나 GitHub 접속이 느리면 설치 프로그램이 자동으로 중국 본토의 미러를 사용합니다. `raw.githubusercontent.com` 자체에 접속할 수 없다면 같은 두 파일이 `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1`과 `.../install.sh`에서도 제공됩니다. 업데이트하려면 같은 줄을 다시 실행하십시오. 제거 방법은 [personagent 제거하기](guide.ko.md#personagent-제거하기)에 있습니다.
 
 설치 프로그램의 설정은 환경 변수로 지정합니다. `PERSONAGENT_MIRROR`(`cn`이면 처음부터 미러를 사용하고, `off`이면 사용하지 않습니다), `PERSONAGENT_VERSION=1.5.0`(최신 버전 대신 지정한 버전을 설치하며, 이전 버전으로 되돌릴 때도 씁니다. 그 뒤로는 이 변수 없이 같은 줄을 다시 실행할 때까지 그 버전에 머뭅니다), `PERSONAGENT_NO_START=1`(끝난 뒤 personagent를 열지 않습니다), `PERSONAGENT_NO_MODIFY_PATH=1`(`PATH`를 바꾸지 않습니다)이 있습니다. 변수는 스크립트를 실행하는 셸에 전달되어야 합니다. Windows에서는 변수를 먼저 설정하고, macOS와 Linux에서는 `curl` 앞이 아니라 `sh` 앞에 적으십시오.
 

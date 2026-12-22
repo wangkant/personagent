@@ -455,6 +455,7 @@
 "on, without a key: only programs on this computer may call it": "ativada, sem chave: apenas programas neste computador podem chamá-la",
 "api: replace the key; the previous one stops working": "api: substitui a chave; a anterior deixa de funcionar",
 "--new-key: used only with api, not with a chat platform": "--new-key: usado apenas com api, não com uma plataforma de chat",
+"api takes only --new-key and --remove, not {0}": "api aceita apenas --new-key e --remove, não {0}",
 "--new-key applies only to api": "--new-key se aplica apenas a api",
 "The same problem as the row {0}.": "O mesmo problema da linha {0}.",
 "{0}: not asked, because it is the same model as the row {1}, which failed": "{0}: não consultado, porque é o mesmo modelo da linha {1}, que falhou",

@@ -18,7 +18,7 @@ irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 | ie
 curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | sh
 ```
 
-首次运行需要几分钟。安装程序会安装并打开 personagent；在 Windows 上还会在桌面和开始菜单中添加 personagent 图标，在 macOS 上会在桌面放置 `personagent.command`，在 Linux 上会在应用程序菜单中添加一项。安装通过 [uv](https://docs.astral.sh/uv/) 完成；电脑上没有 uv 0.8 或更高版本时，安装程序会把 `uv` 放到用户目录下的 `.local/bin` 中。它还会把 `personagent` 命令所在的文件夹加入 `PATH`。PyPI 或 GitHub 访问不畅时，安装程序会自动改用中国大陆的镜像。如果无法访问 `raw.githubusercontent.com`，可改用 `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1` 和 `.../install.sh`，内容相同。再次运行同一条命令即可更新；运行 `uv tool uninstall personagent` 可卸载程序，主目录会保留。
+首次运行需要几分钟。安装程序会安装并打开 personagent；在 Windows 上还会在桌面和开始菜单中添加 personagent 图标，在 macOS 上会在桌面放置 `personagent.command`，在 Linux 上会在应用程序菜单中添加一项。安装通过 [uv](https://docs.astral.sh/uv/) 完成；电脑上没有 uv 0.8 或更高版本时，安装程序会把 `uv` 放到用户目录下的 `.local/bin` 中。它还会把 `personagent` 命令所在的文件夹加入 `PATH`。PyPI 或 GitHub 访问不畅时，安装程序会自动改用中国大陆的镜像。如果无法访问 `raw.githubusercontent.com`，可改用 `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1` 和 `.../install.sh`，内容相同。再次运行同一条命令即可更新；卸载步骤见[卸载 personagent](guide.zh-CN.md#卸载-personagent)。
 
 安装程序通过环境变量读取设置：`PERSONAGENT_MIRROR`（`cn` 表示从一开始就使用镜像，`off` 表示始终不使用）、`PERSONAGENT_VERSION=1.5.0`（安装指定的版本而不是最新版本，也可用来退回较早的版本；此后 personagent 会一直停留在该版本，直到不带此变量再次运行这条命令）、`PERSONAGENT_NO_START=1`（安装完成后不打开 personagent）和 `PERSONAGENT_NO_MODIFY_PATH=1`（不修改 `PATH`）。变量必须让运行脚本的那个 shell 读到：在 Windows 上先设置变量；在 macOS 和 Linux 上写在 `sh` 之前，而不是 `curl` 之前。
 

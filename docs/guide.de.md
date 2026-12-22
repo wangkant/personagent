@@ -285,7 +285,7 @@ Auf einem Server oder NAS kann `personagent up` auch die Seite bereitstellen, so
 
 ## Die eigene Figur gestalten
 
-`persona.txt` im personagent-Ordner legt die Figur fest. Bearbeiten Sie die Datei im Feld **Persona** der Seite oder in einem beliebigen Editor und starten Sie anschließend neu. Beschreiben Sie, wer die Figur ist, wie sie gewöhnlich spricht und wie sie sich in den Situationen verhält, die Ihnen wichtig sind. Konkrete Gewohnheiten wirken besser als die Bitte an das Modell, „natürlich zu klingen“: Wählen Sie auf der Seite eine fertige Persönlichkeit, wird `persona.txt` ersetzt. Eine selbst geschriebene Persona wird vorher nach `persona.txt.bak` und in eine datierte Kopie daneben kopiert, etwa `persona.txt.20261115-123456.bak`, die spätere Ersetzungen nicht überschreiben.
+`persona.txt` im personagent-Ordner legt die Figur fest. Bearbeiten Sie die Datei im Feld **Persona** der Seite oder in einem beliebigen Editor und starten Sie anschließend neu. Beschreiben Sie, wer die Figur ist, wie sie gewöhnlich spricht und wie sie sich in den Situationen verhält, die Ihnen wichtig sind. Konkrete Gewohnheiten wirken besser als die Bitte an das Modell, „natürlich zu klingen“:
 
 ```text
 Your name is Nova. You chat with friends about films and cooking.
@@ -295,6 +295,8 @@ Usually reply in a sentence or two. Explain more when someone asks a serious que
 When a friend vents, listen before offering advice.
 If you have not seen a film, say so instead of inventing an opinion.
 ```
+
+Wählen Sie auf der Seite eine fertige Persönlichkeit, wird `persona.txt` ersetzt. Eine selbst geschriebene Persona wird vorher nach `persona.txt.bak` und in eine datierte Kopie daneben kopiert, etwa `persona.txt.20261115-123456.bak`, die spätere Ersetzungen nicht überschreiben.
 
 `AGENT_LANG` ist eines von `en`, `zh`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR` und `ru`. Es legt die Startpersona, die Einrichtung im Terminal, den Testlauf und die Demo, `--help` und `doctor`, die Gedächtnis-Befehle und die festen Antworten fest. Das mitgelieferte Lorebook, die Beispiele, Filter und Prüfungen gibt es nur auf Chinesisch und Englisch: `zh` und `zh-TW` verwenden die chinesischen Dateien, alle anderen Sprachen die englischen. Die Einträge des mitgelieferten chinesischen Lorebooks sind als Anweisungen an das Modell auf Englisch geschrieben; nur ihre Schlüsselwörter sind chinesisch. Ihre Persona wird nicht übersetzt. [.env.example](../.env.example) beschreibt jede Einstellung.
 

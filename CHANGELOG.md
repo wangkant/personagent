@@ -43,6 +43,12 @@ The checks on a reply let through what people ordinarily write; until now many s
 - **A character card applied without its name speaks with one name.** The persona was written for the card's name and the examples for yours.
 - **Ctrl+C at the last step of `personagent init --terminal` keeps the character as it was.** The new name was already saved with the old persona.
 - **The sticker import and the history bootstrap refuse to run beside a running personagent,** which overwrote what they had written.
+- **Running the Windows installer again while personagent is open no longer breaks the installation.** It says what to quit before it changes anything.
+- **The Windows installer works with a user name that is not ASCII,** where it stopped after installing and made no icon, and its Chinese text is readable throughout.
+- **The Windows installer no longer reports a pip or pipx installation that is not there.** With another uv tool installed it said so on each run and reinstalled everything. Its line on removing personagent also removes the icons.
+- **"Update and reopen" no longer reports success when nothing was updated,** as with an installation held at one version.
+- **The README's steps for a server leave the page reachable.** `PAGE_HOST` goes into `.env`, where the installed service reads it.
+- **In the guide,** the example persona follows the sentence that introduces it, and the Japanese memory commands in the Traditional Chinese guide work. Two terminal errors that were always in English are translated.
 
 ## [1.6.0] — 2026-12-21
 

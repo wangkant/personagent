@@ -455,6 +455,7 @@
 "on, without a key: only programs on this computer may call it": "включён, без ключа: вызывать его могут только программы на этом компьютере",
 "api: replace the key; the previous one stops working": "api: заменяет ключ; прежний перестаёт действовать",
 "--new-key: used only with api, not with a chat platform": "--new-key: только с api, не с чат-платформой",
+"api takes only --new-key and --remove, not {0}": "api принимает только --new-key и --remove, но не {0}",
 "--new-key applies only to api": "--new-key применяется только к api",
 "The same problem as the row {0}.": "Та же проблема, что и в строке «{0}».",
 "{0}: not asked, because it is the same model as the row {1}, which failed": "{0}: не опрашивалась, так как это та же модель, что и в строке «{1}», которая не прошла проверку",

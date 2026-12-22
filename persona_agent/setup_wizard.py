@@ -2811,9 +2811,9 @@ def _connect_main(argv: list[str], prog: str, chosen: str) -> int:
         return connect_platform(home, kind, fields, remove=args.remove, no_input=args.no_input)
     if args.target == "api":
         stray = [option for option in _given(args, args.not_for_platforms) if option != "--new-key"]
-        if stray or fields or args.no_input:
-            raise SystemExit(langs.term(f"api takes only --new-key and --remove, not "
-                                        f"{', '.join(stray) or '--no-input or platform values'}"))
+        stray += [_flag(key) for key in fields] + ["--no-input"] * args.no_input
+        if stray:
+            raise SystemExit(langs.term(f"api takes only --new-key and --remove, not {', '.join(stray)}"))
         from persona_agent import chat_api
 
         return chat_api.connect(home, remove=args.remove, replace_key=args.new_key)

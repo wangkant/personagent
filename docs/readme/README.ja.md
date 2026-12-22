@@ -154,7 +154,8 @@ personagent 自体は無料です。料金は、選んだモデルサービス�
 
 ```sh
 personagent page password --random   # ページのパスワードを表示
-PAGE_HOST=0.0.0.0 personagent up      # サービス、プラットフォーム、ページ（ポート 8090）を起動
+# 次に、~/personagent/.env で PAGE_HOST=0.0.0.0 を設定
+personagent up                        # サービス、プラットフォーム、ページ（ポート 8090）を起動
 personagent service install           # 再起動後も動かし続ける（Linux、macOS）
 ```
 

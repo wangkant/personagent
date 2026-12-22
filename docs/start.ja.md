@@ -18,7 +18,7 @@ macOS では「ターミナル」（「アプリケーション > ユーティ�
 curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | sh
 ```
 
-初回の実行には数分かかります。personagent をインストールして開き、Windows ではデスクトップとスタートメニューに personagent のアイコンを、macOS ではデスクトップに `personagent.command` を、Linux ではアプリケーションメニューに項目を置きます。インストールには [uv](https://docs.astral.sh/uv/) を使います。コンピューターに uv 0.8 以降がない場合は、`uv` をユーザーフォルダーの `.local/bin` に置きます。また、`personagent` コマンドのあるフォルダーを `PATH` に追加します。PyPI や GitHub への接続が遅い場合、インストーラーは自動的に中国本土のミラーを使います。`raw.githubusercontent.com` 自体に接続できない場合は、同じ 2 つのファイルが `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1` と `.../install.sh` でも公開されています。更新するには同じ行をもう一度実行し、プログラムを削除するには `uv tool uninstall personagent` を実行します。personagent フォルダーは残ります。
+初回の実行には数分かかります。personagent をインストールして開き、Windows ではデスクトップとスタートメニューに personagent のアイコンを、macOS ではデスクトップに `personagent.command` を、Linux ではアプリケーションメニューに項目を置きます。インストールには [uv](https://docs.astral.sh/uv/) を使います。コンピューターに uv 0.8 以降がない場合は、`uv` をユーザーフォルダーの `.local/bin` に置きます。また、`personagent` コマンドのあるフォルダーを `PATH` に追加します。PyPI や GitHub への接続が遅い場合、インストーラーは自動的に中国本土のミラーを使います。`raw.githubusercontent.com` 自体に接続できない場合は、同じ 2 つのファイルが `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1` と `.../install.sh` でも公開されています。更新するには同じ行をもう一度実行します。削除の手順は「[personagent を削除する](guide.ja.md#personagent-を削除する)」にあります。
 
 インストーラーの設定は環境変数で指定します。`PERSONAGENT_MIRROR`（`cn` で最初からミラーを使い、`off` で一切使いません）、`PERSONAGENT_VERSION=1.5.0`（最新版ではなく指定したバージョンをインストールします。以前のバージョンに戻すときにも使えます。その後は、この変数を付けずに同じ行をもう一度実行するまで、そのバージョンのままです）、`PERSONAGENT_NO_START=1`（最後に personagent を開きません）、`PERSONAGENT_NO_MODIFY_PATH=1`（`PATH` を変更しません）があります。変数は、スクリプトを実行するシェルに渡す必要があります。Windows では先に変数を設定し、macOS と Linux では `curl` の前ではなく `sh` の前に書きます。
 

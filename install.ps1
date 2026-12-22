@@ -35,7 +35,7 @@ function Write-PaLine {
 }
 
 function Write-PaHelp {
-    # After a failure: what is left when this script cannot do it, and where to say so.
+    # After a failed installation: another way, and where to say so.
     Write-PaLine 'Another way, with Python 3.10 or later: python -m pip install personagent' '\u53e6\u4e00\u79cd\u5b89\u88c5\u65b9\u5f0f\uff08\u9700\u8981 Python 3.10 \u6216\u66f4\u9ad8\u7248\u672c\uff09\uff1apython -m pip install personagent'
     Write-PaLine 'To report this: https://github.com/wangkant/personagent/issues/new/choose' '\u53cd\u9988\u6b64\u95ee\u9898\uff1ahttps://github.com/wangkant/personagent/issues/new/choose'
 }
@@ -142,11 +142,11 @@ function Test-PaForeignCopy {
     $ErrorActionPreference = 'Continue'
     try {
         $bin = "$(& $Uv tool dir --bin 2>$null)".Trim()
-        $listed = "$(& $Uv tool list 2>$null)"
-    } catch { $bin = ''; $listed = '' }
+        $listed = @(& $Uv tool list 2>$null)
+    } catch { $bin = ''; $listed = @() }
     $ErrorActionPreference = $previous
     if (-not $bin) { return $false }
-    return ((Test-Path -LiteralPath (Join-Path $bin 'personagent.exe')) -and ($listed -notmatch '(?m)^personagent '))
+    return ((Test-Path -LiteralPath (Join-Path $bin 'personagent.exe')) -and -not ($listed -match '^personagent '))
 }
 
 function Get-PaUv {
@@ -219,12 +219,28 @@ function Install-Personagent {
     } catch {
         Write-PaLine "uv could not be downloaded: $($_.Exception.Message)" '' Red
         Write-PaLine 'Check the network connection and proxy settings, then run this again.' '\u8bf7\u68c0\u67e5\u7f51\u7edc\u8fde\u63a5\u548c\u4ee3\u7406\u8bbe\u7f6e\uff0c\u7136\u540e\u91cd\u65b0\u8fd0\u884c\u3002' Red
+        Write-PaHelp
         return $false
     }
 
     $spec = 'personagent'
     if ($env:PERSONAGENT_VERSION) { $spec = "personagent==$($env:PERSONAGENT_VERSION)" }
     if ($env:PERSONAGENT_PACKAGE) { $spec = $env:PERSONAGENT_PACKAGE }
+
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $bin = "$(& $uv tool dir --bin 2>$null)".Trim()
+    $tools = "$(& $uv tool dir 2>$null)".Trim()
+    $ErrorActionPreference = $previous
+    $exe = Join-Path $bin 'personagent.exe'
+    # pythonw: the window needs no console behind it.
+    $quiet = Join-Path $tools 'personagent\Scripts\pythonw.exe'
+    # uv cannot replace a running personagent.exe, and deletes the rest of the installation when it fails.
+    # A window opened from the icon would stay on the old version.
+    if (Get-Process personagent, pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -in $exe, $quiet }) {
+        Write-PaLine 'personagent is running. Quit it and any coding assistant that uses it, then run this again.' 'personagent \u6b63\u5728\u8fd0\u884c\u3002\u8bf7\u5148\u9000\u51fa personagent \u548c\u6b63\u5728\u4f7f\u7528\u5b83\u7684\u7f16\u7a0b\u52a9\u624b\uff0c\u7136\u540e\u91cd\u65b0\u8fd0\u884c\u3002' Red
+        return $false
+    }
 
     Write-PaLine 'Installing personagent. The first time this downloads Python and takes a few minutes...' '\u6b63\u5728\u5b89\u88c5 personagent\u3002\u9996\u6b21\u5b89\u88c5\u9700\u4e0b\u8f7d Python\uff0c\u7ea6\u9700\u51e0\u5206\u949f...'
     $force = Test-PaForeignCopy $uv
@@ -255,20 +271,19 @@ function Install-Personagent {
         $env:UV_PYTHON_INSTALL_MIRROR = $savedPythonMirror
     }
     if ($code -ne 0) {
-        Write-PaLine 'personagent could not be installed. If it is open, quit it first; otherwise check the network connection and proxy settings. Then run this again.' 'personagent \u672a\u80fd\u5b89\u88c5\u3002\u5982\u679c personagent \u6b63\u5728\u8fd0\u884c\uff0c\u8bf7\u5148\u9000\u51fa\uff1b\u5426\u5219\u8bf7\u68c0\u67e5\u7f51\u7edc\u8fde\u63a5\u548c\u4ee3\u7406\u8bbe\u7f6e\u3002\u7136\u540e\u91cd\u65b0\u8fd0\u884c\u3002' Red
+        Write-PaLine 'personagent could not be installed. Check the network connection and proxy settings, then run this again.' 'personagent \u672a\u80fd\u5b89\u88c5\u3002\u8bf7\u68c0\u67e5\u7f51\u7edc\u8fde\u63a5\u548c\u4ee3\u7406\u8bbe\u7f6e\uff0c\u7136\u540e\u91cd\u65b0\u8fd0\u884c\u3002' Red
+        Write-PaHelp
         return $false
     }
 
     $previous = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    $bin = "$(& $uv tool dir --bin 2>$null)".Trim()
-    $tools = "$(& $uv tool dir 2>$null)".Trim()
     # So that `personagent` and `uv` work in terminals opened from now on.
     if (-not $env:PERSONAGENT_NO_MODIFY_PATH) { & $uv tool update-shell *> $null }
     $ErrorActionPreference = $previous
-    $exe = Join-Path $bin 'personagent.exe'
     if (-not (Test-Path -LiteralPath $exe)) {
         Write-PaLine "personagent was installed, but $exe is missing." '' Red
+        Write-PaHelp
         return $false
     }
     if (($env:Path -split ';') -notcontains $bin) { $env:Path = "$bin;$env:Path" }
@@ -281,13 +296,11 @@ function Install-Personagent {
     Write-PaLine 'personagent is installed.' 'personagent \u5df2\u5b89\u88c5\u3002' Green
     Write-PaLine '  Open it:    the personagent icon on the desktop, or `personagent` in a new terminal' '  \u6253\u5f00\uff1a\u53cc\u51fb\u684c\u9762\u4e0a\u7684 personagent \u56fe\u6807\uff0c\u6216\u5728\u65b0\u7ec8\u7aef\u4e2d\u8fd0\u884c personagent'
     Write-PaLine '  Update it:  the App view of the page, or run this installer again' '  \u66f4\u65b0\uff1a\u5728\u9875\u9762\u7684\u300c\u5e94\u7528\u300d\u89c6\u56fe\u4e2d\u66f4\u65b0\uff0c\u6216\u91cd\u65b0\u8fd0\u884c\u6b64\u5b89\u88c5\u547d\u4ee4'
-    Write-PaLine '  Remove it:  uv tool uninstall personagent' '  \u5378\u8f7d\uff1auv tool uninstall personagent'
+    Write-PaLine '  Remove it:  personagent shortcut --remove; uv tool uninstall personagent' '  \u5378\u8f7d\uff1apersonagent shortcut --remove; uv tool uninstall personagent'
     Write-Host ''
 
     if (-not $env:PERSONAGENT_NO_START) {
         Write-PaLine 'Opening personagent...' '\u6b63\u5728\u6253\u5f00 personagent...'
-        # pythonw: the window needs no console behind it.
-        $quiet = Join-Path $tools 'personagent\Scripts\pythonw.exe'
         if (Test-Path -LiteralPath $quiet) {
             Start-Process -FilePath $quiet -ArgumentList '-m', 'persona_agent', 'start'
         } else {
@@ -299,8 +312,10 @@ function Install-Personagent {
 
 # start.ps1 loads the functions above without running the installer.
 if (-not $PersonagentInstallLib) {
-    $PersonagentInstalled = Install-Personagent
-    if (-not $PersonagentInstalled) { Write-PaHelp }
+    # uv and personagent write UTF-8; Windows PowerShell reads it in the console's code page.
+    $PersonagentConsole = [Console]::OutputEncoding
+    [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+    try { $PersonagentInstalled = Install-Personagent } finally { [Console]::OutputEncoding = $PersonagentConsole }
     # Under `irm | iex` an exit would close the person's own window.
     if ($MyInvocation.MyCommand.Path -and -not $PersonagentInstalled) { exit 1 }
 }

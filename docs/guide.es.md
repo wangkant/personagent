@@ -285,7 +285,7 @@ En un servidor o un NAS, `personagent up` también puede servir la página, de m
 
 ## Personalizar el personaje
 
-`persona.txt`, en la carpeta de personagent, define al personaje. Edítelo en el cuadro **Perfil** de la página, o en cualquier editor y, a continuación, reinicie. Describa quién es el personaje, cómo suele hablar y qué hace en las situaciones que le interesan. Los hábitos concretos funcionan mejor que pedir al modelo que «suene natural»: Elegir una personalidad lista en la página sustituye `persona.txt`. Un perfil que usted escribió se copia antes en `persona.txt.bak` y en una copia con fecha a su lado, como `persona.txt.20261115-123456.bak`, que las sustituciones posteriores no sobrescriben.
+`persona.txt`, en la carpeta de personagent, define al personaje. Edítelo en el cuadro **Perfil** de la página, o en cualquier editor y, a continuación, reinicie. Describa quién es el personaje, cómo suele hablar y qué hace en las situaciones que le interesan. Los hábitos concretos funcionan mejor que pedir al modelo que «suene natural»:
 
 ```text
 Your name is Nova. You chat with friends about films and cooking.
@@ -295,6 +295,8 @@ Usually reply in a sentence or two. Explain more when someone asks a serious que
 When a friend vents, listen before offering advice.
 If you have not seen a film, say so instead of inventing an opinion.
 ```
+
+Elegir una personalidad lista en la página sustituye `persona.txt`. Un perfil que usted escribió se copia antes en `persona.txt.bak` y en una copia con fecha a su lado, como `persona.txt.20261115-123456.bak`, que las sustituciones posteriores no sobrescriben.
 
 `AGENT_LANG` admite uno de los valores `en`, `zh`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR` y `ru`. Determina el perfil inicial, la configuración en el terminal, la prueba y la demostración, `--help` y `doctor`, los comandos de memoria y las respuestas fijas. El trasfondo, los ejemplos, los filtros y las comprobaciones incluidos existen solo en chino y en inglés: `zh` y `zh-TW` usan los archivos en chino y todos los demás idiomas, los archivos en inglés. Las entradas del trasfondo chino incluido están escritas en inglés, como instrucciones para el modelo, y solo sus palabras clave están en chino. No traduce su perfil. [.env.example](../.env.example) describe todos los ajustes.
 

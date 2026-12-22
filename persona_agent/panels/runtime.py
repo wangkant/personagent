@@ -59,7 +59,8 @@ def mount(app, workspace, body) -> None:
             done = json.loads((desktop / "update-result.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
-        return {"ok": bool(done.get("ok")), "from": str(done.get("from") or "")}
+        # uv ends without an error when it finds nothing newer: a pinned version, a mirror that lags.
+        return {"ok": bool(done.get("ok")) and done.get("from") != __version__, "from": str(done.get("from") or "")}
 
     def summary(request: Request) -> dict:
         window = getattr(app.state, "window", None)

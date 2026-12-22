@@ -154,7 +154,8 @@ Sie betreiben bereits AstrBot, Koishi oder Matrix? personagent kann als Agent da
 
 ```sh
 personagent page password --random   # prints a password for the page
-PAGE_HOST=0.0.0.0 personagent up      # the service, the platforms and the page on port 8090
+# then set PAGE_HOST=0.0.0.0 in ~/personagent/.env
+personagent up                        # the service, the platforms and the page on port 8090
 personagent service install           # keep it running after a reboot (Linux, macOS)
 ```
 

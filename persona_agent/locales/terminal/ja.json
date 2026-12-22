@@ -466,6 +466,7 @@
 "on, without a key: only programs on this computer may call it": "有効、キーなし：このコンピューター上のプログラムからのみ呼び出せます",
 "api: replace the key; the previous one stops working": "api：キーを置き換えます。以前のキーは使えなくなります",
 "--new-key: used only with api, not with a chat platform": "--new-key：api 専用で、チャットプラットフォームには使用できません",
+"api takes only --new-key and --remove, not {0}": "api で使えるのは --new-key と --remove だけです。{0} は使えません",
 "--new-key applies only to api": "--new-key は api にのみ使用できます",
 "Import a character card, save the character as one, or draft a persona": "キャラクターカードを取り込む、キャラクターをカードとして保存する、またはペルソナの下書きを作成します",
 "The card file {0} cannot be opened.": "カードファイル {0} を開けません。",

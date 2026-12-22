@@ -168,8 +168,8 @@ def _register_claude(argv: list[str]) -> None:
         if argv:
             added = _claude([claude, "mcp", "add", "--scope", "user", coding.SERVER_NAME, "--", *argv])
             if added.returncode:
-                print(langs.term("claude mcp add failed: ") + (added.stderr or added.stdout or "").strip()[:500],
-                      file=sys.stderr, flush=True)
+                said = (added.stderr or added.stdout or "").strip()[:500]
+                print(langs.term(f"`claude mcp add` failed: {said}"), file=sys.stderr, flush=True)
                 raise ValueError("agents_cli_failed")
     except (OSError, subprocess.SubprocessError, ValueError):
         if argv and isinstance(old, dict):

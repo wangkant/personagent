@@ -455,6 +455,7 @@
 "on, without a key: only programs on this computer may call it": "已开启，未设置密钥：仅本机上的程序可以调用",
 "api: replace the key; the previous one stops working": "api：替换密钥，原密钥随即失效",
 "--new-key: used only with api, not with a chat platform": "--new-key：仅用于 api，不能用于聊天平台",
+"api takes only --new-key and --remove, not {0}": "api 仅接受 --new-key 和 --remove，不接受 {0}",
 "--new-key applies only to api": "--new-key 仅适用于 api",
 "The same problem as the row {0}.": "与「{0}」一行的问题相同。",
 "{0}: not asked, because it is the same model as the row {1}, which failed": "{0}：未单独询问，因为它与「{1}」一行为同一模型，而该行未通过",

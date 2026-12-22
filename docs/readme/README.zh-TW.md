@@ -154,7 +154,8 @@ personagent 本身免費。費用支付給你選擇的模型服務，依該服�
 
 ```sh
 personagent page password --random   # 產生並顯示頁面密碼
-PAGE_HOST=0.0.0.0 personagent up      # 啟動服務、已連接的平台和頁面（連接埠 8090）
+# 然後在 ~/personagent/.env 中設定 PAGE_HOST=0.0.0.0
+personagent up                        # 啟動服務、已連接的平台和頁面（連接埠 8090）
 personagent service install           # 重新開機後自動執行（Linux、macOS）
 ```
 
