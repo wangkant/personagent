@@ -30,6 +30,11 @@ say() {
 
 fail() {
     say "$@" >&2
+    # What is left when this script cannot do it, and where to say so.
+    say "Another way, with Python 3.10 or later: python3 -m pip install personagent (or pipx install personagent)" \
+        "另一种安装方式（需要 Python 3.10 或更高版本）：python3 -m pip install personagent（或 pipx install personagent）" >&2
+    say "To report this: https://github.com/wangkant/personagent/issues/new/choose" \
+        "反馈此问题：https://github.com/wangkant/personagent/issues/new/choose" >&2
     exit 1
 }
 
@@ -177,6 +182,16 @@ uv_recent() {
     [ "$major" -gt 0 ] || [ "$minor" -ge 8 ]
 }
 
+uv_place() {
+    # The folder uv is kept in, or goes into. An old uv found there is someone's
+    # own and stays as it is; the installer then keeps a copy for itself.
+    place="${PERSONAGENT_UV_DIR:-$HOME/.local/bin}"
+    if [ -x "$place/uv" ] && ! uv_recent "$place/uv"; then
+        place="${XDG_DATA_HOME:-$HOME/.local/share}/personagent/uv"
+    fi
+    echo "$place"
+}
+
 foreign_copy() {
     # foreign_copy UV: a personagent in uv's executable folder that uv did not put there.
     bin=$("$1" tool dir --bin 2>/dev/null) || return 1
@@ -232,9 +247,9 @@ main() {
     if have uv && uv_recent "$(command -v uv)"; then
         uv=$(command -v uv)
     else
-        uv_dir="${PERSONAGENT_UV_DIR:-$HOME/.local/bin}"
+        uv_dir=$(uv_place)
         uv="$uv_dir/uv"
-        if [ ! -x "$uv" ]; then
+        if [ ! -x "$uv" ] || ! uv_recent "$uv"; then
             say "Fetching uv, which installs Python and personagent..." "正在获取 uv（用于安装 Python 和 personagent）..."
             if [ -n "$index_mirror" ]; then
                 install_uv "$uv_dir" "$INDEX_MIRROR_1" "$INDEX_MIRROR_2" "https://pypi.org/simple"

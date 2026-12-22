@@ -93,7 +93,7 @@ class Retrieval:
             base_url=self.base_url, api_key=self.api_key,
             embedding_base_url=self.embedding_base_url,
             embedding_api_key=self.embedding_api_key)
-        async with self._http(timeout=embeddings.BATCH_TIMEOUT_S) as client:
+        async with self._model_http(url, timeout=embeddings.BATCH_TIMEOUT_S) as client:
             return await asyncio.wait_for(
                 embeddings.fetch(client, url, key, self.embedding_model, texts),
                 timeout_s)

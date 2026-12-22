@@ -34,6 +34,12 @@ function Write-PaLine {
     if ($Color) { Write-Host $text -ForegroundColor $Color } else { Write-Host $text }
 }
 
+function Write-PaHelp {
+    # After a failure: what is left when this script cannot do it, and where to say so.
+    Write-PaLine 'Another way, with Python 3.10 or later: python -m pip install personagent' '\u53e6\u4e00\u79cd\u5b89\u88c5\u65b9\u5f0f\uff08\u9700\u8981 Python 3.10 \u6216\u66f4\u9ad8\u7248\u672c\uff09\uff1apython -m pip install personagent'
+    Write-PaLine 'To report this: https://github.com/wangkant/personagent/issues/new/choose' '\u53cd\u9988\u6b64\u95ee\u9898\uff1ahttps://github.com/wangkant/personagent/issues/new/choose'
+}
+
 function Test-PaUrl {
     param([string]$Url, [int]$Seconds = 8)
     try {
@@ -152,7 +158,12 @@ function Get-PaUv {
     $dir = $env:PERSONAGENT_UV_DIR
     if (-not $dir) { $dir = Join-Path $env:USERPROFILE '.local\bin' }
     $kept = Join-Path $dir 'uv.exe'
-    if (Test-Path -LiteralPath $kept) { return $kept }
+    if ((Test-Path -LiteralPath $kept) -and -not (Test-PaUvRecent $kept)) {
+        # An old uv there is someone's own and stays as it is; the installer keeps a copy for itself.
+        $dir = Join-Path $env:LOCALAPPDATA 'personagent\uv'
+        $kept = Join-Path $dir 'uv.exe'
+    }
+    if ((Test-Path -LiteralPath $kept) -and (Test-PaUvRecent $kept)) { return $kept }
     Write-PaLine 'Fetching uv, which installs Python and personagent...' '\u6b63\u5728\u83b7\u53d6 uv\uff08\u7528\u4e8e\u5b89\u88c5 Python \u548c personagent\uff09...'
     return Install-PaUv -Dir $dir -Indexes $Indexes
 }
@@ -289,6 +300,7 @@ function Install-Personagent {
 # start.ps1 loads the functions above without running the installer.
 if (-not $PersonagentInstallLib) {
     $PersonagentInstalled = Install-Personagent
+    if (-not $PersonagentInstalled) { Write-PaHelp }
     # Under `irm | iex` an exit would close the person's own window.
     if ($MyInvocation.MyCommand.Path -and -not $PersonagentInstalled) { exit 1 }
 }

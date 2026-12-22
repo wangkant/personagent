@@ -111,6 +111,24 @@ def test_the_plist_keeps_up_running_and_logs_with_the_rest(home):
           == str(home.resolve() / "runtime" / "desktop" / "service.log"))
 
 
+def test_the_service_keeps_the_path_of_the_terminal_that_installs_it(home, monkeypatch):
+    """launchd and systemd start with a short PATH of their own, where a tool's uvx or npx is not found."""
+    monkeypatch.setenv("PATH", '/opt/homebrew/bin:/home/a b/.nvm/100%/bin:/q"uote\\d:$HOME/bin')
+    kept = [line for line in service.unit(home).splitlines() if line.startswith('Environment="PATH=')]
+    check("one unit line: % doubled, \\ and \" escaped, $ as it is", kept == [
+        'Environment="PATH=/opt/homebrew/bin:/home/a b/.nvm/100%%/bin:/q\\"uote\\\\d:$HOME/bin"'], kept)
+    check("the plist carries it as it is",
+          plistlib.loads(service.plist(home))["EnvironmentVariables"]["PATH"] == os.environ["PATH"])
+    monkeypatch.setenv("PATH", "")
+    check("none here, none written", "PATH=" not in service.unit(home)
+          and "PATH" not in plistlib.loads(service.plist(home))["EnvironmentVariables"])
+    # A folder whose name is not UTF-8, as os.environ reads it on Linux and macOS.
+    monkeypatch.setattr(service.os, "environ", {**os.environ, "PATH": "/usr/bin:/home/u/caf\udce9/bin"})
+    check("one neither file could be written with, none written", "PATH=" not in service.unit(home)
+          and "PATH" not in plistlib.loads(service.plist(home))["EnvironmentVariables"])
+    check("and the unit is still a file that can be written", service.unit(home).encode("utf-8"))
+
+
 def test_another_home_gets_a_name_of_its_own(home, tmp_path):
     other = tmp_path / "second"
     check("a suffix for another home", service.name(home).startswith("personagent-")
@@ -124,6 +142,7 @@ def test_dry_run_prints_and_changes_nothing(home, standins, monkeypatch, capsys)
     said = capsys.readouterr().out
     check("the unit", "[Service]" in said and "ExecStart=" in said)
     check("the commands", "systemctl --user enable --now" in said and "loginctl enable-linger" in said)
+    check("with the restart of one that is already running", "systemctl --user try-restart" in said)
     check("nothing ran", standins() == [])
     check("nothing written", not service.unit_path(home).exists())
 
@@ -138,19 +157,37 @@ def test_install_status_restart_and_remove_on_linux(home, standins, monkeypatch,
     names = [call[:4] for call in standins()]
     check("reloaded, enabled and started", ["systemctl", "--user", "daemon-reload"] in names
           and ["systemctl", "--user", "enable", "--now"] in names, str(names))
+    order = [call[2] for call in standins() if call[:2] == ["systemctl", "--user"]]
+    check("one that is running is restarted on the new file, before `enable --now` leaves it as it is",
+          order == ["daemon-reload", "try-restart", "enable"]
+          and ["systemctl", "--user", "try-restart", unit_name] in standins(), str(order))
     check("lingering asked for", any(call[:2] == ["loginctl", "enable-linger"] for call in standins()))
     check("its refusal is explained", "sudo loginctl enable-linger" in said)
     check("and no reboot is promised without it", "after a reboot" not in said and "while you are logged in" in said)
+    check("a PATH that changes later has its next step", "run `personagent service install` again" in said)
     log = home / "runtime" / "desktop" / "service.log"
     check("the log exists before the service writes it", log.is_file())
     assert service.main(["status"]) == 0
     said = capsys.readouterr().out
     check("status reads systemd", "enabled" in said and "active" in said and "Lingering is off" in said, said)
+    # What the sentence asks for when PATH changes: a second install.
+    monkeypatch.setenv("PATH", os.environ["PATH"] + os.pathsep + str(home.parent / "later"))
+    assert service.main(["install"]) == 0
+    capsys.readouterr()
+    check("a second install writes the new PATH", "later" in service.unit_path(home).read_text(encoding="utf-8")
+          and service.unit_path(home).read_text(encoding="utf-8") == service.unit(home))
+    check("and the running service is started again to take it",
+          standins().count(["systemctl", "--user", "try-restart", unit_name]) == 2
+          and ["systemctl", "--user", "restart", unit_name] not in standins(), str(standins()))
     assert service.main(["restart"]) == 0
     check("restart", ["systemctl", "--user", "restart", unit_name] in standins())
     assert service.main(["remove"]) == 0
     check("removed", not service.unit_path(home).exists()
           and ["systemctl", "--user", "disable", "--now", unit_name] in standins())
+    check("and says so", "The service is removed" in capsys.readouterr().out)
+    assert service.main(["remove"]) == 0
+    check("removing what is not there does not claim to have removed it",
+          "Not installed." in capsys.readouterr().out)
     assert service.main(["status"]) == 3
 
 

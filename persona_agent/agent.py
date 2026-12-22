@@ -55,13 +55,26 @@ from .views import DataViews
 logger = logging.getLogger("agent")
 
 
+class PersonaCardDamaged(ValueError):
+    """The persona card cannot be read as JSON; `path` is the file to correct."""
+
+    def __init__(self, path: Path, cause: BaseException) -> None:
+        super().__init__(f"{path} is not valid JSON ({cause}); correct it or move it elsewhere")
+        self.path, self.cause = path, cause
+
+
 def _load_persona_card() -> Optional[dict]:
     """The optional persona card (PERSONA_CARD_FILE) with the `reply_style`
     policy."""
     card_path = ROOT / os.getenv("PERSONA_CARD_FILE", "persona.card.json")
     if not card_path.is_file():
         return None
-    return json.loads(card_path.read_text(encoding="utf-8"))
+    try:
+        # utf-8-sig, as the page reads it: the BOM some editors add is not damage.
+        return json.loads(card_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as error:
+        # A file people edit by hand: name it, where the bare JSON error names none.
+        raise PersonaCardDamaged(card_path, error) from None
 
 
 def _card_aliases(card: Optional[dict]) -> tuple[str, ...]:

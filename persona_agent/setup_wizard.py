@@ -5,6 +5,7 @@ import argparse
 import functools
 import getpass
 import hashlib
+import http.client
 import json
 import locale
 import os
@@ -163,6 +164,7 @@ _TEXT: dict[str, tuple[str, str]] = {
     "test_ok": ("It works.", "测试通过。"),
     "test_failed": ("It did not work ({what}).", "测试未通过（{what}）。"),
     "test_unreachable": ("no answer", "无法连接"),
+    "test_unusable": ("no usable answer", "未返回可用的回答"),
     "retry": ("Change the answers and try again?", "是否修改后重试？"),
     "kept_anyway": ("Saved anyway. Fix it later by running this setup again.",
                     "设置已照常保存。之后可重新运行本设置进行修正。"),
@@ -186,6 +188,14 @@ _TEXT: dict[str, tuple[str, str]] = {
                      "OpenRouter 的免费模型每天限 50 次请求，于 UTC 零点重置。"),
     "fix_5xx": ("The service had an internal error. Try again in a few minutes.",
                 "服务商内部出错，请几分钟后重试。"),
+    "fix_page": ("{host} answered with a web page, not a model's answer.\n"
+                 "Check the Base URL (it usually looks like {example}), and whether this network has a sign-in page.",
+                 "{host} 返回的是网页，而不是模型的回答。\n"
+                 "请检查 Base URL（通常形如 {example}），以及当前网络是否需要先登录。"),
+    "fix_unreadable": ("{host} answered with something that is not a model's answer.\n"
+                       "Try again in a few minutes. If it happens again, check the Base URL (it usually looks like {example}).",
+                       "{host} 返回的内容不是模型的回答。\n"
+                       "请几分钟后重试；若仍然如此，请检查 Base URL（通常形如 {example}）。"),
     "fix_net": ("Could not reach {host}: {detail}\n"
                 "Check the address and your network or proxy.",
                 "无法连接 {host}：{detail}\n"
@@ -1228,17 +1238,38 @@ class Probe:
     url: str
     status: int          # 0 when nothing answered
     detail: str = ""
+    problem: str = ""    # what is wrong with a 200: "page", "unreadable" or "error"
 
     @property
     def ok(self) -> bool:
-        return self.status == 200
+        return self.status == 200 and not self.problem
+
+
+# Far more than one short answer; an address that never stops sending ends here.
+_PROBE_BODY_LIMIT = 4_000_000
+
+
+def _answer_problem(raw: bytes) -> str:
+    """Why the body of a 200 is not a model's answer, or "". Missing or empty
+    `choices` pass: with one token asked for, a working model may send that."""
+    if raw.decode("utf-8", "replace").lstrip("\ufeff \t\r\n").startswith("<"):
+        return "page"
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return "unreadable"
+    if not isinstance(body, dict):
+        return "unreadable"
+    return "error" if body.get("error") else ""
 
 
 def _is_loopback(url: str) -> bool:
     return (urllib.parse.urlsplit(url).hostname or "").lower() in ("localhost", "127.0.0.1", "::1")
 
 
-def _post(url: str, api_key: str, payload: dict, timeout: float) -> tuple[int, str]:
+def _post(url: str, api_key: str, payload: dict, timeout: float) -> Probe:
+    # Imported here: every command loads this module, and few ask a model.
+    from persona_agent.health import unpacked
     request = urllib.request.Request(
         url, data=json.dumps(payload).encode("utf-8"), method="POST",
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
@@ -1247,28 +1278,38 @@ def _post(url: str, api_key: str, payload: dict, timeout: float) -> tuple[int, s
     opener = urllib.request.build_opener(*handlers)
     try:
         with opener.open(request, timeout=timeout) as response:
-            return response.status, ""
+            try:
+                raw = response.read(_PROBE_BODY_LIMIT)
+            except http.client.IncompleteRead as exc:
+                raw = exc.partial
+            raw = unpacked(raw)
+            problem = _answer_problem(raw) if response.status == 200 else ""
+            detail = _one_line(raw) if problem == "error" else ""
+            return Probe(url, response.status, detail, problem)
     except urllib.error.HTTPError as exc:
         try:
-            body = exc.read().decode("utf-8", "replace")
-        except OSError:
-            body = ""
-        return exc.code, " ".join(body.split())[:240]
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+            body = unpacked(exc.read())
+        except (OSError, http.client.HTTPException):
+            body = b""
+        return Probe(url, exc.code, _one_line(body))
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
         reason = getattr(exc, "reason", exc)
-        return 0, str(reason)[:240]
+        return Probe(url, 0, str(reason)[:240])
+
+
+def _one_line(body: bytes) -> str:
+    return " ".join(body.decode("utf-8", "replace").split())[:240]
 
 
 def probe_key(base_url: str, api_key: str, model: str, timeout: float = 30) -> Probe:
     """One tiny chat completion at the URL the agent will use."""
     url = completions_url(base_url)
     messages = [{"role": "user", "content": "Reply with OK."}]
-    status, detail = _post(url, api_key, {"model": model, "max_tokens": 1,
-                                          "messages": messages}, timeout)
-    if status == 400 and "max_tokens" in detail:
+    probe = _post(url, api_key, {"model": model, "max_tokens": 1, "messages": messages}, timeout)
+    if (probe.status == 400 or probe.problem == "error") and "max_tokens" in probe.detail:
         # Reasoning models refuse max_tokens; ask again without a limit.
-        status, detail = _post(url, api_key, {"model": model, "messages": messages}, timeout)
-    return Probe(url, status, detail)
+        probe = _post(url, api_key, {"model": model, "messages": messages}, timeout)
+    return probe
 
 
 def explain_probe(probe: Probe, provider: Provider | None) -> str:
@@ -1276,6 +1317,9 @@ def explain_probe(probe: Probe, provider: Provider | None) -> str:
     status = probe.status
     key_url = provider.key_url if provider and provider.key_url else ""
     example = provider.base_url if provider and provider.base_url else "https://api.deepseek.com"
+    if probe.problem in ("page", "unreadable"):
+        return t("fix_" + probe.problem, example=example,
+                 host=urllib.parse.urlsplit(probe.url).hostname or probe.url)
     if status in (401, 403):
         return t("fix_401") + ("\n" + t("key_page", url=key_url) if key_url else "")
     if status == 402:
@@ -1851,7 +1895,9 @@ def check_key(values: dict) -> bool:
     if probe.ok:
         _say("  " + t("test_ok"))
         return True
-    what = f"HTTP {probe.status}" if probe.status else t("test_unreachable")
+    # "HTTP 200" would read as a success.
+    what = (t("test_unusable") if probe.problem else
+            f"HTTP {probe.status}" if probe.status else t("test_unreachable"))
     _say("  " + t("test_failed", what=what))
     for line in explain_probe(probe, provider).split("\n"):
         _say("  " + line)
@@ -2133,6 +2179,11 @@ def run_wizard(home: Path, launcher: Launcher, *,
         # The start menu passes the language it is already shown in.
         lang = ask_language(current_lang or langs.normalize(os.environ.get("AGENT_LANG")) or detect_lang())
     set_lang(lang)
+    if not rerun:
+        # Kept now: whoever leaves at the next question to go and get a key
+        # finds the other commands in this language. A re-run waits, because
+        # persona.txt changes language only at the end.
+        write_env(env_path, {"AGENT_LANG": lang})
     _header(t("title_again") if rerun else t("title_first"))
     _say(t("folder", path=home))
     _say(t("enter_hint"))

@@ -5,6 +5,7 @@ os.getenv only: the caller loads .env first.
 """
 import base64
 import functools
+import http.client
 import io
 import ipaddress
 import json
@@ -12,6 +13,7 @@ import os
 import time
 import urllib.error
 import urllib.request
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
@@ -45,6 +47,43 @@ class Unreachable(OSError):
         self.url, self.cause = url, cause
 
 
+class UnusableAnswer(ValueError):
+    """`url` answered, and the body is not a JSON object. `page` is True for a
+    web page (a wrong address, the network's sign-in page). Named apart from
+    llm.UnreadableAnswer because importing llm loads httpx."""
+
+    def __init__(self, url: str, body: bytes, cause: BaseException):
+        super().__init__(f"{type(cause).__name__}: {cause}")
+        self.url = url
+        self.page = body.decode("utf-8", "replace").lstrip("\ufeff \t\r\n").startswith("<")
+
+
+def unpacked(body: bytes, limit: int = 4_000_000) -> bytes:
+    """`body` out of its gzip, which some servers send though urllib does not
+    ask for it; chat's httpx unpacks it too. As it came when it is not gzip or
+    is broken. `limit` keeps a small body from filling the memory."""
+    if not body.startswith(b"\x1f\x8b"):
+        return body
+    try:
+        return zlib.decompressobj(zlib.MAX_WBITS | 16).decompress(body, limit)
+    except zlib.error:
+        return body
+
+
+def _read_json(response, url: str) -> dict:
+    """The JSON object in the body, which is what every service asked here sends."""
+    try:
+        body = unpacked(response.read())
+        answer = json.loads(body)
+    except http.client.IncompleteRead as e:
+        raise UnusableAnswer(url, unpacked(e.partial), e) from e
+    except ValueError as e:
+        raise UnusableAnswer(url, body, e) from e
+    if not isinstance(answer, dict):
+        raise UnusableAnswer(url, body, TypeError(f"{type(answer).__name__}, not an object"))
+    return answer
+
+
 def _open(req, timeout):
     try:
         if _is_loopback(req.full_url):
@@ -52,7 +91,8 @@ def _open(req, timeout):
         return urllib.request.urlopen(req, timeout=timeout)
     except urllib.error.HTTPError:
         raise
-    except OSError as e:
+    # An HTTPException here is an answer that is not HTTP: another kind of server.
+    except (OSError, http.client.HTTPException) as e:
         raise Unreachable(req.full_url, e) from e
 
 
@@ -66,12 +106,12 @@ def _post_json(url, payload, headers, timeout=30):
         req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=h)
         try:
             with _open(req, timeout) as r:
-                return json.load(r)
+                return _read_json(r, url)
         except urllib.error.HTTPError as e:
             if e.code not in (400, 422) or attempt == 2:
                 raise
             try:
-                body = e.read().decode("utf-8", "replace")
+                body = unpacked(e.read()).decode("utf-8", "replace")
             except Exception:
                 body = ""
             if not adapt_rejected_payload(payload, body):
@@ -80,7 +120,7 @@ def _post_json(url, payload, headers, timeout=30):
 
 def _get(url, timeout=10):
     with _open(urllib.request.Request(url), timeout) as r:
-        return json.load(r)
+        return _read_json(r, url)
 
 
 def _no_hidden_reasoning(payload: dict, url: str) -> dict:
@@ -279,10 +319,14 @@ def failure_sentence(error: BaseException) -> str:
     """What a failed probe means and what to check, in one sentence for
     langs.term; '' when the raw detail says more."""
     if isinstance(error, urllib.error.HTTPError):
-        host = urlsplit(error.url or "").netloc or "the service"
+        # `filename`, not `url`: an HTTPError built without a body has no `url` on Python 3.10.
+        host = urlsplit(error.filename or "").netloc or "the service"
         if error.code in (401, 403):
             return (f"{host} refused the key (HTTP {error.code}). "
                     "Check the key for this service in .env.")
+        if error.code == 402:
+            return (f"{host} says the account's balance or quota is used up (HTTP 402). "
+                    "Top up the account for this service, or use another key in .env.")
         if error.code == 404:
             return (f"{host} answered HTTP 404. "
                     "Check the address and the model name in .env.")
@@ -303,6 +347,20 @@ def failure_sentence(error: BaseException) -> str:
                     "connection through.")
         return (f"Could not connect to {host}. Check that the network or proxy lets "
                 "the connection through.")
+    if isinstance(error, UnusableAnswer):
+        host = urlsplit(error.url).netloc or error.url
+        setting = _setting_for(error.url)
+        if error.page and setting:
+            return (f"{host} answered with a web page instead of the service's answer. "
+                    f"Check {setting} in .env, and whether this network has a sign-in page.")
+        if error.page:
+            return (f"{host} answered with a web page instead of the service's answer. "
+                    "Check whether this network has a sign-in page.")
+        if setting:
+            return (f"{host} answered with something that is not the service's answer. "
+                    f"Try again later, and check {setting} in .env if it persists.")
+        return (f"{host} answered with something that is not the service's answer. "
+                "Try again later, and check the service if it persists.")
     if isinstance(error, TimeoutError):
         return ("The service did not answer in time. Check that it is running and that "
                 "the network or proxy lets the connection through.")

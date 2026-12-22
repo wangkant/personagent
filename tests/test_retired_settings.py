@@ -134,12 +134,14 @@ def test_doctor_fix_then_the_service_may_start(tmp_path: Path) -> None:
 
 
 def test_doctor_help_and_hints_use_the_installed_spelling(tmp_path: Path) -> None:
+    from persona_agent import doctor
+
     helped = _personagent("doctor", "--help", home=tmp_path)
     assert helped.stdout.startswith("usage: personagent doctor"), helped.stdout
     assert "tools/healthcheck.py" not in helped.stdout
     bare = _personagent("doctor", home=tmp_path)
     hint = next(line for line in bare.stdout.splitlines() if "sets up the model and key" in line)
-    assert f"--home {tmp_path} init`" in hint, hint
+    assert f"--home {doctor._short(tmp_path)} init`" in hint, hint  # ~ for the account's folder
 
 
 def test_home_is_accepted_after_the_command_too(monkeypatch, tmp_path: Path) -> None:

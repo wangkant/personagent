@@ -15,7 +15,8 @@ from urllib.parse import urlsplit
 import httpx
 
 from .access import ADMIN_MODE
-from .endpoints import adapt_rejected_payload, chat_completions_url, endpoint_for, model_problem
+from .endpoints import (adapt_rejected_payload, chat_completions_url, endpoint_for,
+                        is_loopback, model_problem)
 from .usage import USAGE_FILE, UsageBook
 from .textproc import (
     _as_protocol_object,
@@ -138,11 +139,11 @@ def _status_of(e: BaseException):
     return status
 
 
-def _response_text(e: BaseException) -> str:
+def _response_text(e: BaseException, limit: int = 500) -> str:
     """The start of an HTTP error's body: httpx's message omits it, and the
     body is where a provider says the quota is gone."""
     try:
-        return str(getattr(getattr(e, "response", None), "text", "") or "")[:500]
+        return str(getattr(getattr(e, "response", None), "text", "") or "")[:limit]
     except Exception:
         return ""
 
@@ -164,9 +165,13 @@ def _error_text(e: BaseException, status) -> str:
 def _provider_message(e: BaseException) -> str:
     """The `error` object's message, code and type from a JSON error body."""
     try:
-        body = json.loads(_response_text(e) or "{}")
-    except ValueError:
+        # The whole body, or it is not JSON: Gemini's `details` alone pass 500
+        # characters. Deep nesting is a RecursionError, not a ValueError.
+        body = json.loads(_response_text(e, 20000) or "{}")
+    except Exception:
         return ""
+    if isinstance(body, list) and body:
+        body = body[0]  # Gemini wraps its error in a one-item list
     error = body.get("error") if isinstance(body, dict) else None
     if isinstance(error, str):
         return error[:300]
@@ -179,7 +184,7 @@ class ProviderError(Exception):
     """An error a provider sent inside a 200, such as OpenRouter's upstream
     failure; `status_code` routes it as the same HTTP status would."""
 
-    def __init__(self, body: dict) -> None:
+    def __init__(self, body: dict, secret: str = "") -> None:
         error = body.get("error")
         error = error if isinstance(error, dict) else {"message": str(error or "")}
         code = error.get("code")
@@ -187,9 +192,98 @@ class ProviderError(Exception):
             self.status_code = int(code) if code is not None else None
         except (TypeError, ValueError):
             self.status_code = None
-        message = str(error.get("message") or "")[:300] or "the answer had no choices"
+        #: The provider's own words, for `provider_reason`; "" when it gave none.
+        self.said = _one_line(_said(body), secret)
+        message = (_without_key(str(error.get("message") or ""), secret)[:300]
+                   or "the answer had no choices")
         super().__init__(f"provider error {code}: {message}" if code is not None
                          else f"provider error: {message}")
+
+
+class UnreadableAnswer(ValueError):
+    """A 200 whose body is not JSON. `page` is True for a web page where the
+    model should be (a wrong LLM_BASE_URL, the network's sign-in page, a
+    proxy's notice), False for an answer that came blank or cut off."""
+
+    status_code = 200
+
+    def __init__(self, url: str, text: str) -> None:
+        self.page = text.lstrip("\ufeff \t\r\n").startswith("<")
+        host = _host(url) or "the model's address"
+        super().__init__(f"{host} answered with a web page, not a model's answer"
+                         if self.page else f"{host} answered with text that is not JSON")
+
+
+def _said(body) -> str:
+    """The message in a provider's error body, in the shapes they send: an
+    `error` object or string, Gemini's one-item list, a bare `message` or
+    `detail`. OpenRouter's "Provider returned error" is followed by what the
+    upstream said, which it keeps in `metadata.raw`."""
+    if isinstance(body, list) and body:
+        body = body[0]
+    if not isinstance(body, dict):
+        return ""
+    error = body.get("error")
+    if isinstance(error, str):
+        return error
+    if not isinstance(error, dict):
+        return next((value for value in (body.get("message"), body.get("detail"))
+                     if isinstance(value, str)), "")
+    message = error.get("message")
+    message = message if isinstance(message, str) else ""
+    meta = error.get("metadata")
+    raw = meta.get("raw") if isinstance(meta, dict) else None
+    if isinstance(raw, str) and raw.strip():
+        try:
+            raw = _said(json.loads(raw)) or raw
+        except ValueError:
+            pass
+        message = f"{message.rstrip(' .:')}: {raw}" if message else raw
+    return message
+
+
+def _without_key(text: str, secret: str) -> str:
+    """`text` with the key it may echo replaced. A stand-in key a local server
+    is given ("x", "ollama") is no secret, and is a letter or a word of the
+    sentence: only a key of some length is replaced."""
+    secret = secret.strip()
+    return text.replace(secret, "***") if len(secret) >= 8 else text
+
+
+def _one_line(text: str, secret: str = "", limit: int = 300) -> str:
+    """Third-party text made safe to print: one line of printable characters,
+    the key it may echo replaced, clipped at `limit`."""
+    text = _without_key(text, secret)
+    text = " ".join("".join(ch if ch.isprintable() else " " for ch in text).split())
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def provider_reason(e: BaseException) -> str:
+    """The provider's own explanation of a failed call as one printable line
+    ("Insufficient credits. Add more using ..."), or "" when it sent none: a
+    JSON error body's message, or the error it put inside a 200. Never the raw
+    body (an HTML page, an echoed request), and never the key the call used,
+    though a provider may quote part of a key it refused: a caller leaves this
+    out of what it prints for a 401. The status beside it is `_status_of(e)`."""
+    if isinstance(e, ProviderError):
+        return e.said
+    response = getattr(e, "response", None)
+    try:
+        body = json.loads(str(getattr(response, "text", "") or "")[:20000])
+    except Exception:
+        return ""
+    try:
+        secret = str(e.request.headers.get("Authorization") or "")
+    except Exception:
+        secret = ""
+    return _one_line(_said(body), secret.partition(" ")[2])
+
+
+# Gemini words its free tier's pace ("... free_tier_requests, limit: 5 ...
+# Please retry in 33s") like an empty account; `limit: 0` is a model with no
+# free quota at all, where waiting never helps.
+_FREE_TIER_PACE = re.compile(r"free_tier|please retry in \d")
+_NO_FREE_TIER = re.compile(r"limit: 0\b")
 
 # Long keep-alive: turns are further apart than httpx's 5s expiry. The other
 # two are httpx's defaults, spelled out because `Limits` resets omitted ones.
@@ -236,10 +330,21 @@ class ModelCalls:
         return _PooledHTTP(client)
 
     def _local_http(self, **kwargs) -> "_PooledHTTP":
-        """Pooled client for the local NapCat bridge, with `trust_env=False`:
-        httpx has no localhost proxy bypass, so an HTTP_PROXY would relay every
-        bridge call. It also keeps the bridge in its own pool."""
+        """Pooled client for a service on this computer (the NapCat bridge, a
+        local model), with `trust_env=False`: httpx has no localhost proxy
+        bypass, so an HTTP_PROXY would relay every call to it. It also keeps
+        such calls in their own pool."""
         return self._http(trust_env=False, **kwargs)
+
+    def _model_http(self, url: str, **kwargs) -> "_PooledHTTP":
+        """Pooled client for the model at `url`. One on this computer (Ollama,
+        LM Studio) is asked directly, as setup and the doctor ask it: the proxy
+        named for the internet, in the shell or in the system's settings,
+        cannot reach this machine's localhost. Not over https: `trust_env`
+        also covers SSL_CERT_FILE, which a certificate of one's own needs."""
+        if is_loopback(url) and urlsplit(url).scheme != "https":
+            return self._local_http(**kwargs)
+        return self._http(**kwargs)
 
     def _endpoint_for(self, model: str) -> tuple[str, str]:
         """(chat-completions URL, API key) for one model name; the fallback may
@@ -328,7 +433,7 @@ class ModelCalls:
                    "Content-Type": "application/json"}
         status = 200
         refused: list[str] = []
-        async with self._http(timeout=timeout) as client:
+        async with self._model_http(url, timeout=timeout) as client:
             for _ in range(4):
                 resp = await client.post(url, json=dict(payload), headers=headers)
                 status = getattr(resp, "status_code", 200)
@@ -397,6 +502,11 @@ class ModelCalls:
             reported = self.__dict__["_fatal_reported"] = set()
         return reported
 
+    def _separate_fallback(self, model: str) -> bool:
+        """Whether `model` is the backup, with an address or a key of its own."""
+        return (model == self.llm_fallback_model and model != self.model
+                and bool(self.llm_fallback_base_url or self.llm_fallback_api_key))
+
     def _report_fatal(self, e: BaseException, model: str) -> None:
         """One operator line per provider when the key or the account is the
         problem, naming the settings that fix it."""
@@ -410,10 +520,8 @@ class ModelCalls:
         if (host, kind) in reported:
             return
         reported.add((host, kind))
-        on_fallback = (model == self.llm_fallback_model and model != self.model
-                       and bool(self.llm_fallback_base_url or self.llm_fallback_api_key))
         key_name, url_name = (("LLM_FALLBACK_API_KEY", "LLM_FALLBACK_BASE_URL")
-                              if on_fallback else ("LLM_API_KEY", "LLM_BASE_URL"))
+                              if self._separate_fallback(model) else ("LLM_API_KEY", "LLM_BASE_URL"))
         if billing:
             logger.error(
                 "[Agent] the model provider at %s refused the call: the "
@@ -437,10 +545,17 @@ class ModelCalls:
           fatal_request — 4xx request-level: don't retry, but a fallback model may work
         Unknown errors are treated as transient (retryable).
         """
+        if isinstance(e, UnreadableAnswer):
+            # A web page answers the same way a second time; a backup at
+            # another address may still work. A cut-off answer is worth a retry.
+            return "fatal_request" if e.page else "transient"
         # A structured status first, so a number inside a request id or a
         # token count is not read as one.
         status = _status_of(e)
         msg = _error_text(e, status)
+        # A pace, not a balance: worth the wait, or the fallback model.
+        if status == 429 and _FREE_TIER_PACE.search(msg) and not _NO_FREE_TIER.search(msg):
+            return "rate_limit"
         # Before the 429 check: OpenAI, Kimi and Zhipu answer an exhausted
         # quota with a 429; a wrong Gemini key is a 400.
         if status == 402 or model_problem(status, msg) in ("no_balance", "key") or any(k in msg for k in (
@@ -498,9 +613,12 @@ class ModelCalls:
             resp = await self._post_chat(_url, _key, payload,
                                          timeout=self.llm_timeout_s)
             resp.raise_for_status()
-            body = resp.json()
+            try:
+                body = resp.json()
+            except ValueError:
+                raise UnreadableAnswer(_url, str(getattr(resp, "text", "") or "")) from None
             if isinstance(body, dict) and (body.get("error") or not body.get("choices")):
-                raise ProviderError(body)
+                raise ProviderError(body, _key)
             return body
 
         # Web search grounding; a failure never blocks the reply.
@@ -592,7 +710,12 @@ class ModelCalls:
                             continue
                     if kind == "fatal_auth":
                         self._report_fatal(e, cur_model)
-                    if kind == "transient" and cur_model == self.model:
+                        # The page's word on a wrong key would be read as the main model's.
+                        e.on_fallback = self._separate_fallback(cur_model)
+                    # A web page where the model should be is no model reached
+                    # either, though the 200 it came with had cleared the mark.
+                    if ((kind == "transient" or isinstance(e, UnreadableAnswer))
+                            and cur_model == self.model):
                         self.__dict__["model_unreachable"] = True
                     # A 429's body says which limit it was; httpx's message does not.
                     logger.warning("[Agent] LLM call failed (model=%s, %s): %s %s",

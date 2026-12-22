@@ -24,6 +24,8 @@ STOP_S = 45
 RESTART_S = 10
 # Where systemd looks for user units: the XDG base directory, not a personagent setting.
 XDG_CONFIG = "XDG_CONFIG_HOME"
+# The system's search path, not a personagent setting.
+SEARCH_PATH = "PATH"
 
 
 def system() -> str:
@@ -79,8 +81,23 @@ def _systemd_path(path: Path) -> str:
     return str(path).replace("%", "%%")
 
 
+def _path() -> str:
+    """The PATH of the terminal that installs the service. launchd and systemd
+    start with a short one of their own, where the programs a tool needs
+    (uvx, npx) are not found although the terminal finds them."""
+    path = os.environ.get(SEARCH_PATH, "")
+    # Nothing a unit line or a plist string cannot carry: no control character,
+    # and no folder whose name is not UTF-8, which neither file could be written with.
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:
+        return ""
+    return "" if any(ord(char) < 32 for char in path) else path
+
+
 def unit(home: Path) -> str:
     argv, cwd = command(home)
+    path = _path()
     return "\n".join([
         "[Unit]",
         f"Description=personagent ({_systemd_path(Path(home).resolve())})",
@@ -91,6 +108,9 @@ def unit(home: Path) -> str:
         f"WorkingDirectory={_systemd_path(cwd)}",
         "ExecStart=" + " ".join(_systemd_word(word) for word in argv),
         "Environment=PYTHONUNBUFFERED=1",
+        # % would be expanded here too; $ is expanded in ExecStart only.
+        *(['Environment="PATH=' + path.replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"') + '"']
+          if path else []),
         # The log and every file it writes stay readable by this user only.
         "UMask=0077",
         "Restart=on-failure",
@@ -112,6 +132,9 @@ def _linux_plan(home: Path, action: str) -> list[list[str]]:
     service = f"{name(home)}.service"
     if action == "install":
         return [["systemctl", "--user", "daemon-reload"],
+                # A second install: one that is running starts again, on the new file
+                # and its PATH. `enable --now` leaves a running one as it is.
+                ["systemctl", "--user", "try-restart", service],
                 ["systemctl", "--user", "enable", "--now", service],
                 ["loginctl", "enable-linger", getpass.getuser()]]
     if action == "remove":
@@ -137,11 +160,13 @@ def label(home: Path) -> str:
 def plist(home: Path) -> bytes:
     argv, cwd = command(home)
     log = str(log_path(home))
+    path = _path()
     return plistlib.dumps({
         "Label": label(home),
         "ProgramArguments": argv,
         "WorkingDirectory": str(cwd),
-        "EnvironmentVariables": {"PYTHONUNBUFFERED": "1", "PERSONAGENT_SERVICE": "launchd"},
+        "EnvironmentVariables": {"PYTHONUNBUFFERED": "1", "PERSONAGENT_SERVICE": "launchd",
+                                 **({"PATH": path} if path else {})},
         "RunAtLoad": True,
         # Started again when it ends with an error, not after a clean stop.
         "KeepAlive": {"SuccessfulExit": False},
@@ -204,7 +229,8 @@ def _refusal(home: Path) -> str:
         return "\n".join(problem)
     if not env_get(Path(home) / ".env", "LLM_API_KEY") and not settings.wanted:
         return langs.term(f"Finish the setup first ({spelled('start', home)}), or set PAGE_HOST and a page "
-                          f"password to finish it on the page from another device; docs/deploy.md shows how.")
+                          f"password to finish it on the page from another device; {DOCS}#the-page-from-another-device "
+                          f"shows how.")
     return ""
 
 
@@ -328,16 +354,21 @@ def _install(home: Path, kind: str, path: Path, plan: list[list[str]]) -> int:
     if kind == "macos":
         print(langs.term("A LaunchAgent runs while you are logged in: on a Mac that serves others, turn on "
                          "automatic login."))
+    if _path():
+        print(langs.term("The service keeps this terminal's PATH, so the programs your tools need are found "
+                         "there too. When PATH changes, run `personagent service install` again."))
     return 0
 
 
 def _remove(kind: str, path: Path, plan: list[list[str]]) -> int:
+    installed = path.is_file()
     for step in plan:
         _run(step)  # one that was never loaded has nothing to stop
     path.unlink(missing_ok=True)
     if kind == "linux":
         _run(["systemctl", "--user", "daemon-reload"])
-    print(langs.term(f"The service is removed ({path})."))
+    print(langs.term(f"The service is removed ({path}).") if installed else
+          langs.term("Not installed. `personagent service install` installs it."))
     return 0
 
 

@@ -66,6 +66,38 @@ def _pad(text: str, width: int) -> str:
     return text + " " * (width - langs.width(text))
 
 
+def _short(path: Path) -> str:
+    """`path` with the user's own folder written as ~: this output is pasted
+    into public reports, and that folder carries the account's name."""
+    try:
+        return str(Path("~") / path.resolve().relative_to(Path.home().resolve()))
+    except (ValueError, OSError, RuntimeError):
+        return str(path)
+
+
+def _command(sub: str) -> str:
+    """`sub` as this install spells it, for a hint in the table. A home that
+    has to be named is named in its short form, like the header's: the command
+    still runs as written, since `--home` reads ~ itself."""
+    from persona_agent.setup_wizard import command
+
+    return command(sub, Path(_short(home.find_home())))
+
+
+def about() -> dict:
+    """What a report needs beside the checks: the version, the Python and the
+    system under it, how this copy was installed, and where the home and its
+    .env are. Paths and names only, never a setting's value."""
+    import platform
+
+    from persona_agent import __version__, updates
+
+    found = home.find_home()
+    return {"version": __version__, "python": platform.python_version(),
+            "platform": platform.platform(), "install": updates.plan()[0],
+            "home": _short(found), "env_file": _short(found / ".env")}
+
+
 def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     args = _parser(prog or "personagent doctor").parse_args(sys.argv[1:] if argv is None else argv)
     if args.fix:
@@ -77,6 +109,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
         ok = all_critical_ok(results) and not retired
         print(json.dumps({
             "ok": ok,
+            **about(),
             "config_findings": [
                 {"level": f.level, "key": f.key, "detail": f.detail}
                 for f in findings
@@ -94,6 +127,12 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
         return 0 if ok else 1
     print("=" * 64)
     print(langs.term("  personagent — config + API health check"))
+    # Data, the same in every language, so a pasted table says what produced it.
+    told = about()
+    print(f"  personagent {told['version']}, Python {told['python']}, {told['platform']}, "
+          f"install: {told['install']}")
+    print(f"  home: {told['home']}")
+    print(f"  .env: {told['env_file']}")
     print("=" * 64)
     # Config first: a probe that fails because a key is misspelled reads like
     # the service being down, and the two have very different fixes.
@@ -106,13 +145,11 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
         print(langs.term("[  OK ] configuration                    no unknown or missing keys"))
         print("-" * 64)
     if any(f.key == "LLM_API_KEY" and f.level == "ERROR" for f in findings):
-        from persona_agent.setup_wizard import command
-
-        print(langs.term(f"  No model key yet: `{command('init')}` sets up the model and key."))
+        print(langs.term(f"  No model key yet: `{_command('init')}` sets up the model and key."))
         print("-" * 64)
     if retired:
         print(langs.term(f"  The service will not start while these settings are in use; "
-              f"run `{fix_command()}` to rename them."))
+              f"run `{_command('doctor --fix')}` to rename them."))
         print("-" * 64)
     results = run_checks()
     first_with: dict[str, str] = {}
@@ -128,7 +165,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     mark, detail = direct_row(direct_platforms(home.find_home()))
     print(f"[{mark}] {_pad(langs.term('Directly connected platforms'), 34)}{_pad('', 11)} {'':7}  {detail}")
     mark, detail = chat_api_row(chat_api_state())
-    print(f"[{mark}] {_pad(langs.term('OpenAI-compatible API'), 34)}{_pad('', 11)} {'':7}  {langs.term(detail)}")
+    print(f"[{mark}] {_pad(langs.term('OpenAI-compatible API'), 34)}{_pad('', 11)} {'':7}  {detail}")
     mark, detail = approvals_row(approvals_state(home.find_home()))
     print(f"[{mark}] {_pad(langs.term('Approval of new chats'), 34)}{_pad('', 11)} {'':7}  {detail}")
     mark, detail = tools_row(tools_state(home.find_home()))
@@ -152,6 +189,10 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     off = activity_off()
     if off:
         print(langs.term(off))
+    from persona_agent.cli import pointers
+    for pointer in pointers():
+        print(pointer)
+    # The update notice stays last: it ends with a command to copy.
     from persona_agent.updates import line
     notice = line(update_notice())
     if notice:
@@ -315,10 +356,11 @@ def chat_api_state() -> dict:
 def chat_api_row(state: dict) -> tuple[str, str]:
     """The table's mark and words for `chat_api_state`; never the key itself."""
     if not state["enabled"]:
-        return "  -  ", "off (CHAT_API_ENABLED=false); `personagent connect api` turns it on"
+        turn_on = _command("connect api")
+        return "  -  ", langs.term(f"off (CHAT_API_ENABLED=false); `{turn_on}` turns it on", keep=(turn_on,))
     if state["key"]:
-        return "  OK ", "on, guarded by CHAT_API_KEY"
-    return "  OK ", "on, without a key: only programs on this computer may call it"
+        return "  OK ", langs.term("on, guarded by CHAT_API_KEY")
+    return "  OK ", langs.term("on, without a key: only programs on this computer may call it")
 
 
 def approvals_state(found: Path) -> dict:
@@ -338,7 +380,6 @@ def approvals_state(found: Path) -> dict:
 def approvals_row(state: dict) -> tuple[str, str]:
     """The table's mark and words for `approvals_state`."""
     from persona_agent import connections
-    from persona_agent.setup_wizard import command
 
     if not state["platforms"]:
         return "  -  ", langs.term("off: no platform asks; the reply settings alone decide who is answered")
@@ -351,7 +392,7 @@ def approvals_row(state: dict) -> tuple[str, str]:
             return kind
     names = ", ".join(name(p) for p in state["platforms"])
     count = str(sum(state["waiting"].values()))
-    listing = command("access")
+    listing = _command("access")
     if count == "0":
         return "  OK ", langs.term(f"on for {names}; no request is waiting", keep=(names,))
     return "  OK ", langs.term(f"on for {names}; {count} waiting, see `{listing}`", keep=(names, count, listing))
@@ -375,7 +416,8 @@ def tools_state(found: Path) -> dict:
 def tools_row(state: dict) -> tuple[str, str]:
     """The table's mark and words for `tools_state`."""
     if not state["servers"]:
-        return "  -  ", langs.term("none added; `personagent tools add` adds a server")
+        add = _command("tools add")
+        return "  -  ", langs.term(f"none added; `{add}` adds a server", keep=(add,))
     counted = langs.term(f"servers: {state['servers']}, tools on: {state['tools_on']}")
     if state["failing"]:
         names = ", ".join(state["failing"])
@@ -400,8 +442,9 @@ def page_row(state: dict) -> tuple[str, str]:
         return "  -  ", langs.term("this computer only (PAGE_HOST); other devices cannot reach it")
     where = state["host"] + (f":{state['port']}" if state["port"] else "")
     if not state["password"]:
+        set_it = _command("page password")
         return " FAIL", langs.term(f"listens on {where} without a password, so it will not start; "
-                                   f"run `personagent page password`")
+                                   f"run `{set_it}`", keep=(set_it,))
     if state["problems"]:
         return " FAIL", langs.term(f"{', '.join(state['problems'])} must be corrected before it can listen "
                                    f"on {where}; see the configuration lines above")

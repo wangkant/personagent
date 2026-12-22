@@ -60,6 +60,24 @@ COMMANDS = {
 #: Commands that only read an existing home: a mistyped --home must not pass for an empty one.
 READ_A_HOME = ("memory", "learned", "doctor", "access")
 
+#: Where someone who is stuck reads on, and where a report, a question or an idea goes.
+TROUBLESHOOTING_URL = "https://github.com/wangkant/personagent/blob/main/docs/guide.md#troubleshooting"
+FEEDBACK_URL = "https://github.com/wangkant/personagent/issues/new/choose"
+
+
+def pointers() -> list[str]:
+    """The last lines of `--help` and of `doctor`: where to read on, and where
+    to report or ask. Each link ends its line, so it can be copied or clicked.
+    The first is part of its sentence: each language links its own guide."""
+    return [langs.term(f"Troubleshooting: {TROUBLESHOOTING_URL}"),
+            langs.term(f"Problems, questions and ideas: {FEEDBACK_URL}", keep=(FEEDBACK_URL,))]
+
+
+def report_line() -> str:
+    """What follows the name of a log after a start that failed for no reason of the user's."""
+    return langs.term(f"If this keeps happening, report it with that file: {FEEDBACK_URL}",
+                      keep=(FEEDBACK_URL,))
+
 
 def _missing_home() -> str:
     """Why there is no home to read, or '' when the folder exists."""
@@ -71,6 +89,18 @@ def _missing_home() -> str:
         return ""
     return langs.term(f"There is no personagent home at {found}. "
                       f"Run `{command('init', found)}` to set one up there.")
+
+
+def _refusal_status(command: str) -> int:
+    """What `command` exits with when .env cannot be read."""
+    if command == "hook":
+        return 1  # a Stop hook's 2 would keep the coding agent from stopping
+    if command == "up":
+        from persona_agent.services import SERVICE_ENV
+
+        if os.environ.get(SERVICE_ENV) == "launchd":
+            return 0  # as services.main: launchd starts a job again after any other
+    return 2
 
 
 def _run_server(argv: list[str], prog: str) -> int:
@@ -93,9 +123,12 @@ def _broken_without_a_terminal() -> int:
 
     log = home.find_home() / "runtime" / "desktop" / "app.log"
     log.parent.mkdir(parents=True, exist_ok=True)
+    # The link is in the log too: it cannot be copied out of a dialog.
     with open(log, "a", encoding="utf-8") as out:
         traceback.print_exc(file=out)
-    window.alert(langs.term(f"personagent could not start. The details are in {log}."))
+        print(report_line(), file=out)
+    window.alert(langs.term(f"personagent could not start. The details are in {log}.")
+                 + "\n" + report_line())
     return 1
 
 
@@ -110,7 +143,10 @@ def _parser() -> argparse.ArgumentParser:
         epilog=_usage() + "\n\n" + textwrap.fill(langs.term(
             "Run `personagent` to open local setup and chat. On a machine without a display, "
             "use `personagent up` (the service and its platforms) or `personagent run` (the service alone). "
-            "Messages follow AGENT_LANG, else the system language."), 78))
+            "Messages follow AGENT_LANG, else the system language."), 78)
+        + "\n" + textwrap.fill(langs.term("`personagent <command> --help` lists a command's options."), 78)
+        # Not wrapped: a link broken over two lines opens nothing.
+        + "\n\n" + "\n".join(pointers()))
     p.add_argument("--version", action="version", version=f"personagent {__version__}")
     p.add_argument("--home", metavar="DIR",
                    help=langs.term("the folder holding .env, persona.txt and runtime/ "
@@ -164,12 +200,22 @@ def _unknown_leading_option(words: list[str]) -> str | None:
     return None
 
 
+def _plain_words(words: list[str]) -> list[str]:
+    """`help` and `version` typed as words are the options of those names;
+    `help <command>` is that command's own help."""
+    if words[:1] == ["version"]:
+        return ["--version"]
+    if words[:1] == ["help"]:
+        return [words[1], "--help"] if words[1:2] and words[1] in COMMANDS else ["--help"]
+    return words
+
+
 def main(argv: list[str] | None = None) -> int:
     langs.utf8_console()
     # argparse asks gettext for its own words: usage, options, its errors.
     argparse._ = langs.term
     p = _parser()
-    words = sys.argv[1:] if argv is None else argv
+    words = _plain_words(list(sys.argv[1:] if argv is None else argv))
     unknown = _unknown_leading_option(words)
     if unknown:
         p.error(argparse._("unrecognized arguments: %s") % unknown)
@@ -188,6 +234,15 @@ def main(argv: list[str] | None = None) -> int:
         if missing:
             print(missing, file=sys.stderr)
             return 2
+    if not {"-h", "--help"} & set(rest) and sys.stderr is not None:
+        from persona_agent import home
+
+        # Several commands read .env line by line, without `home.load_env`.
+        problem = home.env_problem(home.find_home())
+        if problem:
+            # Never stdout: `mcp` speaks its protocol there.
+            print(problem, file=sys.stderr)
+            return _refusal_status(args.command)
     module_name, func_name, _help = COMMANDS[args.command]
     try:
         func = getattr(importlib.import_module(module_name), func_name)

@@ -233,6 +233,9 @@ def test_http_failures_say_what_to_check() -> None:
             "https://api.example.com/v1/chat/completions", code, "x", {}, None))
     check("401", http(401) == "api.example.com refused the key (HTTP 401). "
                               "Check the key for this service in .env.")
+    check("402: an empty balance is not something to wait out",
+          http(402) == "api.example.com says the account's balance or quota is used up (HTTP 402). "
+                       "Top up the account for this service, or use another key in .env.")
     check("404", http(404).startswith("api.example.com answered HTTP 404."))
     check("429", "quota" in http(429))
     check("500", http(500).startswith("api.example.com answered with an error (HTTP 500)."))
@@ -240,6 +243,152 @@ def test_http_failures_say_what_to_check() -> None:
     check("a timeout", health.failure_sentence(timeout).startswith(
         "api.example.com did not answer in time."))
     check("anything else keeps the raw detail", health.failure_sentence(KeyError("x")) == "")
+
+
+NOT_THE_ANSWER = ("{host} answered with something that is not the service's answer. "
+                  "Try again later, and check LLM_BASE_URL in .env if it persists.")
+
+
+@pytest.mark.parametrize("body, want", [
+    (b"\xef\xbb\xbf\n<html>Sign in</html>", "{host} answered with a web page instead of the service's "
+     "answer. Check LLM_BASE_URL in .env, and whether this network has a sign-in page."),
+    (b"{{{not json", NOT_THE_ANSWER),
+    (b"\x1f\x8bnot gzip", NOT_THE_ANSWER),
+    (b"[]", NOT_THE_ANSWER),
+])
+def test_an_unusable_answer_reads_as_a_sentence(body, want, monkeypatch, capsys) -> None:
+    """chat sends the reader to doctor for this, which ended in a Python error on every row."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802 - http.server's naming
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+    host = f"127.0.0.1:{server.server_address[1]}"
+    want = want.format(host=host)
+    for name, value in (("LLM_API_KEY", "sk-test-walk2"), ("LLM_BASE_URL", f"http://{host}/v1"),
+                        ("LLM_MODEL", "main-m"), ("LLM_DM_MODEL", "dm-m"), ("AGENT_LANG", "en")):
+        monkeypatch.setenv(name, value)
+    for name in ("LLM_FALLBACK_BASE_URL", "EMBEDDING_BASE_URL", "VISION_BASE_URL", "QQ_ONEBOT_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(health, "CHECKS", [("DM chat", health.check_dm_chat, True),
+                                           ("Group replies", health.check_group_replies, True)])
+    try:
+        rows = health.run_checks()
+    finally:
+        server.shutdown()
+        server.server_close()
+    check("both rows say what to check", [r.get("advice") for r in rows] == [want, want], str(rows))
+    check("the raw cause stays for the page", "Error: " in rows[0]["detail"], str(rows))
+    monkeypatch.setattr(doctor, "check_config", lambda: [])
+    monkeypatch.setattr(doctor, "run_checks", lambda: rows)
+    check("doctor still fails", doctor.main([]) == 1)
+    out = capsys.readouterr().out
+    check("the sentence, not the Python error", f"Fix first: DM chat: {want}" in out
+          and "Error: " not in out, out)
+    check("the second row points at the first", "The same problem as the row DM chat." in out, out)
+
+
+def test_doctor_reads_a_gzipped_answer(monkeypatch) -> None:
+    """Some servers compress though urllib does not ask for it; chat works with them."""
+    import gzip
+    import io
+    import urllib.error
+
+    ok = gzip.compress(b'{"choices": [{"message": {"content": "ok"}}]}')
+    refusal = gzip.compress(b'{"error": {"message": "Unsupported parameter: max_tokens"}}')
+    sent: list = []
+
+    def answer(req, _timeout):
+        sent.append(req.data)
+        if len(sent) == 1:
+            raise urllib.error.HTTPError(req.full_url, 400, "x", {}, io.BytesIO(refusal))
+        return io.BytesIO(ok)
+    monkeypatch.setattr(health, "_open", answer)
+    got = health._post_json("http://127.0.0.1:1/v1/chat/completions", {"max_tokens": 1}, {})
+    check("the answer is read", got["choices"][0]["message"]["content"] == "ok", repr(got))
+    check("so is the refusal before it", len(sent) == 2, repr(sent))
+
+
+def test_an_unreadable_answer_names_the_setting_that_was_asked(monkeypatch) -> None:
+    monkeypatch.setenv("QQ_ONEBOT_URL", "http://127.0.0.1:6099")
+
+    def said(url: str, body: bytes) -> str:
+        return health.failure_sentence(health.UnusableAnswer(url, body, ValueError("x")))
+    check("OneBot's own setting", "Check QQ_ONEBOT_URL in .env" in said(
+        "http://127.0.0.1:6099/get_login_info", b"<html>"))
+    for body in (b"<html>", b"junk"):
+        sentence = said("https://api.tavily.com/search", body)
+        check("a service with no address setting names none",
+              sentence.startswith("api.tavily.com answered with") and ".env" not in sentence, sentence)
+
+
+def test_a_server_that_does_not_speak_http_reads_as_a_sentence(monkeypatch) -> None:
+    import http.client
+
+    class Opener:
+        def open(self, *_args, **_kwargs):
+            raise http.client.BadStatusLine("SSH-2.0-OpenSSH")
+    monkeypatch.setattr(health, "_direct", Opener)
+    with pytest.raises(health.Unreachable) as failed:
+        health._post_json("http://127.0.0.1:22/v1/chat/completions", {}, {})
+    check("what to check", health.failure_sentence(failed.value).startswith(
+        "Could not connect to 127.0.0.1:22."), health.failure_sentence(failed.value))
+
+
+# ---- doctor: what a pasted report says about the install, and where to turn
+
+def test_doctor_says_what_produced_the_report_and_where_to_turn(home, monkeypatch, capsys) -> None:
+    import json
+    import platform
+
+    import persona_agent
+    from persona_agent import updates
+
+    monkeypatch.setenv("AGENT_LANG", "en")
+    monkeypatch.setattr(doctor, "check_config", lambda: [])
+    monkeypatch.setattr(doctor, "run_checks", lambda: [])
+    monkeypatch.setattr(doctor, "update_notice", lambda: {
+        "version": "9.9.9", "command": "uvx personagent@latest", "opens": True, "url": "", "container": False})
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: home.parent))
+    doctor.main([])
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    check("the version, the Python, the system and the install, as data",
+          f"  personagent {persona_agent.__version__}, Python {platform.python_version()}, "
+          f"{platform.platform()}, install: {updates.plan()[0]}" in lines, out)
+    check("the home and its .env, with the account's folder written as ~",
+          f"  home: {Path('~') / home.name}" in lines
+          and f"  .env: {Path('~') / home.name / '.env'}" in lines, out)
+    check("never the value of a setting", "sk-test-walk2" not in out)
+    check("the rows name this home the same short way, so no line carries the account's name",
+          f"--home {Path('~') / home.name} connect api` turns it on" in out
+          and f"--home {Path('~') / home.name} tools add` adds a server" in out
+          and str(home) not in out, out)
+    check("where to read on and where to report, then the update command last",
+          lines[-4:-2] == [f"Troubleshooting: {cli.TROUBLESHOOTING_URL}",
+                           f"Problems, questions and ideas: {cli.FEEDBACK_URL}"]
+          and lines[-1] == "  uvx personagent@latest", out)
+
+    monkeypatch.setattr(doctor, "update_notice", lambda: None)
+    doctor.main(["--json"])
+    report = json.loads(capsys.readouterr().out)
+    told = {key: report.get(key) for key in ("version", "python", "platform", "install", "home", "env_file")}
+    check("--json carries the same facts beside the keys it had",
+          told == doctor.about() and told["version"] == persona_agent.__version__
+          and {"ok", "services", "config_findings", "model_use"} <= set(report), str(report))
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: home / "someone-else"))
+    check("a home outside the account's folder is named as it is", doctor._short(home) == str(home))
 
 
 # ---- start --terminal: the platform menu

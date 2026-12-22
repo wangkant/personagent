@@ -160,7 +160,13 @@ def terminal_lang() -> str:
         key = (str(path), 0, 0)
     if key not in _terminal_lang:
         _terminal_lang.clear()
-        _terminal_lang[key] = normalize(env_get(path, "AGENT_LANG")) or detect_lang()
+        try:
+            named = normalize(env_get(path, "AGENT_LANG"))
+        except UnicodeDecodeError:
+            # Not saved as UTF-8: `home.load_env` says so in one line. This is
+            # asked first, to word the help, and must not stop on it before then.
+            named = ""
+        _terminal_lang[key] = named or detect_lang()
     return _terminal_lang[key]
 
 

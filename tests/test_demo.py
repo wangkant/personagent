@@ -14,6 +14,9 @@ import pytest
 from persona_agent import chat, demo, paths, reactions
 from persona_agent.textproc import TextProcessing
 
+#: The shipped spelling of a command, kept before `plain_hints` replaces it.
+REAL_HINT = chat.hint
+
 
 @pytest.fixture(autouse=True)
 def plain_hints(monkeypatch):
@@ -128,7 +131,23 @@ async def test_every_scene_runs_in_chinese(tmp: Path) -> None:
     assert "以预设的回答演示几个简短场景" in out
     assert "（未发言：未被点名，已累计 1/4 条消息）" in out
     assert "（主动发言：已累计 4/4 条消息，判断模型认为应当发言）" in out
-    assert out.rstrip().endswith("先运行 `personagent init`）。")
+    assert out.rstrip().endswith("先运行 `personagent init --terminal`）。")
+
+
+async def test_the_last_line_names_the_real_home_and_setup_in_the_terminal(
+        tmp: Path, monkeypatch) -> None:
+    """The way on from the demo: spelled for the home the person has, not the
+    throwaway one the scenes ran in, and with the setup that asks in the
+    terminal, since `init` alone opens the page."""
+    monkeypatch.setattr(chat, "hint", REAL_HINT)
+    monkeypatch.setattr(demo, "hint", REAL_HINT)
+    REAL_HINT.cache_clear()
+    try:
+        out = await play(tmp, ["quiet"])
+    finally:
+        REAL_HINT.cache_clear()
+    last = out.rstrip().splitlines()[-1]
+    assert "init --terminal`" in last and "personagent-demo-" not in out, last
 
 
 async def test_the_demo_restores_what_it_borrowed(tmp: Path) -> None:

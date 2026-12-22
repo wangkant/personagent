@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import gzip
 import hashlib
 import io
 import json
@@ -254,8 +255,10 @@ def test_the_env_template_reads_top_down() -> None:
 # ---------------------------------------------------------------------------
 
 @contextlib.contextmanager
-def fake_openai(statuses: list[int], seen: list):
-    """A local OpenAI-compatible endpoint answering with `statuses` in turn."""
+def fake_openai(statuses: list[int], seen: list, bodies: list[bytes] | None = None,
+                promised: int | None = None):
+    """A local OpenAI-compatible endpoint answering with `statuses` in turn, and
+    with `bodies` in turn while there are any. `promised` is a false Content-Length."""
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):  # noqa: N802 - http.server's naming
@@ -266,9 +269,11 @@ def fake_openai(statuses: list[int], seen: list):
             body = (b'{"choices":[{"message":{"content":"OK"}}]}' if status == 200
                     else b'{"error":{"message":"Unsupported parameter: max_tokens"}}'
                     if status == 400 else b'{"error":{"message":"nope"}}')
+            if bodies:
+                body = bodies.pop(0)
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Length", str(promised or len(body)))
             self.end_headers()
             self.wfile.write(body)
 
@@ -315,6 +320,57 @@ def test_the_probe_calls_the_agents_url_and_explains_a_failure() -> None:
     text = sw.explain_probe(dead, sw.provider_named("ollama"))
     check("probe: nothing listening is named, with the Ollama hint",
           dead.status == 0 and "127.0.0.1" in text and "ollama serve" in text, text)
+
+
+@pytest.mark.parametrize("body, problem, needle", [
+    (b"\xef\xbb\xbf\r\n<!DOCTYPE html><title>Sign in</title>", "page", "web page"),
+    (b"{{{not json", "unreadable", "not a model's answer"),
+    (b"", "unreadable", "not a model's answer"),
+    (b"[]", "unreadable", "not a model's answer"),
+    (b"\x1f\x8bnot gzip", "unreadable", "not a model's answer"),
+    (gzip.compress(b"<html>Sign in</html>", mtime=0), "page", "web page"),
+    (b'{"error": {"message": "no such model"}}', "error", "no such model"),
+])
+def test_a_200_that_is_no_answer_fails_the_key_test(body, problem, needle, capsys) -> None:
+    """Setup said "It works." for any 200, and the first chat line then failed."""
+    sw.set_lang("en")
+    with fake_openai([200], [], [body]) as base:
+        works = sw.check_key({"LLM_BASE_URL": base, "LLM_API_KEY": "sk-test", "LLM_MODEL": "m",
+                              "_provider": "other"})
+    out = capsys.readouterr().out
+    check(f"{problem}: setup does not approve it", not works and "It works." not in out, out)
+    check(f"{problem}: it says what came back", needle in out, out)
+    check(f"{problem}: HTTP 200 does not read as a success", "HTTP 200" not in out
+          and "no usable answer" in out, out)
+    with fake_openai([200], [], [body]) as base:
+        probe = sw.probe_key(base, "sk-test", "m", timeout=5)
+    check(f"{problem}: the page's callers see a 200 that is not ok",
+          (probe.status, probe.problem, probe.ok) == (200, problem, False), repr(probe))
+
+
+def test_the_key_test_reads_no_more_into_a_200_than_it_must() -> None:
+    for body in (b'{"choices": []}', b'{"id": "x"}', b'{"error": null, "choices": [{"message": {}}]}'):
+        with fake_openai([200], [], [body]) as base:
+            check(f"one token asked for: {body!r} is a working model",
+                  sw.probe_key(base, "sk-test", "m", timeout=5).ok)
+    with fake_openai([200], [], [b'{"choices": [{"mess'], promised=500) as base:
+        probe = sw.probe_key(base, "sk-test", "m", timeout=5)
+    check("a cut-off answer is unreadable, not a crash", probe.problem == "unreadable", repr(probe))
+    seen: list = []
+    with fake_openai([200, 200], seen, [b'{"error": "max_tokens is not supported"}']) as base:
+        probe = sw.probe_key(base, "sk-test", "m", timeout=5)
+    check("max_tokens refused inside a 200: asked again without it",
+          probe.ok and len(seen) == 2 and "max_tokens" not in seen[1][2], repr((probe, seen)))
+
+
+def test_the_key_test_reads_a_gzipped_answer() -> None:
+    """Some servers compress though urllib does not ask for it; chat works with them."""
+    seen: list = []
+    with fake_openai([400, 200], seen, [
+            gzip.compress(b'{"error":{"message":"Unsupported parameter: max_tokens"}}'),
+            gzip.compress(b'{"choices":[{"message":{"content":"OK"}}]}')]) as base:
+        probe = sw.probe_key(base, "sk-test", "m", timeout=5)
+    check("the refusal and the answer are both read", probe.ok and len(seen) == 2, repr((probe, seen)))
 
 
 # ---------------------------------------------------------------------------
@@ -389,6 +445,24 @@ def test_a_failed_probe_offers_another_try(monkeypatch, tmp_path, capsys) -> Non
     check("retry: the Base URL is offered on the second pass",
           sum("Base URL" in p for p in script.prompts) == 1, "\n".join(script.prompts))
     check("retry: tried twice", len(keys) == 2, repr(keys))
+
+
+@pytest.mark.parametrize("saved, kept", [("", "ja"), ("LLM_API_KEY=sk-test-abcd\nAGENT_LANG=zh\n", "zh")])
+def test_leaving_setup_at_the_model_keeps_the_language(saved, kept, monkeypatch, tmp_path, capsys) -> None:
+    """A first run left to go and get a key keeps the language just chosen. A
+    re-run left there keeps the old one, which persona.txt is still written in."""
+    if saved:
+        (tmp_path / ".env").write_text(saved, encoding="utf-8")
+    monkeypatch.setattr(sw, "ask_language", lambda default: "ja")
+
+    def leave(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(sw, "step_model", leave)
+    with pytest.raises(KeyboardInterrupt):
+        sw.run_wizard(tmp_path, _launcher(tmp_path))
+    check("AGENT_LANG after Ctrl+C", sw.env_get(tmp_path / ".env", "AGENT_LANG") == kept,
+          sw.env_get(tmp_path / ".env", "AGENT_LANG"))
 
 
 def test_rerunning_the_wizard_keeps_the_current_setup(monkeypatch, tmp_path, capsys) -> None:

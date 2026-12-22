@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -49,12 +50,32 @@ def find_home() -> Path:
 FROM_ENV_FILE: set[str] = set()
 
 
+def env_problem(home: Path) -> str:
+    """Why <home>/.env cannot be read as text, or '' when it can or is absent.
+
+    Windows PowerShell's `>` and Notepad's "Unicode" write UTF-16. In plain
+    English: the language to say it in is a setting in this same file."""
+    try:
+        (home / ".env").read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return (f"personagent: {home / '.env'} is not saved as UTF-8, so its settings "
+                "cannot be read. Save it as UTF-8 and run again.")
+    except OSError:
+        pass
+    return ""
+
+
 def load_env() -> Path:
     """Load <home>/.env without overriding the shell, and return the home."""
     from dotenv import dotenv_values
 
     home = find_home()
-    for key, value in dotenv_values(home / ".env").items():
+    problem = env_problem(home)
+    if problem:
+        print(problem, file=sys.stderr)
+        raise SystemExit(2)
+    values = dotenv_values(home / ".env")
+    for key, value in values.items():
         if value is not None and key not in os.environ:
             os.environ[key] = value
             FROM_ENV_FILE.add(key)

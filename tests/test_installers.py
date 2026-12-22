@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PS1 = ROOT / "install.ps1"
 SH = ROOT / "install.sh"
 RAW = "https://raw.githubusercontent.com/wangkant/personagent/main/"
+REPORT = "https://github.com/wangkant/personagent/issues/new/choose"
 
 
 def _powershell() -> str | None:
@@ -77,6 +78,16 @@ class InstallerTextTests(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(f"irm {RAW}install.ps1 | iex", readme)
         self.assertIn(f"curl -LsSf {RAW}install.sh | sh", readme)
+
+    def test_a_failure_names_another_way_and_where_to_report_it(self) -> None:
+        """A failed install is a stranger's first contact: it ends with a next step, in both scripts."""
+        fail = SH.read_text(encoding="utf-8").split("\nfail() {", 1)[1].split("\n}", 1)[0]
+        ps1 = PS1.read_text(encoding="ascii")
+        helped = ps1.split("\nfunction Write-PaHelp {", 1)[1].split("\n}", 1)[0]
+        for said in (fail, helped):
+            self.assertIn("-m pip install personagent", said)
+            self.assertIn(REPORT, said)
+        self.assertIn("if (-not $PersonagentInstalled) { Write-PaHelp }", ps1)
 
     def test_the_source_archive_carries_the_installer_start_ps1_loads(self) -> None:
         start = (ROOT / "start.ps1").read_text(encoding="utf-8")
@@ -148,6 +159,63 @@ class InstallerSyntaxTests(unittest.TestCase):
             # One that uv does not list: replace it. One uv installed: leave it to the upgrade.
             self.assertEqual(done.stdout.strip(), "False True False True False")
 
+    @unittest.skipUnless(os.name == "nt", "the Windows installer's own checks")
+    def test_an_old_uv_in_the_usual_folder_is_left_and_the_installer_keeps_its_own(self) -> None:
+        powershell = _powershell()
+        if not powershell:
+            self.skipTest("PowerShell is not installed")
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            usual, local = folder / "usual", folder / "local"
+            own = local / "personagent" / "uv"
+            usual.mkdir()
+            own.mkdir(parents=True)
+            source = (f"$PersonagentInstallLib = $true; . '{PS1}'; "
+                      # Stand-ins: a copy says itself how old it is, and fetching only names its folder.
+                      "function Test-PaUvRecent { param([string]$Exe) "
+                      "return ((Get-Content -LiteralPath $Exe -Raw) -like 'new*') }; "
+                      "function Install-PaUv { param([string]$Dir, [string[]]$Indexes) return \"fetched into $Dir\" }; "
+                      "function Write-PaLine { }; "
+                      f"$env:Path = '{folder / 'empty'}'; $env:PERSONAGENT_UV_DIR = '{usual}'; "
+                      f"$env:LOCALAPPDATA = '{local}'; "
+                      "Write-Output (Get-PaUv -Indexes @()); "
+                      f"Set-Content -LiteralPath '{usual / 'uv.exe'}' -Value old; Write-Output (Get-PaUv -Indexes @()); "
+                      f"Set-Content -LiteralPath '{own / 'uv.exe'}' -Value old; Write-Output (Get-PaUv -Indexes @()); "
+                      f"Set-Content -LiteralPath '{own / 'uv.exe'}' -Value new; Write-Output (Get-PaUv -Indexes @()); "
+                      f"Write-Output (Get-Content -LiteralPath '{usual / 'uv.exe'}' -Raw).Trim(); "
+                      f"Set-Content -LiteralPath '{usual / 'uv.exe'}' -Value new; Write-Output (Get-PaUv -Indexes @())")
+            done = subprocess.run([powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", source],
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  stdin=subprocess.DEVNULL, timeout=120)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(done.stdout.split(), [
+                # None yet: into the usual folder. An old one there: into the installer's own,
+                "fetched", "into", str(usual), "fetched", "into", str(own),
+                # where an old copy is replaced and a recent one is used. The person's stays as it was,
+                "fetched", "into", str(own), str(own / "uv.exe"), "old",
+                # and a recent one there is used, as before.
+                str(usual / "uv.exe")])
+
+    @unittest.skipUnless(os.name == "nt", "the Windows installer's own checks")
+    def test_a_failed_install_ends_with_the_next_step(self) -> None:
+        powershell = _powershell()
+        if not powershell:
+            self.skipTest("PowerShell is not installed")
+        said = {}
+        for culture in ("en-US", "zh-CN"):
+            source = (f"$PersonagentInstallLib = $true; . '{PS1}'; "
+                      f"[Threading.Thread]::CurrentThread.CurrentUICulture = '{culture}'; Write-PaHelp")
+            done = subprocess.run([powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", source],
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  stdin=subprocess.DEVNULL, timeout=120)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            said[culture] = done.stdout.splitlines()
+            self.assertEqual(len(said[culture]), 2, done.stdout)
+            self.assertTrue(said[culture][0].endswith("python -m pip install personagent"))
+            self.assertTrue(said[culture][1].endswith(REPORT))
+        self.assertTrue(said["en-US"][0].startswith("Another way, with Python 3.10 or later:"))
+        self.assertFalse(said["zh-CN"][0].startswith("Another way"))
+
     def test_a_shell_parses_the_unix_installer(self) -> None:
         shell = shutil.which("sh")
         if not shell:
@@ -213,6 +281,36 @@ class ShellInstallerPartsTests(unittest.TestCase):
                 done = self._run(f'uv_recent "{uv}"', cwd)
                 self.assertEqual(done.returncode == 0, recent, (version, done.stderr))
             self.assertNotEqual(self._run(f'uv_recent "{cwd}/missing"', cwd).returncode, 0)
+
+    def test_an_old_uv_in_the_usual_folder_is_left_and_the_installer_keeps_its_own(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp)
+            usual, data = cwd / "usual", cwd / "data"
+            usual.mkdir()
+            place = f'PERSONAGENT_UV_DIR="{usual}"; XDG_DATA_HOME="{data}"; uv_place'
+            self.assertEqual(self._run(place, cwd).stdout.strip(), str(usual), "none yet: it goes there")
+            old = self._stand_in_uv(usual, "uv", "0.7.30")
+            done = self._run(place, cwd)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(done.stdout.strip(), f"{data}/personagent/uv")
+            self.assertIn("uv 0.7.30", old.read_text(encoding="utf-8"), "the person's own uv stays as it was")
+            self._stand_in_uv(usual, "uv", "0.13.8")
+            self.assertEqual(self._run(place, cwd).stdout.strip(), str(usual), "a recent one there is used")
+
+    def test_a_failure_ends_with_another_way_and_where_to_report_it(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp)
+            done = self._run('LANG=C; LC_ALL=C; fail "uv could not be downloaded." "uv 下载失败。"; echo more', cwd)
+            self.assertEqual((done.returncode, done.stdout), (1, ""))
+            self.assertIn("uv could not be downloaded.\nAnother way, with Python 3.10 or later: "
+                          "python3 -m pip install personagent", done.stderr)
+            self.assertTrue(done.stderr.rstrip().endswith("To report this: " + REPORT), done.stderr)
+            done = self._run('LC_ALL=zh_CN.UTF-8; fail "uv could not be downloaded." "uv 下载失败。"', cwd)
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("uv 下载失败。", done.stderr)
+            self.assertNotIn("Another way", done.stderr)
+            self.assertIn("python3 -m pip install personagent", done.stderr)
+            self.assertTrue(done.stderr.rstrip().endswith(REPORT), done.stderr)
 
     def test_a_copy_installed_another_way_is_seen(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

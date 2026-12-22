@@ -41,7 +41,8 @@ dependencies = [
     "pydantic>=2.9,<3",
     "uvicorn>=0.34,<1",
     "python-dotenv>=1.0,<2",
-    "httpx>=0.27,<1",
+    # With the socks extra: a SOCKS proxy in ALL_PROXY stops httpx at its first client without it.
+    "httpx[socks]>=0.27,<1",
     # Direct, not transitive: ingestion.py's SSRF guard imports httpcore._backends.auto.
     "httpcore>=1.0,<2",
     # Decodes the first frame of a GIF for vision endpoints that reject GIFs.

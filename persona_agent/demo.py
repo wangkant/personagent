@@ -38,7 +38,6 @@ from persona_agent.chat import (
     failure_text,
     held_reason,
     hint,
-    normalize_lang,
     plural,
     promoted_line,
     reaction_label,
@@ -510,7 +509,7 @@ class Demo:
     def outro(self) -> None:
         self.out("")
         self.out(self.t["outro"].format(chat=hint("chat", self.lang),
-                                        init=hint("init", self.lang)))
+                                        init=hint("init --terminal", self.lang)))
 
     def _scene(self, key: str, **fmt) -> list[Beat]:
         self.trial.conv = f"demo-{key}"
@@ -761,7 +760,7 @@ async def run(scenes, *, lang: str, offline: bool,
     """Play `scenes` in a throwaway home; nothing outlives the call. 0 when
     every scene played, 1 when the model stopped it."""
     # Spelled against the real home, before the throwaway one is swapped in.
-    for sub in ("chat", "init", "doctor", "demo", "demo --online"):
+    for sub in ("chat", "init --terminal", "doctor", "demo", "demo --online"):
         hint(sub, lang)
     logger = logging.getLogger("agent")
     level = logger.level
@@ -807,11 +806,14 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     from persona_agent.setup_wizard import lang_option
 
     p.add_argument("--lang", type=lang_option, default=None,
-                   help=langs.term("language code: " + ", ".join(langs.CODES) + " (default: AGENT_LANG, else en)"))
+                   metavar="{" + ",".join(langs.CODES) + "}",
+                   help=langs.term("the language (default: AGENT_LANG, else the system's)"))
     args = p.parse_args(argv)
-    lang = args.lang or normalize_lang(os.getenv("AGENT_LANG", "en"))
+    # As every other message of this install: AGENT_LANG, else the system's.
+    lang = args.lang or langs.terminal_lang()
     if args.online and not os.getenv("LLM_API_KEY", "").strip():
-        print(_in(_TEXT, lang)["needs_key"].format(init=hint("init", lang)))
+        # `init` alone opens the page; someone here chose the terminal.
+        print(_in(_TEXT, lang)["needs_key"].format(init=hint("init --terminal", lang)))
         return 1
     scenes = SCENES if args.scene == "all" else (args.scene,)
     try:

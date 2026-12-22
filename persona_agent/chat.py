@@ -18,11 +18,18 @@ import asyncio
 import contextlib
 import functools
 import itertools
+import json
 import logging
 import os
+import re
 import shutil
+import signal
+import socket
+import ssl
 import sys
+import threading
 import time
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,14 +38,15 @@ import httpx
 
 from persona_agent import access, candidates, channels, decision_log, evidence, home, langs, paths, promotion
 from persona_agent.access import ADMIN_MODE
-from persona_agent.agent import Agent
+from persona_agent.agent import Agent, PersonaCardDamaged
 from persona_agent.connector import ConnectorSink, current_sink
 from persona_agent.decision import (GATED_MODES, ONLY_WHEN_CALLED, choose_group_mode,
                                     is_pass_sentinel, pacing_skip)
 from persona_agent.endpoints import model_problem
-from persona_agent.llm import _error_text, _status_of
+from persona_agent.llm import (ProviderError, UnreadableAnswer, _error_text, _status_of,
+                               _without_key, provider_reason)
 from persona_agent.memstore import MemoryFileDamaged
-from persona_agent.prompt import BUFFERED_LINE_CHARS
+from persona_agent.prompt import _FULL_MESSAGE_CHARS, BUFFERED_LINE_CHARS
 from persona_agent.settings import AgentSettings
 from persona_agent.textproc import (
     TextProcessing,
@@ -47,6 +55,7 @@ from persona_agent.textproc import (
     _strip_web_desc,
     _truncate_framed,
 )
+from persona_agent.turns import _TURN_BUDGET_CALLS
 
 #: The trial's state folder, under the live runtime directory.
 TRIAL_DIR = "trial"
@@ -56,6 +65,12 @@ GROUP_ID = "trial"
 TRIAL_TRIGGER = 4
 #: Your account in the trial.
 YOU_UID = "2001"
+#: Where the terminal keeps the traceback of an error it could not name, in the trial's folder.
+ERROR_LOG = "chat-error.log"
+#: A speaker's name is cut to this, as the live intake cuts it (turns.py, dm.py).
+NAME_CHARS = 8
+#: How long a reply is waited for before the terminal shows that it is waiting.
+WAIT_MARK_AFTER_S = 1.5
 
 _TEXT = {
     "en": {
@@ -63,6 +78,9 @@ _TEXT = {
         "banner_dm": "personagent chat: a one-to-one chat with {name} (model {model}, {lang})",
         "you_are": 'You are "{you}". A plain line is group chat; put "{name}" in it to call {name}.',
         "you_are_dm": 'You are "{you}". Everything you type goes to {name}.',
+        "name_cut": 'Names are cut to {n} characters, as in a live chat: {name} sees "{short}".',
+        "one_to_one": "Start it with --dm for a one-to-one chat.",
+        "name_flag": "--name NAME sets what {name} calls you.",
         "trigger": ("{name} considers joining in after {n} {messages} here "
                     "(the live bot waits for {live}; --trigger N)."),
         "state": ("What the trial learns stays in {path}, apart from the live bot: "
@@ -86,8 +104,15 @@ _TEXT = {
                         "{memory} does not show it."),
         "no_key": ("No model key yet. Run {init} to choose a model and "
                    "key, or {demo} to watch it work without one."),
+        "card_damaged": ("The reply style file {path} cannot be read ({why}). "
+                         "Correct it or move it elsewhere, then start again."),
+        "state_damaged": ("The trial's own file {path} is damaged; the live bot is not "
+                          "affected. Delete the folder {folder} to start the trial clean."),
         "bye": "Goodbye.",
         "reset": "(started over: this chat and what the trial learned have been cleared)",
+        "reset_ask": ("(/reset deletes what the trial has learned, in {path}, and it cannot be "
+                      "undone; type /reset again to do it)"),
+        "cut": "(only the first {n} characters of that message were read, as in a live group)",
         "nothing_to_quote": "(no reply from {name} is waiting to be quoted)",
         "usage_as": "usage: /as Name your message",
         "usage_reply": "usage: /reply your message",
@@ -95,6 +120,9 @@ _TEXT = {
         "you": "you",
         "unknown": "unknown command {cmd}; /help lists the commands",
         "error": "[error: {error}]",
+        "error_kept": ("The details are in {path}. If this keeps happening, check that file "
+                       "for anything private, then report it with the file: {url}"),
+        "error_report": "If this keeps happening, report it with the line above: {url}",
         "failures": {
             "auth": ("the model provider refused the key or the account{http}; "
                      "check LLM_API_KEY, then run {doctor}"),
@@ -106,7 +134,12 @@ _TEXT = {
                            "{http}; wait a moment and try again"),
             "unreachable": ("could not reach the model provider; check "
                             "LLM_BASE_URL and the network, then run {doctor}"),
+            "timeout": ("the model did not answer in time; try again, or raise LLM_TIMEOUT_S "
+                        "if the model is slow or runs on this computer"),
             "server": "the model provider had an error{http}; try again in a moment",
+            "blank": ("the model sent back no usable answer; try again, and if it keeps "
+                      "happening set another LLM_MODEL"),
+            "internal": "something went wrong inside personagent ({detail})",
             "other": "the model call failed ({detail})",
         },
         "quiet": "({name} stays quiet: {reason})",
@@ -185,6 +218,9 @@ _TEXT = {
         "banner_dm": "personagent chat：与{name}的私聊（模型 {model}，{lang}）",
         "you_are": "你的名称为「{you}」。普通消息即为群聊发言；消息中包含「{name}」即为点名{name}。",
         "you_are_dm": "你的名称为「{you}」。你输入的每条消息都将发送给{name}。",
+        "name_cut": "名称最多保留 {n} 个字符，与正式运行时一致：{name}看到的是「{short}」。",
+        "one_to_one": "如需私聊，请在启动时加上 --dm。",
+        "name_flag": "使用 --name 名字 可设置{name}对你的称呼。",
         "trigger": ("在此处，{name}每累计 {n} 条消息才会考虑主动发言"
                     "（正式运行时为 {live} 条；可通过 --trigger N 修改）。"),
         "state": ("试用中学到的内容保存在 {path}，与正式运行的角色相互独立：{learned} 不会显示这些内容，"
@@ -206,8 +242,13 @@ _TEXT = {
                         "此处记下的内容仅保存在试用中，{memory} 不会显示这些内容。"),
         "no_key": ("尚未配置模型密钥。请运行 {init} 选择模型并填写密钥；"
                    "也可以运行 {demo}，无需密钥即可查看演示。"),
+        "card_damaged": "回复风格文件 {path} 无法读取（{why}）。请修正该文件或将其移至别处，然后重新启动。",
+        "state_damaged": ("试用自身的文件 {path} 已损坏；正式运行的角色不受影响。"
+                          "删除文件夹 {folder} 即可让试用重新开始。"),
         "bye": "再见。",
         "reset": "（已重新开始：本聊天及试用中学到的内容均已清空）",
+        "reset_ask": "（/reset 将删除 {path} 中试用学到的全部内容，且无法恢复；再次输入 /reset 即可执行）",
+        "cut": "（该消息仅读取了前 {n} 个字符，与正式运行的群聊一致）",
         "nothing_to_quote": "（当前没有可引用的{name}的回复）",
         "usage_as": "用法：/as 名字 消息内容",
         "usage_reply": "用法：/reply 消息内容",
@@ -215,13 +256,18 @@ _TEXT = {
         "you": "用户",
         "unknown": "未知命令 {cmd}。输入 /help 查看可用命令。",
         "error": "[错误：{error}]",
+        "error_kept": "详细信息保存在 {path}。如果反复出现，请先确认该文件中没有隐私内容，再附上该文件反馈：{url}",
+        "error_report": "如果反复出现，请附上上面这一行反馈：{url}",
         "failures": {
             "auth": "模型服务拒绝了该密钥或账号{http}；请检查 LLM_API_KEY，然后运行 {doctor}",
             "request": "模型服务拒绝了此次请求{http}；请检查 LLM_MODEL 和 LLM_BASE_URL，然后运行 {doctor}",
             "context": "对话内容超出模型一次可读取的长度{http}；请改用上下文窗口更长的模型",
             "rate_limit": "模型服务已限流或额度不足{http}；请稍后重试",
             "unreachable": "无法连接模型服务；请检查 LLM_BASE_URL 和网络连接，然后运行 {doctor}",
+            "timeout": "模型未在限定时间内回答；请重试，若模型较慢或在本机运行，请调大 LLM_TIMEOUT_S",
             "server": "模型服务发生错误{http}；请稍后重试",
+            "blank": "模型未返回可用的回答；请重试，若反复出现，请更换 LLM_MODEL",
+            "internal": "personagent 内部出错（{detail}）",
             "other": "模型调用失败（{detail}）",
         },
         "quiet": "（{name}未发言：{reason}）",
@@ -320,39 +366,129 @@ def hint(sub: str, lang: str = "en") -> str:
     return langs.say(", then ", "，然后 ", lang).join(f"`{line}`" for line in lines)
 
 
+def named(sub: str) -> str:
+    """`personagent <sub>` for a sentence that only names the command: from a
+    checkout, without the `cd` that `hint` puts before it."""
+    from persona_agent.setup_wizard import command
+    return f"`{command(sub, paths.ROOT)}`"
+
+
 @dataclass(frozen=True)
 class Failure:
     """Why a model call failed, in terms a newcomer can act on."""
 
+    #: The broad cause. The page words these itself, and reads one it has no
+    #: sentence for as "other".
     kind: str
     status: int | None = None
     detail: str = ""
+    #: A narrower cause the terminal has a sentence for, within the kind:
+    #: "billing", "daily", "blank" or "internal".
+    case: str = ""
+    #: The provider's own explanation, one printable line; "" when it gave
+    #: none, and for a refused key, which a provider may quote in part.
+    said: str = ""
+    #: The traceback of an error the trial cannot name, for `keep_error`.
+    trace: str = field(default="", compare=False, repr=False)
+
+
+#: No answer in time from a provider that was reached. A connection that timed
+#: out (httpx.ConnectTimeout) never reached it, and stays "unreachable".
+_TIMEOUTS = (httpx.ReadTimeout, httpx.WriteTimeout, asyncio.TimeoutError, TimeoutError)
+#: The network between here and the provider, or an address that cannot be
+#: one. Not every OSError: a file that cannot be written is one too, and
+#: LLM_BASE_URL is not where to look for it.
+_NETWORK = (httpx.TransportError, httpx.InvalidURL, ConnectionError, socket.gaierror,
+            ssl.SSLError)
+#: OpenRouter's name for the daily allowance of its free models, in a 429's
+#: body; "...-high-balance" is the larger allowance of an account with credit.
+_FREE_DAILY = re.compile(r"free-models-per-day(?!-)")
+
+
+def _from_the_model(exc: BaseException) -> bool:
+    """Whether `exc` is the provider's answer to a call, or the lack of one,
+    as opposed to a fault on this side of it."""
+    return (isinstance(exc, (httpx.HTTPError, ProviderError, UnreadableAnswer))
+            or getattr(exc, "status_code", None) is not None
+            or getattr(exc, "response", None) is not None)
+
+
+def _keyless(text: str) -> str:
+    """`text` without the keys this home is set up with: an error's own words
+    are printed and kept in a file that may be attached to a report."""
+    for name, value in os.environ.items():
+        if name.upper().endswith("_KEY"):
+            text = _without_key(text, value)
+    return text
 
 
 def describe_failure(exc: BaseException) -> Failure:
-    if isinstance(exc, (httpx.TransportError, OSError, asyncio.TimeoutError)):
+    if isinstance(exc, _TIMEOUTS):
+        return Failure("timeout")
+    if isinstance(exc, _NETWORK):
         return Failure("unreachable")
+    if isinstance(exc, UnreadableAnswer):
+        # A web page where the model should be is the address or the network
+        # in between; an answer that came blank or cut off is the provider's.
+        return Failure("unreachable" if exc.page else "server")
+    first = (_keyless(str(exc)).strip().splitlines() or [""])[0]
+    detail = f"{type(exc).__name__}: {clip(first, 100)}"
+    trace = _keyless("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+    if not _from_the_model(exc):
+        # A full disk, a file that cannot be written, a fault in the program:
+        # its words are not read for a status or a quota, which would send
+        # the reader to check a key and an address that are correct.
+        return Failure("other", detail=detail, case="internal", trace=trace)
     status = _status_of(exc)
     kind = Agent._classify_api_error(exc)
+    words = _error_text(exc, status)
+    # Not for a refused key: the provider may quote part of the key it was sent.
+    said = "" if status in (401, 403) else clip(provider_reason(exc), 140)
     if kind == "fatal_auth":
+        if status == 402 or model_problem(status, words) == "no_balance":
+            return Failure("auth", status, case="billing", said=said)
         return Failure("auth", status)
     if kind == "fatal_request":
-        if model_problem(status, _error_text(exc, status)) == "context":
+        if model_problem(status, words) == "context":
             return Failure("context", status)
-        return Failure("request", status)
+        return Failure("request", status, said=said)
     if kind == "rate_limit":
-        return Failure("rate_limit", status)
+        return Failure("rate_limit", status, said=said,
+                       case="daily" if _FREE_DAILY.search(words) else "")
     if status and status >= 500:
         return Failure("server", status)
-    first = (str(exc).strip().splitlines() or [""])[0]
-    return Failure("other", status, f"{type(exc).__name__}: {clip(first, 100)}")
+    return Failure("other", status, detail, trace=trace)
 
 
 def failure_text(lang: str, failure: Failure, doctor: str | None = None) -> str:
-    http = f" (HTTP {failure.status})" if failure.status else ""
-    return text_for(lang)["failures"][failure.kind].format(
+    # The status and, where the provider explained itself, its own words.
+    http = ": ".join(part for part in (f"HTTP {failure.status}" if failure.status else "",
+                                       failure.said) if part)
+    http = f" ({http})" if http else ""
+    if failure.case in ("billing", "daily"):
+        # Setup already has the sentence for each, in every language.
+        from persona_agent.setup_wizard import _TEXT as wizard
+        return langs.say(*wizard["fix_402" if failure.case == "billing" else "fix_429_free"],
+                         lang) + http
+    return text_for(lang)["failures"][failure.case or failure.kind].format(
         http=http, detail=failure.detail,
         doctor=doctor if doctor is not None else hint("doctor", lang))
+
+
+def keep_error(folder: Path | None, failure: Failure) -> Path | None:
+    """Append the traceback of a failure the trial could not name to the error
+    log in `folder`. The file, or None when nothing was written: a disk that
+    is full or read-only is one of the errors that arrive here."""
+    if folder is None or not failure.trace:
+        return None
+    path = folder / ERROR_LOG
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as out:
+            out.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {failure.detail}\n{failure.trace}\n")
+    except OSError:
+        return None
+    return path
 
 
 # ---------------------------------------------------------------------------
@@ -493,6 +629,11 @@ class Turn:
     lookup: dict = field(default_factory=dict)
 
 
+def seen_name(name: str) -> str:
+    """A speaker's name as the character is given it."""
+    return (_clean_prompt_source(name) or "?")[:NAME_CHARS]
+
+
 def _awaiting_fix(agent: Agent, conv: str) -> dict | None:
     """The rejected reply the bot's next reply in `conv` will be a retry for."""
     return agent.pending_reactions.awaiting(conv)
@@ -531,15 +672,19 @@ def _collecting(sink: list):
     return wrap
 
 
-def _catching(sink: list):
-    """A wrapper that notes the exception an async call raises, and re-raises it."""
+def _catching(sink: list, results: list | None = None):
+    """A wrapper that notes the exception an async call raises, and re-raises
+    it; what the call returns goes to `results`, when given."""
     def wrap(inner):
         async def wrapped(*args, **kwargs):
             try:
-                return await inner(*args, **kwargs)
+                out = await inner(*args, **kwargs)
             except Exception as e:
                 sink.append(e)
                 raise
+            if results is not None:
+                results.append(out)
+            return out
         return wrapped
     return wrap
 
@@ -650,7 +795,7 @@ class Trial:
                           quote_mid: str) -> Turn:
         """turns.Turns._handle_inner, minus admission, debounce and delivery."""
         agent, conv = self.agent, self.conv
-        nickname = (_clean_prompt_source(name) or "?")[:8]
+        nickname = seen_name(name)
         payload = {"message_type": "group", "group_id": conv, "user_id": uid,
                    "sender": {"nickname": nickname},
                    "message": [{"type": "text", "data": {"text": text}}]}
@@ -721,11 +866,25 @@ class Trial:
         lookups = decision_log.start_turn()
         try:
             with _patched(agent, _examples_for_prompt=_collecting(blocks)):
-                reply, intent, auto_mem = await agent._think(conv, mode, text)
+                # Under the live turn's own budget (turns._within_turn_budget),
+                # so the trial waits no longer than the live bot would.
+                reply, intent, auto_mem = await asyncio.wait_for(
+                    agent._think(conv, mode, text),
+                    agent.llm_timeout_s * _TURN_BUDGET_CALLS)
+        except asyncio.CancelledError:
+            # Given up on from the keyboard: no decision either.
+            agent.counters[conv] = turn.count
+            raise
         except Exception as e:
             # Not a decision: the count it spent goes back.
             agent.counters[conv] = turn.count
             turn.failure = describe_failure(e)
+            return turn
+        if mode in ("called", ADMIN_MODE) and not (reply or "").strip():
+            # Asked and answered with nothing: a failure, as the live turn
+            # reads it, not a decision to stay quiet.
+            agent.counters[conv] = turn.count
+            turn.failure = Failure("other", case="blank")
             return turn
         turn.lookup = dict(lookups[-1]) if lookups else {}
         if mode in GATED_MODES and self._gate_verdict is False:
@@ -805,6 +964,7 @@ class Trial:
         sink = ConnectorSink(bot_id=agent._self_mention_id())
         token = current_sink.set(sink)
         failures: list[Exception] = []
+        drafts: list[tuple[str, str]] = []
         recorded: list[dict] = []
         blocks: list[str] = []
 
@@ -815,8 +975,10 @@ class Trial:
             return wrapped
         try:
             # The handler answers a failed call with an excuse in the persona's
-            # voice; that is not a reply, so listen for the failure itself.
-            with _patched(agent, _chat_dm=_catching(failures),
+            # voice; that is not a reply, so listen for the failure itself. A
+            # turn out of time is ended from outside the call, by its budget.
+            with _patched(agent, _chat_dm=_catching(failures, drafts),
+                          _within_turn_budget=_catching(failures),
                           _examples_for_prompt=_collecting(blocks)), \
                     _patched(agent.pending_reactions, record=spy_record):
                 await agent._handle_dm(uid, payload, is_admin=is_admin)
@@ -829,9 +991,15 @@ class Trial:
             turn.failure = describe_failure(failures[-1])
             return turn
         said = [item.get("text", "") for item in sink.items
-                if item.get("type") == "text" and item.get("text")]
+                if item.get("type") == "text" and item.get("text")
+                and item.get("reason") != "excuse"]
         if not said:
-            turn.quiet = "dm_none"
+            if drafts and not (drafts[-1][0] or "").strip():
+                # Answered with nothing, as in a group: the model's failure. A
+                # PASS or a refused draft has words, and is the character's.
+                turn.failure = Failure("other", case="blank")
+            else:
+                turn.quiet = "dm_none"
             return turn
         turn.reply = "\n".join(said)
         turn.sent = str(recorded[-1].get("reply") or "") if recorded else turn.reply
@@ -1090,6 +1258,33 @@ def _admin_id() -> str:
     return min(access.identity_from_env().admins, default="") or "1969"
 
 
+#: What starting and closing the agent writes with nothing said. A list of
+#: what to overlook, not of what counts: a file it does not know still counts,
+#: so /reset never deletes one without asking.
+_BUILT_FILES = {"memory_state.json", "pending_reactions.json", "seen_msg_ids.json",
+                "stickers.json"}
+
+
+def _holds_something(folder: Path | None) -> bool:
+    """Whether the trial folder has anything from an earlier conversation."""
+    try:
+        return (folder is not None and folder.is_dir()
+                and any(path.is_file() and str(path.relative_to(folder)) not in _BUILT_FILES
+                        for path in folder.rglob("*")))
+    except OSError:
+        return False
+
+
+def _damaged_state(state: Path) -> Path | None:
+    """The file in the trial's folder that is not JSON any more, if one is."""
+    for path in sorted(state.glob("*.json")):
+        try:
+            json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return path
+    return None
+
+
 def build_agent(lang: str, trigger: int) -> tuple[Agent, Path]:
     """The live configuration, with every state file in the trial folder."""
     state = paths.runtime_dir() / TRIAL_DIR
@@ -1119,6 +1314,20 @@ def build_agent(lang: str, trigger: int) -> tuple[Agent, Path]:
             # The damaged file is the trial's own copy, never the live memory.
             print(memory_admin.damaged_sentence(error, trial=state), file=sys.stderr)
             raise SystemExit(1) from None
+        except PersonaCardDamaged as error:
+            # The card is in the home folder: clearing the trial would not mend it.
+            print(text_for(lang)["card_damaged"].format(
+                path=error.path, why=clip(error.cause, 80)), file=sys.stderr)
+            raise SystemExit(1) from None
+        except json.JSONDecodeError:
+            # One of the trial's own state files, which the program writes. Any
+            # other cause keeps its traceback: that one is a fault to report.
+            damaged = _damaged_state(state)
+            if damaged is None:
+                raise
+            print(text_for(lang)["state_damaged"].format(path=damaged, folder=state),
+                  file=sys.stderr)
+            raise SystemExit(1) from None
     finally:
         if saved is None:
             os.environ.pop("AGENT_RUNTIME_DIR", None)
@@ -1143,17 +1352,23 @@ class ChatSession:
         self.name = agent.persona_name
         self.admin = (agent.admin_name or "admin", _admin_id())
         self.you = self.admin if admin else (you, YOU_UID)
+        self.as_admin = admin
         self.live_trigger = live_trigger
         self._others: dict[str, str] = {}
+        #: /reset was typed once and is waiting to be typed again.
+        self._reset_asked = False
 
     def banner(self) -> None:
         t, agent = self.t, self.trial.agent
         head = t["banner_dm" if self.trial.dm else "banner"]
-        print(head.format(name=self.name, model=agent.model, lang=self.lang))
+        # The language the character is set to, which need not be the messages'.
+        print(head.format(name=self.name, model=agent.model, lang=agent.chat_lang))
         print(t["you_are_dm" if self.trial.dm else "you_are"].format(
             you=self.you[0], name=self.name))
         if self.name_ignored:
             print(t["admin_name"].format(admin=self.you[0]))
+        elif not self.as_admin:
+            self.name_cut(self.you[0])
         if self.name_unset:
             print(t["name_unset"].format(name=self.name, env=paths.ROOT / ".env"))
         if not self.trial.dm:
@@ -1161,18 +1376,31 @@ class ChatSession:
                 name=self.name, n=agent.chat_trigger_count, live=self.live_trigger,
                 messages=plural(self.lang, agent.chat_trigger_count,
                                 "message", "messages")))
+        # The two flags a first session most often wants and has no way to
+        # learn of here: each only while it would change something.
+        flags = [] if self.trial.dm else [t["one_to_one"]]
+        if not self.as_admin and self.you[0] == t["you"]:
+            flags.append(t["name_flag"].format(name=self.name))
+        if flags:
+            print(("" if self.lang in ("zh", "zh-TW", "ja") else " ").join(flags))
         if self.trial.state_dir is not None:
             print(t["state"].format(path=str(self.trial.state_dir) + os.sep,
-                                    learned=hint("learned", self.lang)))
+                                    learned=named("learned")))
             if self.resumed:
                 print(t["resumed"])
         self.commands()
+
+    def name_cut(self, name: str, indent: str = "") -> None:
+        """Say so when the character is given a shorter name than was typed."""
+        if len(_clean_prompt_source(name)) > NAME_CHARS:
+            print(indent + self.t["name_cut"].format(
+                n=NAME_CHARS, name=self.name, short=seen_name(name)))
 
     def commands(self) -> None:
         print()
         for cmd, desc in self.t["commands"]:
             print(f"  {cmd}{' ' * max(1, 16 - langs.width(cmd))}{desc.format(name=self.name)}")
-        print("  " + self.t["memory_hint"].format(name=self.name, memory=hint("memory", self.lang)))
+        print("  " + self.t["memory_hint"].format(name=self.name, memory=named("memory")))
         print()
 
     async def handle(self, line: str) -> bool:
@@ -1180,28 +1408,41 @@ class ChatSession:
         line = line.strip()
         if not line:
             return True
-        if line in ("/quit", "/exit", "/q"):
+        # A command is the first word, in any case: "/help me" and "/Quit" are
+        # /help and /quit. `typed` is that word as it was typed, to say back.
+        typed, _, rest = line.partition(" ")
+        command = typed.lower() if typed.startswith("/") else ""
+        asked, self._reset_asked = self._reset_asked, False
+        if command in ("/quit", "/exit", "/q"):
             return False
-        if line in ("/help", "/?"):
+        if command in ("/help", "/?"):
             self.commands()
             return True
-        if line == "/reset":
+        if command == "/reset":
+            if rest.strip():
+                # "/reset what?" asks about it. Only the bare word clears anything.
+                self.commands()
+                return True
+            if not asked and self._reset_loses():
+                self._reset_asked = True
+                print("  " + self.t["reset_ask"].format(
+                    path=str(self.trial.state_dir) + os.sep) + "\n")
+                return True
             await self.trial.reset()
             print("  " + self.t["reset"] + "\n")
             return True
-        if line == "/why":
+        if command == "/why":
             for out in why_lines(self.lang, self.trial, self.name):
                 print("  " + out)
             print()
             return True
-        if line == "/learned":
+        if command == "/learned":
             conv = self.trial.conv_of(self.you[1])
             for out in self.trial.agent._learned_summary(conv).splitlines():
                 print(f"  {self.name} > {out}")
             print()
             return True
         (name, uid), quote, msg = self.you, False, line
-        command, _, rest = line.partition(" ")
         if command in ("/admin", "/reply") and not rest.strip():
             print("  " + self.t["usage_admin" if command == "/admin" else "usage_reply"])
             return True
@@ -1213,33 +1454,77 @@ class ChatSession:
                 print("  " + self.t["usage_as"])
                 return True
             name = speaker
+            if speaker not in self._others:
+                self.name_cut(speaker, "  ")
             uid = self._others.setdefault(speaker, str(3001 + len(self._others)))
         elif command == "/reply":
             if not self.trial.dm and not self.trial.last_mid:
                 print("  " + self.t["nothing_to_quote"].format(name=self.name))
                 return True
             quote, msg = True, rest
-        elif command.startswith("/"):
-            print("  " + self.t["unknown"].format(cmd=command))
+        elif command:
+            print("  " + self.t["unknown"].format(cmd=typed))
             return True
         if not msg.strip():
             return True
+        waiting = self._waiting()
         try:
             turn = await self.trial.say(name, uid, msg.strip(), quote=quote)
         except Exception as e:
-            print("  " + self.t["error"].format(
-                error=failure_text(self.lang, describe_failure(e))))
+            failure = describe_failure(e)
+            print("  " + self.t["error"].format(error=failure_text(self.lang, failure)))
+            self.report(failure)
             return True
+        finally:
+            if waiting is not None:
+                waiting.cancel()
         self.show(turn)
         return True
+
+    def _reset_loses(self) -> bool:
+        """Whether /reset is asked for twice: a person typed it, and the folder
+        holds something. A script's /reset is taken at its word."""
+        return _at_terminal(sys.stdin) and _holds_something(self.trial.state_dir)
+
+    def _waiting(self) -> asyncio.Task | None:
+        """Three dots on a line of their own once a reply has been waited for
+        a moment, so a slow model does not look like a frozen program. Only
+        at a terminal: a pipe and a saved transcript get nothing extra."""
+        if not _at_terminal(sys.stdout):
+            return None
+
+        async def mark() -> None:
+            await asyncio.sleep(WAIT_MARK_AFTER_S)
+            with contextlib.suppress(OSError, ValueError):
+                print("  ...", flush=True)
+        return asyncio.ensure_future(mark())
+
+    def report(self, failure: Failure | None) -> None:
+        """After an error the trial could not name: keep its traceback, and
+        say where the file is and where to report it."""
+        if failure is None or not failure.trace:
+            return
+        path = keep_error(self.trial.state_dir, failure)
+        from persona_agent.cli import FEEDBACK_URL
+        print("  " + self.t["error_kept" if path else "error_report"].format(
+            path=path, url=FEEDBACK_URL))
 
     def show(self, turn: Turn) -> None:
         t = self.t
         if turn.reaction is not None:
             print("  " + trace(self.lang, turn.reaction))
+            self.report(turn.reaction.failure)
+        if (not self.trial.dm and turn.failure is None and not turn.memory
+                and turn.mode in ("called", ADMIN_MODE, "followup")
+                and turn.quiet not in ("sleep", "skip")
+                and len(turn.text) > _FULL_MESSAGE_CHARS):
+            # The model was given it, but not whole (prompt.py): the one who
+            # typed it should know.
+            print("  " + t["cut"].format(n=_FULL_MESSAGE_CHARS))
         if turn.failure is not None:
             print("  " + t["error"].format(
                 error=failure_text(self.lang, turn.failure)))
+            self.report(turn.failure)
         elif turn.reply:
             if turn.mode in GATED_MODES:
                 print("  " + t["joins"].format(
@@ -1252,6 +1537,63 @@ class ChatSession:
         print()
 
 
+def _at_terminal(stream) -> bool:
+    try:
+        return stream is not None and bool(stream.isatty())
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def _line_editing() -> bool:
+    """Arrow keys, the last lines again with Up, and a paste of any length at
+    the prompt on macOS and Linux: input() edits a line only once readline is
+    loaded, and without it the arrows type escape codes into the message.
+    Only for a person at a terminal, since loading it can write to the
+    screen. Nothing is saved to a file. True when it was loaded."""
+    if not (_at_terminal(sys.stdin) and _at_terminal(sys.stdout)):
+        return False
+    try:
+        import readline  # noqa: F401
+    except ImportError:
+        return False  # Windows, whose console edits lines itself
+    return True
+
+
+def _read_line(prompt: str) -> str:
+    """input(), with Ctrl+C raising KeyboardInterrupt as at any prompt. From
+    Python 3.11 asyncio.run answers the first Ctrl+C by cancelling the main
+    task, which a read blocked in a macOS or Linux terminal never notices:
+    the key looked dead, and the next line typed ended the chat without a
+    word. Only for a person at a terminal: lines from a pipe or a file are
+    read as before, and a job told to ignore Ctrl+C (started with `&`, or
+    under a wrapper) goes on ignoring it."""
+    if (threading.current_thread() is not threading.main_thread()
+            or not _at_terminal(sys.stdin)):
+        return input(prompt)
+    try:
+        previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    except (OSError, ValueError):
+        return input(prompt)
+    try:
+        return input(prompt)
+    finally:
+        if previous is not None:  # None: a handler that was not set from Python
+            signal.signal(signal.SIGINT, previous)
+
+
+def _update_notice() -> str:
+    """What `start` and `up` print when a newer release is out, for someone
+    who only ever runs this command: uvx keeps running the version it first
+    fetched. It reads what the last check remembered; the check itself runs
+    in the background, at most once a day, unless UPDATE_CHECK_ENABLED is off."""
+    try:
+        from persona_agent import updates
+        updates.refresh_soon(paths.ROOT)
+        return updates.start_line(paths.ROOT, "chat")
+    except Exception:
+        return ""  # never a reason not to chat
+
+
 async def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     langs.utf8_console()
     home.load_env()
@@ -1260,7 +1602,8 @@ async def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     from persona_agent.setup_wizard import lang_option
 
     p.add_argument("--lang", type=lang_option, default=None,
-                   help=langs.term("language code: " + ", ".join(langs.CODES) + " (default: AGENT_LANG, else en)"))
+                   metavar="{" + ",".join(langs.CODES) + "}",
+                   help=langs.term("the language (default: AGENT_LANG, else the system's)"))
     p.add_argument("--admin", action="store_true",
                    help=langs.term("speak as the configured admin (closer relationship)"))
     p.add_argument("--name", default=None, help=langs.term("your display name in the chat"))
@@ -1270,26 +1613,35 @@ async def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                    help=langs.term(f"messages before it considers joining in (default "
                         f"{TRIAL_TRIGGER}; the live bot uses CHAT_TRIGGER_COUNT)"))
     args = p.parse_args(argv)
-    lang = args.lang or normalize_lang(os.getenv("AGENT_LANG", "en"))
+    # The messages follow the rest of the command line: AGENT_LANG, else the
+    # system's language. The character is the live one, which without
+    # AGENT_LANG is the English one whatever the system speaks.
+    lang = args.lang or langs.terminal_lang()
+    speaks = args.lang or normalize_lang(os.getenv("AGENT_LANG"))
     trigger = max(1, args.trigger)
 
-    live = AgentSettings.from_env(lang=lang)
+    live = AgentSettings.from_env(lang=speaks)
     if not live.api_key.strip():
         # Before anything is built: a home without a key gets no trial folder.
-        print(text_for(lang)["no_key"].format(init=hint("init", lang),
+        # `init` alone opens the page; someone here chose the terminal.
+        print(text_for(lang)["no_key"].format(init=hint("init --terminal", lang),
                                               demo=hint("demo", lang)))
         return 1
     trial_dir = paths.runtime_dir() / TRIAL_DIR
-    resumed = trial_dir.is_dir() and any(trial_dir.iterdir())
-    agent, state = build_agent(lang, trigger)
+    resumed = _holds_something(trial_dir)
+    agent, state = build_agent(speaks, trigger)
     trial = Trial(agent, dm=args.dm, state_dir=state,
-                  factory=lambda: build_agent(lang, trigger)[0])
+                  factory=lambda: build_agent(speaks, trigger)[0])
     session = ChatSession(
         trial, lang=lang, you=args.name or text_for(lang)["you"], admin=args.admin,
         live_trigger=live.chat_trigger_count, resumed=resumed,
         name_unset=not os.getenv("PERSONA_NAME", "").strip(),
         name_ignored=args.admin and args.name is not None)
     session.banner()
+    notice = _update_notice()
+    if notice:
+        print(notice + "\n")
+    _line_editing()
     # The trial words every failure itself; the agent's log lines would repeat it.
     logger = logging.getLogger("agent")
     level = logger.level
@@ -1297,14 +1649,21 @@ async def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     try:
         while True:
             try:
-                line = input(f"{session.you[0]}> ")
+                line = _read_line(f"{session.you[0]}> ")
             except (EOFError, KeyboardInterrupt):
                 print()
                 break
             if not sys.stdin.isatty():
                 # Piped input is not echoed by a terminal; the transcript should show it.
                 print(line)
-            if not await session.handle(line):
+            try:
+                more = await session.handle(line)
+            except asyncio.CancelledError:
+                # Ctrl+C, or a stop from outside, while a line was being
+                # answered: leaving this way reads like leaving any other.
+                print("\n" + session.t["bye"])
+                raise
+            if not more:
                 break
         print(session.t["bye"])
         return 0
