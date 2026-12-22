@@ -999,6 +999,7 @@ class Workspace:
 
     def _store_direct(self, spec: conn.Platform, values: dict) -> None:
         self._stale_state = spec.kind
+        self._before = direct_base.load_credentials(self.home).get(spec.kind)
         if direct_setup.store(self.home, spec, values):
             self._astrbot_changed = True
 
@@ -1037,7 +1038,7 @@ class Workspace:
         """Run between stopping and starting the direct process: the old
         process would otherwise write the ended login's state back."""
         if self._stale_state:
-            direct_setup.clear_state(self.home, self._stale_state)
+            self._before_state = direct_setup.clear_state(self.home, self._stale_state)
 
     def _await_direct(self, spec: conn.Platform) -> None:
         """Wait for the new session to be accepted; a refusal is rolled back."""
@@ -1049,8 +1050,14 @@ class Workspace:
             if result == "connected":
                 return
             if result:
-                self._disconnect_direct(spec)
-                self.services.restart_direct()
+                between = self._clear_stale_state
+                if self._before:
+                    # With its own state: Twitch takes only the newest refresh token.
+                    between = functools.partial(direct_setup.clear_state, self.home, spec.kind, self._before_state)
+                    direct_base.save_credentials(self.home, spec.kind, self._before)
+                else:
+                    self._disconnect_direct(spec)
+                self.services.restart_direct(between=between)
                 raise RuntimeError(result)
             time.sleep(0.5)
         # Still connecting: kept, and the page shows it as connecting.

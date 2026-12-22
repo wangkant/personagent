@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import json
 import os
 import re
@@ -12,17 +13,21 @@ import subprocess
 import sys
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 from dotenv import dotenv_values
 from fastapi import Request
 
-from .. import __version__, langs, shortcut, usage
+from .. import __version__, approvals, direct, langs, shortcut, usage
 from .. import connections as conn
+from .. import home as homes
 from .. import setup_wizard as sw
 from ..astrbot_install import AstrBotInstallation
 from ..direct import base as direct_base
-from ..storage import LockUnavailable, RuntimeInstanceLock
+from ..mcp_tools import CONFIG_FILE as TOOLS_FILE
+from ..stickers import drop_contexts
+from ..storage import PRIVATE_FILE_MODE, LockUnavailable, RuntimeInstanceLock, replace
 
 ERRORS: frozenset[str] = frozenset({
     "desk_unsupported", "desk_uvx", "desk_shortcut_failed", "desk_invalid_place",
@@ -39,17 +44,20 @@ PREFIX = "personagent-backup-"
 BACKUP_NAME = re.compile(r"personagent-backup-[0-9A-Za-z_-]{1,64}\.zip")
 MANIFEST = "personagent-backup.json"
 # A backup's own layout; runtime/ and stickers/ map to wherever this home keeps them.
-SINGLE_FILES = (".env", "persona.txt", "persona.card.json", "platforms/direct.json",
-                "platforms/astrbot/data/cmd_config.json")
+ASTRBOT_FILE = "platforms/astrbot/data/cmd_config.json"
+# All that a backup of 1.6.0 or before looked for; a later one lists it in its manifest.
+FIRST_FILES = (".env", "persona.txt", "persona.card.json", "platforms/direct.json", ASTRBOT_FILE)
+SINGLE_FILES = (*FIRST_FILES, TOOLS_FILE, *(f"avatar.{kind}" for kind in sw.OWN_AVATAR_TYPES))
 # Rebuilt by the service, or only meaningful to the process that wrote it.
 SKIP_NAMES = {"dashboard.token", "gateway_nonces.json", "__pycache__"}
 SKIP_SUFFIXES = (".lock", ".tmp", ".pyc", ".part")
-# What "forget" leaves in the runtime folder: the sticker library and the
-# record of model use (the person's check on their bill) are not memory.
 HELD_WAIT_S = 10.0
-KEEP_ON_FORGET = {"stickers.json", "unknown_stickers.jsonl", "dashboard.token", usage.USAGE_FILE,
-                  usage.PAGE_USAGE_FILE}
+# What "forget" leaves in the runtime folder: the sticker library, who may chat and
+# the record of model use (the person's check on their bill) are not memory.
+KEEP_ON_FORGET = {"stickers.json", "dashboard.token", approvals.FILE_NAME, usage.USAGE_FILE, usage.PAGE_USAGE_FILE}
 SERVICES = ("agent", "astrbot", "direct")
+# What reading a damaged zip raises.
+DAMAGED = (EOFError, zipfile.BadZipFile, zlib.error)
 MAX_MEMBERS = 50_000
 MAX_UNPACKED = 4 * 1024 ** 3
 
@@ -114,6 +122,23 @@ def _size(path: Path) -> int:
         return path.stat().st_size
     except OSError:
         return 0
+
+
+def _move(source: Path, target: Path) -> None:
+    try:
+        replace(source, target)
+    except OSError as exc:
+        # backups/ or stickers/ may be a link to another disk.
+        if exc.errno != errno.EXDEV:
+            raise
+        shutil.copy2(source, target)
+        _delete(source)
+
+
+def _delete(path: Path) -> None:
+    if os.name == "nt":  # a read-only file cannot be deleted there
+        path.chmod(PRIVATE_FILE_MODE)
+    path.unlink()
 
 
 class Desk:
@@ -222,14 +247,18 @@ class Desk:
             if path.is_file():
                 found.append((path, name))
         logs = (self.home / "runtime" / "desktop").resolve()
-        for label, root in self._roots().items():
+        roots = self._roots()
+        for label, root in roots.items():
             if not root.is_dir():
                 continue
             for path in sorted(root.rglob("*")):
                 if not path.is_file() or path.is_symlink():
                     continue
-                relative = path.relative_to(root)
-                if (path.resolve().is_relative_to(logs) or SKIP_NAMES & set(relative.parts)
+                relative, real = path.relative_to(root), path.resolve()
+                # The runtime folder may lie inside data/ or stickers/; its files are listed once.
+                if label != "runtime" and real.is_relative_to(roots["runtime"]):
+                    continue
+                if (real.is_relative_to(logs) or SKIP_NAMES & set(relative.parts)
                         or path.name.endswith(SKIP_SUFFIXES)):
                     continue
                 # The practice room is a throwaway copy.
@@ -248,14 +277,18 @@ class Desk:
         partial = path.with_suffix(".zip.part")
         try:
             folder.mkdir(parents=True, exist_ok=True)
-            with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr(MANIFEST, json.dumps({"version": __version__, "created": int(time.time())}))
-                for source, member in self._members():
-                    try:
-                        archive.write(source, member)
-                    except FileNotFoundError:
-                        # Replaced mid-walk by an atomic write; nothing to copy.
-                        continue
+            with open(partial, "wb") as out:
+                with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr(MANIFEST, json.dumps(
+                        {"version": __version__, "created": int(time.time()), "files": SINGLE_FILES}))
+                    for source, member in self._members():
+                        try:
+                            archive.write(source, member)
+                        except FileNotFoundError:
+                            # Replaced mid-walk by an atomic write; nothing to copy.
+                            continue
+                # What follows a safety backup deletes data: it has to survive a power cut.
+                os.fsync(out.fileno())
             partial.replace(path)
         except OSError:
             # The folder itself may be what is wrong, so tidying up can fail too.
@@ -302,14 +335,15 @@ class Desk:
             return None
         return path if path.is_relative_to(root) and path != root else None
 
-    def _check(self, path: Path) -> list[tuple[zipfile.ZipInfo, Path]]:
+    def _check(self, path: Path) -> tuple[list[tuple[zipfile.ZipInfo, Path]], set[str]]:
+        """(each member and where it goes, the single files this backup answers for)."""
         try:
             with zipfile.ZipFile(path) as archive:
                 infos = archive.infolist()
-        except (OSError, zipfile.BadZipFile):
+                manifest = json.loads(archive.read(MANIFEST))
+        except (OSError, KeyError, ValueError, *DAMAGED):
             raise ValueError("desk_invalid_backup") from None
-        if (MANIFEST not in {i.filename for i in infos} or len(infos) > MAX_MEMBERS
-                or sum(i.file_size for i in infos) > MAX_UNPACKED):
+        if len(infos) > MAX_MEMBERS or sum(i.file_size for i in infos) > MAX_UNPACKED:
             raise ValueError("desk_invalid_backup")
         plan = []
         for info in infos:
@@ -319,7 +353,7 @@ class Desk:
             if target is None:
                 raise ValueError("desk_invalid_backup")
             plan.append((info, target))
-        return plan
+        return plan, set(manifest.get("files", FIRST_FILES))
 
     def _stop(self) -> set[str]:
         """Stop the panels' children and every service before files change;
@@ -411,18 +445,63 @@ class Desk:
                 shutil.rmtree(path)
             else:
                 path.unlink()
+        drop_contexts(runtime / "stickers.json")
 
-    def _unpack(self, path: Path, plan, runtime: Path) -> None:
-        # A backup never holds the chat record, so a restore has none to put back:
-        # the one on disk stays rather than being lost with nothing to replace it.
-        self._clear_runtime(runtime, keep={"log"})
-        if (self.home / "stickers").is_dir():
-            shutil.rmtree(self.home / "stickers")
-        with zipfile.ZipFile(path) as archive:
-            for info, target in plan:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(info) as source, open(target, "wb") as out:
-                    shutil.copyfileobj(source, out)
+    def _replaced(self, plan, singles: set[str]) -> list[Path]:
+        """The files here that give way to a backup's: all that it would have held."""
+        names = {info.filename for info, _ in plan}
+        unknown = set(SINGLE_FILES) - singles
+        clone = homes.is_checkout(self.home)  # its data/ holds the shipped files too
+        return [path for path, member in self._members()
+                if member in names or not (member in unknown or clone and member.startswith("data/"))]
+
+    def _swap_in(self, path: Path, plan, singles: set[str]) -> None:
+        """Put a backup's files in place of the present ones: all of them, or none."""
+        backups = self.home / "backups"
+        for left in backups.glob("restoring-*"):  # by a restore cut off; its safety backup holds all of it
+            self._discard(left)
+        aside = backups / f"restoring-{time.time_ns()}"
+        aside.mkdir()
+        # Not in mkdir: on Windows a mode there keeps every other account out of the restored files.
+        aside.chmod(0o700)
+        try:
+            moves = [(old, aside / f"old-{n}") for n, old in enumerate(self._replaced(plan, singles))]
+            with zipfile.ZipFile(path) as archive:
+                for n, (info, target) in enumerate(plan):
+                    new = aside / f"new-{n}"
+                    with archive.open(info) as source, open(new, "wb") as out:
+                        shutil.copyfileobj(source, out)
+                    new.chmod(PRIVATE_FILE_MODE)
+                    if info.filename == ".env":
+                        # The memory goes where this home keeps it, which the backup's may not.
+                        sw.write_env(new, {"AGENT_RUNTIME_DIR": self.runtime().relative_to(self.home).as_posix()})
+                    moves.append((new, target))
+            done = []
+            try:
+                for source, target in moves:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    _move(source, target)
+                    done.append((source, target))
+            except OSError:
+                stuck = False
+                for source, target in reversed(done):
+                    try:
+                        _move(target, source)
+                    except OSError:
+                        stuck = True  # the others still go back
+                if stuck:
+                    raise ValueError("desk_restore_failed") from None
+                raise
+        finally:
+            self._discard(aside)
+
+    def _discard(self, aside: Path) -> None:
+        # What another program holds open stays until the next restore.
+        with contextlib.suppress(OSError):
+            for path in aside.iterdir():
+                with contextlib.suppress(OSError):
+                    _delete(path)
+            aside.rmdir()
 
     def restore(self, place: str, name: str) -> dict:
         folder = self.target(place) if place in TARGETS else None
@@ -431,19 +510,18 @@ class Desk:
         path = folder / name
         if not path.is_file():
             raise ValueError("desk_missing")
-        plan = self._check(path)
+        plan, singles = self._check(path)
 
         def work(runtime: Path, safety: Path) -> None:
-            # Planned now: the restored .env may name another runtime folder.
-            back = self._check(safety)
+            self._check(safety)  # one that could not be restored is no safety
             try:
-                self._unpack(path, plan, runtime)
-            except (OSError, zipfile.BadZipFile):
-                try:
-                    self._unpack(safety, back, runtime)
-                except (OSError, zipfile.BadZipFile):
-                    raise ValueError("desk_restore_failed") from None
+                self._swap_in(path, plan, singles)
+            except DAMAGED:
+                raise ValueError("desk_invalid_backup") from None
+            except OSError:
                 raise ValueError("desk_restore_undone") from None
+            # The practice room is a copy of the character that was here.
+            shutil.rmtree(runtime / "trial", ignore_errors=True)
         safety = self._while_stopped("-before-restore", work)
         return {"files": len(plan), "safety": str(safety), "backups": self.backups()}
 
@@ -465,11 +543,14 @@ class Desk:
                 for kind in conn.connected(data):
                     conn.remove_entry(data, kind)
                     sw.write_astrbot_config(data, conn.scope(sw.read_astrbot_config(data), kind, allow=False))
-                direct_base.credentials_path(self.home).unlink(missing_ok=True)
                 direct_base.status_path(self.home).unlink(missing_ok=True)
-                for name in (".env", "persona.txt", "persona.card.json"):
-                    (self.home / name).unlink(missing_ok=True)
-                self._clear_runtime(runtime, keep=set())
+                for kind in direct.KINDS:  # tokens of its login
+                    direct.state_path(self.home, kind).unlink(missing_ok=True)
+                for name in SINGLE_FILES:
+                    path = self.home / name
+                    if name != ASTRBOT_FILE and path.exists():  # its platforms are gone; the rest is AstrBot's own
+                        _delete(path)
+                self._clear_runtime(runtime, keep={"stickers.json"})
             except (OSError, ValueError):
                 raise ValueError("desk_reset_failed") from None
         # Nothing is set up afterwards, so nothing starts again.

@@ -395,10 +395,10 @@ def test_reset_goes_back_to_the_first_run(client, workspace, monkeypatch):
     answer = post(client, "/reset")
     assert answer.status_code == 200
     assert calls == ["close"], "nothing starts again: nothing is set up"
-    for gone in (".env", "persona.txt", "platforms/direct.json", "runtime/memory.json",
-                 "runtime/stickers.json"):
+    for gone in (".env", "persona.txt", "platforms/direct.json", "runtime/memory.json"):
         assert not (home / gone).exists(), gone
-    assert (home / "stickers" / "cat.png").exists() and (home / "data" / "lorebook.en.json").exists()
+    for kept in ("stickers/cat.png", "runtime/stickers.json", "data/lorebook.en.json"):
+        assert (home / kept).exists(), kept
     assert client.get("/api/state", headers=HEADERS).json()["configured"] is False
     safety = zipfile.ZipFile(answer.json()["safety"])
     assert ".env" in safety.namelist() and "platforms/direct.json" in safety.namelist()

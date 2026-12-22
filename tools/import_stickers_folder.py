@@ -30,9 +30,10 @@ from dotenv import load_dotenv
 load_dotenv(ROOT / ".env", override=False)
 
 import httpx
+from persona_agent import paths
 from persona_agent.paths import resolve_runtime_state_file
 from persona_agent.settings import content_lang
-from persona_agent.storage import atomic_write_text
+from persona_agent.storage import ALREADY_RUNNING, LockUnavailable, RuntimeInstanceLock, atomic_write_text
 from persona_agent.textproc import strip_json_fences
 from persona_agent.config_env import vision_endpoint_from_env
 
@@ -167,6 +168,15 @@ async def main():
     if not src.is_dir():
         logger.error("not a directory: %s", src)
         return 1
+
+    if not args.dry_run:
+        # Held to the end: a running character keeps the library in memory and would write over this.
+        lock = RuntimeInstanceLock(paths.ROOT)
+        try:
+            lock.acquire()
+        except LockUnavailable:
+            logger.error(ALREADY_RUNNING.format(home=paths.ROOT))
+            return 1
 
     STICKERS_DIR.mkdir(parents=True, exist_ok=True)
     entries = (json.loads(STICKERS_JSON.read_text(encoding="utf-8"))

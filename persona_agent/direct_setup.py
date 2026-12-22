@@ -13,6 +13,7 @@ from . import connections as conn
 from . import direct
 from .astrbot_install import AstrBotInstallation
 from .direct import base as direct_base
+from .storage import atomic_write_text
 
 # Refusals a direct platform names, which the page and the terminal explain one by one.
 NAMED_REFUSALS = {"token_rejected", "app_rejected", "bot_in_use", "message_content_intent_off",
@@ -83,6 +84,9 @@ def check(home: Path, spec: conn.Platform, values: dict, *, session: bool = Fals
         kept = asyncio.run(ask())
     except direct_base.Refused as exc:
         raise RuntimeError(str(exc) if str(exc) in NAMED_REFUSALS else "platform_rejected") from None
+    except UnicodeEncodeError:
+        # Pasted with other words around it: no header can carry it.
+        raise RuntimeError("token_rejected") from None
     except ConnectionError:
         raise RuntimeError("network_failed") from None
     result = verdict(state)
@@ -205,6 +209,12 @@ def remove(home: Path, spec: conn.Platform) -> bool:
     return release_from_astrbot(home, spec)
 
 
-def clear_state(home: Path, kind: str) -> None:
-    """What the ended login kept between runs."""
-    direct.state_path(home, kind).unlink(missing_ok=True)
+def clear_state(home: Path, kind: str, earlier: str = "") -> str:
+    """Take away what the ended login kept between runs, and return it;
+    `earlier`, from a login that is back, takes its place."""
+    path = direct.state_path(home, kind)
+    kept = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    path.unlink(missing_ok=True)
+    if earlier:
+        atomic_write_text(path, earlier)
+    return kept

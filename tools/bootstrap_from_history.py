@@ -32,11 +32,11 @@ from dotenv import load_dotenv
 load_dotenv(ROOT / ".env", override=False)
 
 import httpx
-from persona_agent import access, channels
+from persona_agent import access, channels, paths
 from persona_agent.ingestion import safe_fetch_url
 from persona_agent.paths import resolve_runtime_state_file
 from persona_agent.stickers import _IMAGE_EXT
-from persona_agent.storage import atomic_write_text
+from persona_agent.storage import ALREADY_RUNNING, LockUnavailable, RuntimeInstanceLock, atomic_write_text
 from persona_agent.textproc import _detect_image_mime
 
 QQ_ONEBOT_URL = (os.getenv("QQ_ONEBOT_URL") or "").strip().rstrip("/")
@@ -335,6 +335,14 @@ async def main():
     groups = [args.group] if args.group else QQ_GROUP_IDS
     if not groups:
         logger.error("no QQ groups: pass --group or set ACCESS_GROUPS")
+        return 1
+
+    # Held to the end: a running character keeps the library in memory and would write over this.
+    lock = RuntimeInstanceLock(paths.ROOT)
+    try:
+        lock.acquire()
+    except LockUnavailable:
+        logger.error(ALREADY_RUNNING.format(home=paths.ROOT))
         return 1
 
     all_messages: list[dict] = []

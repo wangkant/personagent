@@ -28,6 +28,21 @@ _IMAGE_EXT = {"image/png": "png", "image/jpeg": "jpg",
               "image/gif": "gif", "image/webp": "webp"}
 
 
+def drop_contexts(file: Path) -> None:
+    """Take the chat lines out of a stopped character's library; the stickers stay."""
+    if not file.exists():
+        return
+    try:
+        entries = json.loads(file.read_text(encoding="utf-8"))
+    except ValueError:
+        # Damaged: no character starts with it, and it may hold the lines too.
+        file.unlink()
+        return
+    for entry in entries.values():
+        entry["seen_contexts"] = []
+    atomic_write_text(file, json.dumps(entries, ensure_ascii=False, separators=(',', ':')))
+
+
 class StickerLibrary:
     def __init__(
         self,
@@ -77,7 +92,11 @@ class StickerLibrary:
     def _load(self) -> dict:
         if not self.file.exists():
             return {}
-        return json.loads(self.file.read_text(encoding="utf-8"))
+        entries = json.loads(self.file.read_text(encoding="utf-8"))
+        for entry in entries.values():
+            if entry.get("auto_tagged"):  # versions up to 1.6.0 kept the lines after the tag
+                entry["seen_contexts"] = []
+        return entries
 
     def _save(self, force: bool = False) -> None:
         # Atomic, and throttled to once per SAVE_MIN_INTERVAL_SEC since hot
@@ -137,7 +156,7 @@ class StickerLibrary:
         existing_filename = self._md5_index.get(md5)
 
         if existing_filename:
-            self._append_context(existing_filename, src_user, context_before)
+            self._append_context(existing_filename, src_user, src_group, context_before)
             entry = self.entries[existing_filename]
             entry["use_count"] = entry.get("use_count", 0) + 1
             self._save()
@@ -164,7 +183,7 @@ class StickerLibrary:
         }
         self.entries[filename] = entry
         self._md5_index[md5] = filename
-        self._append_context(filename, src_user, context_before, save=False)
+        self._append_context(filename, src_user, src_group, context_before, save=False)
         self._save(force=True)  # persist now, or a crash orphans the file
         logger.info("[stickers] stole new (%s, %d bytes, group=%s)",
                     md5[:8], len(image_bytes), src_group)
@@ -175,20 +194,32 @@ class StickerLibrary:
         self,
         filename: str,
         src_user: str,
+        conv: str,
         context_before: list[str],
         save: bool = True,
     ) -> None:
         entry = self.entries[filename]
-        ctxs = entry.setdefault("seen_contexts", [])
-        ctxs.append({
-            "ts": time.time(),
-            "sender": src_user,
-            "before": context_before[-5:],
-        })
-        if len(ctxs) > MAX_CONTEXTS_PER_STICKER:
+        if not entry.get("auto_tagged"):  # chat lines, kept only until the tag is made
+            ctxs = entry.setdefault("seen_contexts", [])
+            ctxs.append({
+                "ts": time.time(),
+                "sender": src_user,
+                "conv": conv,
+                "before": context_before[-5:],
+            })
             entry["seen_contexts"] = ctxs[-MAX_CONTEXTS_PER_STICKER:]
         if save:
             self._save()
+
+    def forget_lines(self, conv: str, hit: Callable[[str], bool] = lambda line: True) -> None:
+        """Drop what a chat's matching lines left with the stickers that await a tag."""
+        def gone(seen: dict) -> bool:
+            # Versions up to 1.6.0 did not note the chat.
+            return seen.get("conv", conv) == conv and any(map(hit, seen.get("before", [])))
+
+        for entry in self.entries.values():
+            entry["seen_contexts"] = [c for c in entry.get("seen_contexts", []) if not gone(c)]
+        self._save(force=True)
 
     @staticmethod
     def _guess_ext(b: bytes) -> str:
@@ -315,6 +346,7 @@ class StickerLibrary:
             if "fit" in parsed:
                 entry["persona_fit"] = bool(parsed.get("fit"))
             entry["auto_tagged"] = True
+            entry["seen_contexts"] = []
             entry["tagged_ts"] = time.time()
             self._save(force=True)  # a crash would otherwise pay to re-tag
             fit_mark = " [SKIP-not-fit]" if entry.get("persona_fit") is False else ""

@@ -40,7 +40,7 @@ PA.strings({
     desk_place_memory: "记忆和学到的内容",
     desk_place_memory_hint: "角色记下的关于每个人的信息、学到的说法及其修改记录。",
     desk_place_stickers: "表情包",
-    desk_place_stickers_hint: "角色可以发送的图片。将图片文件放入此文件夹即可。",
+    desk_place_stickers_hint: "角色从聊天中收集、可以发送的图片。",
     desk_place_data: "背景设定、示例对话和屏蔽词",
     desk_place_data_hint: "在此放入背景设定（lorebook）、示例对话（examples）和屏蔽词（output_filter）文件，将替换内置的同类文件。角色重启后生效。",
     desk_missing: "找不到该文件或文件夹。人设文件在首次保存角色后生成；备份文件可能已被移动或删除。请刷新页面后重试。",
@@ -49,7 +49,7 @@ PA.strings({
     desk_runtime_elsewhere: ".env 中的 AGENT_RUNTIME_DIR 指向 personagent 文件夹之外，此页面不会修改该位置。请将其改回 personagent 文件夹内。",
     desk_service_elsewhere: "角色正在另一个进程中运行（例如从命令行启动）。请先停止该进程再重试。未做任何更改。",
     desk_backup_title: "备份",
-    desk_backup_hint: "将设置、人设、记忆、学到的内容、背景设定文件、表情包和平台登录信息保存为一个 zip 文件。不包含运行日志和已下载的组件。",
+    desk_backup_hint: "将设置、人设、角色图片、记忆、学到的内容、背景设定文件、工具服务器、表情包和平台登录信息保存为一个 zip 文件。不包含运行日志和已下载的组件。",
     desk_backup_warn: "该文件包含你的 API 密钥和平台登录信息，请妥善保管，切勿发送给他人。",
     desk_backup_to: "保存位置",
     desk_target_desktop: "桌面",
@@ -60,29 +60,29 @@ PA.strings({
     desk_backup_done: "已保存备份（{size}）：{path}",
     desk_backup_failed: "无法写入备份。请检查磁盘空间是否充足，或选择其他保存位置。",
     desk_restore_title: "从备份恢复",
-    desk_restore_hint: "此处列出桌面、文档和 backups 文件夹中的备份。恢复将替换当前的记忆、学到的内容、设置、人设、平台登录信息、表情包和背景设定文件；替换前会自动备份当前数据。",
+    desk_restore_hint: "此处列出桌面、文档和 backups 文件夹中的备份。恢复将替换当前的记忆、学到的内容、设置、人设、角色图片、平台登录信息、表情包、背景设定文件和工具服务器；替换前会自动备份当前数据。",
     desk_restore_none: "未找到备份。",
     desk_backup_line: "{when} · {size} · {place}",
     desk_restore: "恢复",
     desk_restoring: "正在恢复…",
-    desk_restore_ask: "确定从 {name} 恢复吗？恢复期间角色将暂停运行。记忆、学到的内容、设置、人设、平台登录信息、表情包和背景设定文件将替换为该备份中的版本，本页的聊天记录也将清空。替换前会自动备份当前数据。",
+    desk_restore_ask: "确定从 {name} 恢复吗？恢复期间角色将暂停运行。记忆、学到的内容、设置、人设、角色图片、平台登录信息、表情包、背景设定文件和工具服务器将替换为该备份中的版本，本页的聊天记录也将清空。替换前会自动备份当前数据。",
     desk_restored: "已恢复。原有数据已备份至：{path}",
-    desk_invalid_backup: "该文件不是 personagent 备份，或包含备份中不应出现的文件。未做任何更改。",
+    desk_invalid_backup: "该文件已损坏、不是 personagent 备份，或包含备份中不应出现的文件。未做任何更改。",
     desk_restore_failed: "恢复中途失败，且未能还原原有数据。原有数据已备份在 backups 文件夹中，从该备份恢复即可还原。",
     desk_restore_undone: "恢复中途失败，已还原为恢复前的数据。未做任何更改。",
     desk_over_title: "清除与重置",
     desk_over_hint: "以下操作执行前均会在 backups 文件夹中自动备份，执行期间角色将暂停运行。",
     desk_forget_title: "清除记忆和学到的内容",
-    desk_forget_hint: "删除角色记下的关于每个人的信息、学到的说法及其修改记录、演练数据和本页的聊天记录。设置、人设、已连接的平台和表情包将保留。",
+    desk_forget_hint: "删除角色记下的关于每个人的信息、学到的说法及其修改记录、演练数据和本页的聊天记录。设置、人设、已连接的平台、新对话的批准记录和表情包将保留。",
     desk_forget: "清除记忆",
     desk_forgetting: "正在清除…",
-    desk_forget_ask: "确定清除角色的记忆吗？将删除角色记下的关于每个人的信息、学到的说法及其修改记录、演练数据和本页的聊天记录。设置、人设、已连接的平台和表情包将保留。清除前会自动备份，可从备份恢复；被清除的内容仍保存在该备份中，直至你删除该备份文件。保留的聊天记录也会一并删除，且不包含在备份中。",
+    desk_forget_ask: "确定清除角色的记忆吗？将删除角色记下的关于每个人的信息、学到的说法及其修改记录、演练数据和本页的聊天记录。设置、人设、已连接的平台、新对话的批准记录和表情包将保留。清除前会自动备份，可从备份恢复；被清除的内容仍保存在该备份中，直至你删除该备份文件。保留的聊天记录也会一并删除，且不包含在备份中。",
     desk_forgot: "已清除记忆。备份已保存至：{path}",
     desk_reset_title: "全部重置",
-    desk_reset_hint: "将 personagent 恢复到首次打开时的状态：删除设置和 API 密钥、人设、记忆和学到的内容，并断开所有平台。表情包、背景设定文件夹和已下载的平台组件将保留。",
+    desk_reset_hint: "将 personagent 恢复到首次打开时的状态：删除设置和 API 密钥、人设、角色图片、记忆和学到的内容、工具服务器，并断开所有平台。表情包、背景设定文件夹和已下载的平台组件将保留。",
     desk_reset: "全部重置",
     desk_resetting: "正在重置…",
-    desk_reset_ask: "确定全部重置吗？将删除设置和 API 密钥、人设、记忆和学到的内容、演练数据和本页的聊天记录，并断开所有平台。表情包、背景设定文件夹和已下载的平台组件将保留。重置前会自动备份，可从备份恢复；被删除的内容（包括 API 密钥）仍保存在该备份中，直至你删除该备份文件。",
+    desk_reset_ask: "确定全部重置吗？将删除设置和 API 密钥、人设、角色图片、记忆和学到的内容、工具服务器、演练数据和本页的聊天记录，并断开所有平台。表情包、背景设定文件夹和已下载的平台组件将保留。重置前会自动备份，可从备份恢复；被删除的内容（包括 API 密钥）仍保存在该备份中，直至你删除该备份文件。",
     desk_reset_done: "已全部重置。备份已保存至：{path}",
     desk_reset_failed: "操作中途失败。backups 文件夹中有操作前的备份，从该备份恢复即可还原。",
     desk_reload_failed: "操作已完成，但页面未能更新。请刷新页面。",
@@ -129,7 +129,7 @@ PA.strings({
     desk_place_memory: "Memory and learned content",
     desk_place_memory_hint: "The character's notes about people, the replies it has learned and their change history.",
     desk_place_stickers: "Stickers",
-    desk_place_stickers_hint: "Images the character can send. Place image files in this folder.",
+    desk_place_stickers_hint: "Pictures the character has collected from chats and can send.",
     desk_place_data: "Lorebook, example dialogues and word filters",
     desk_place_data_hint: "Your own lorebook, examples and output_filter files placed here replace the built-in ones. They take effect after the character restarts.",
     desk_missing: "The file or folder does not exist. The persona file is created when a character is first saved; a backup may have been moved or deleted. Reload the page and try again.",
@@ -138,7 +138,7 @@ PA.strings({
     desk_runtime_elsewhere: "AGENT_RUNTIME_DIR in .env points outside the personagent folder, so this page does not modify it. Move it back into the personagent folder.",
     desk_service_elsewhere: "The character is running in another process (for example, one started from a terminal). Stop that process and try again. Nothing was changed.",
     desk_backup_title: "Back up",
-    desk_backup_hint: "Saves the settings, persona, memory, learned content, lorebook files, stickers and platform logins in one zip file. Logs and downloaded components are not included.",
+    desk_backup_hint: "Saves the settings, persona, the character's picture, memory, learned content, lorebook files, tool servers, stickers and platform logins in one zip file. Logs and downloaded components are not included.",
     desk_backup_warn: "This file contains your API keys and platform logins. Keep it secure and do not send it to anyone.",
     desk_backup_to: "Save to",
     desk_target_desktop: "Desktop",
@@ -149,29 +149,29 @@ PA.strings({
     desk_backup_done: "Backup saved ({size}): {path}",
     desk_backup_failed: "The backup could not be written. Check that there is enough free space, or choose another location.",
     desk_restore_title: "Restore from a backup",
-    desk_restore_hint: "Backups on the Desktop, in Documents and in the backups folder are listed here. Restoring replaces the current memory, learned content, settings, persona, platform logins, stickers and lorebook files; the current data is backed up first.",
+    desk_restore_hint: "Backups on the Desktop, in Documents and in the backups folder are listed here. Restoring replaces the current memory, learned content, settings, persona, the character's picture, platform logins, stickers, lorebook files and tool servers; the current data is backed up first.",
     desk_restore_none: "No backups found.",
     desk_backup_line: "{when} · {size} · {place}",
     desk_restore: "Restore",
     desk_restoring: "Restoring…",
-    desk_restore_ask: "Restore from {name}? The character is paused during the restore. Its memory, learned content, settings, persona, platform logins, stickers and lorebook files are replaced with the versions in this backup, and this page's chat is cleared. The current data is backed up first.",
+    desk_restore_ask: "Restore from {name}? The character is paused during the restore. Its memory, learned content, settings, persona, picture, platform logins, stickers, lorebook files and tool servers are replaced with the versions in this backup, and this page's chat is cleared. The current data is backed up first.",
     desk_restored: "Restored. The previous data was backed up to {path}",
-    desk_invalid_backup: "This file is not a personagent backup, or it contains files that a backup may not contain. Nothing was changed.",
+    desk_invalid_backup: "This file is damaged, is not a personagent backup, or contains files that a backup may not contain. Nothing was changed.",
     desk_restore_failed: "The restore failed partway, and the previous data could not be put back. The previous data is backed up in the backups folder; restore that backup to return to it.",
     desk_restore_undone: "The restore failed partway, and the previous data has been put back. Nothing was changed.",
     desk_over_title: "Clear and reset",
     desk_over_hint: "Each action below first saves a backup to the backups folder and pauses the character while it runs.",
     desk_forget_title: "Clear memory and learned content",
-    desk_forget_hint: "Deletes the character's notes about people, the replies it has learned and their change history, the Practice data and this page's chat. Settings, persona, connected platforms and stickers are kept.",
+    desk_forget_hint: "Deletes the character's notes about people, the replies it has learned and their change history, the Practice data and this page's chat. Settings, persona, connected platforms, approvals of new chats and stickers are kept.",
     desk_forget: "Clear memory",
     desk_forgetting: "Clearing…",
-    desk_forget_ask: "Clear the character's memory? This deletes its notes about people, the replies it has learned and their change history, the Practice data and this page's chat. Settings, persona, connected platforms and stickers are kept. A backup is saved first and can be restored; what is cleared stays in that backup until you delete the backup file. The chat record it keeps is deleted too and is not part of the backup.",
+    desk_forget_ask: "Clear the character's memory? This deletes its notes about people, the replies it has learned and their change history, the Practice data and this page's chat. Settings, persona, connected platforms, approvals of new chats and stickers are kept. A backup is saved first and can be restored; what is cleared stays in that backup until you delete the backup file. The chat record it keeps is deleted too and is not part of the backup.",
     desk_forgot: "Memory cleared. A backup was saved to {path}",
     desk_reset_title: "Reset all",
-    desk_reset_hint: "Returns personagent to its first-run state: deletes the settings and API keys, the persona, memory and learned content, and disconnects every platform. Stickers, the lorebook folder and the downloaded platform component are kept.",
+    desk_reset_hint: "Returns personagent to its first-run state: deletes the settings and API keys, the persona, the character's picture, memory and learned content, and the tool servers, and disconnects every platform. Stickers, the lorebook folder and the downloaded platform component are kept.",
     desk_reset: "Reset all",
     desk_resetting: "Resetting…",
-    desk_reset_ask: "Reset all? This deletes the settings and API keys, the persona, memory and learned content, the Practice data and this page's chat, and disconnects every platform. Stickers, the lorebook folder and the downloaded platform component are kept. A backup is saved first and can be restored; what is deleted, the API keys included, stays in that backup until you delete the backup file.",
+    desk_reset_ask: "Reset all? This deletes the settings and API keys, the persona, the character's picture, memory and learned content, the tool servers, the Practice data and this page's chat, and disconnects every platform. Stickers, the lorebook folder and the downloaded platform component are kept. A backup is saved first and can be restored; what is deleted, the API keys included, stays in that backup until you delete the backup file.",
     desk_reset_done: "Reset complete. A backup was saved to {path}",
     desk_reset_failed: "The operation failed partway. The backups folder holds a backup made before it; restore that backup to return to the previous state.",
     desk_reload_failed: "The action is complete, but the page could not be updated. Reload the page.",
@@ -590,6 +590,7 @@ PA.strings({
       );
     } catch (error) {
       showError(backupError, error.message);
+      await load();
       return;
     }
     overview = { ...overview, backups: done.backups };
@@ -607,6 +608,7 @@ PA.strings({
       done = await working(forget, "desk_forgetting", () => PA.api("desk/forget", {}));
     } catch (error) {
       showError(overError, error.message);
+      await load();
       return;
     }
     overview = { ...overview, backups: done.backups };
@@ -623,6 +625,7 @@ PA.strings({
       done = await working(reset, "desk_resetting", () => PA.api("desk/reset", {}));
     } catch (error) {
       showError(overError, error.message);
+      await load();
       return;
     }
     overview = { ...overview, backups: done.backups };

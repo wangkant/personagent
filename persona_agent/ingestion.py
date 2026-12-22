@@ -595,7 +595,7 @@ class ContentIngestion:
             return
         entry["use_count"] = entry.get("use_count", 0) + 1
         ctx = self._sticker_context_lines(group_id)
-        self.stickers._append_context(filename, sender_uid, ctx)
+        self.stickers._append_context(filename, sender_uid, group_id, ctx)
 
     def _sticker_context_lines(self, group_id: str, n: int = 6) -> list[str]:
         """Recent buffer lines as 'name: text' for sticker context, minus the bot."""

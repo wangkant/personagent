@@ -234,7 +234,7 @@ def test_facts_and_events_render_with_who_and_when(tmp: Path) -> None:
     a.memories[G] = [note("Sam owes Kim money", uid="telegram:7", name="Sam",
                           said_by="telegram:5", said_by_name="Alex", age_days=14)]
     a.memories[G][0]["time"] = time.time()
-    start = time.time() - 3 * DAY
+    start = time.time() - 3 * DAY - 3600
     event(a, G, "Sam and Alex planned the trip", start, names=("Sam", "Alex"))
     block = a._memories_for_prompt(G, "money")
     check("reported speech says who said it",

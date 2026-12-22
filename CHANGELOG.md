@@ -6,7 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-The checks on a reply let through what people ordinarily write; until now many short or everyday answers were never sent. When something is wrong, the message names the cause: an empty account, a file that cannot be read.
+The checks on a reply let through what people ordinarily write; until now many short or everyday answers were never sent. When something is wrong, the message names the cause: an empty account, a file that cannot be read. A restore puts back the whole backup or changes nothing.
 
 ### Changed
 
@@ -14,6 +14,8 @@ The checks on a reply let through what people ordinarily write; until now many s
 - **The notice for a reply that was not sent says where the reason is.** The page names Activity, which lists it, instead of advising a different topic. `personagent chat --dm` says that the output filter or the character check stopped the reply, as the group chat already did.
 - **Names are kept up to 32 characters.** The character saw only the first 8, so Christopher was Christop.
 - **The Logs view keeps what matters.** The page's and the platforms' idle polls are no longer written to `agent.log`; they had filled it, and after a quiet night the character's own lines were out of reach. Its lines now carry the date.
+- **A backup holds the character's picture and the tool servers (`mcp.json`).** A character moved to another computer used to arrive without both. personagent 1.6.0 and earlier cannot restore a backup that contains them. Reset all deletes both, and the tokens that signed-in platforms keep; these and the tool servers' keys used to stay behind. After a restore that follows, Twitch has to be connected again.
+- **The sticker library no longer keeps chat lines it does not need.** The few messages before a sticker's uses are deleted once its meaning is known, by a forget asked for in the chat, by Forget this chat and by Clear memory; they used to stay in `runtime/stickers.json` and in every backup.
 
 ### Fixed
 
@@ -31,6 +33,16 @@ The checks on a reply let through what people ordinarily write; until now many s
 - **After a mistake in `persona.card.json`, App names the file and the place** instead of "Application startup failed".
 - **A data folder that refuses writes no longer freezes the character on Windows.** It ran at full CPU without a word; now the message is reported as not answered and the log has the reason.
 - **Model use counts short sessions.** The count was saved once a minute, and quitting on Windows lost the rest; it is now saved every 5 seconds.
+- **A restore puts back everything or nothing.** One damaged file in a backup, or a sticker or memory file open in another program, deleted the memory and the stickers and left a character that knew nothing. The backup is now unpacked first, and when a file cannot be replaced, all of them return to their places. A damaged backup is reported as damaged, and a file marked read-only does not stop a restore.
+- **A restored character is the one in the backup.** Lorebooks, learned examples, nicknames and platform logins that the backup does not have used to stay and mix with it. The memory goes where this home keeps it, also when the backup comes from a home with another `AGENT_RUNTIME_DIR`.
+- **A backup leaves out the chat record also when `AGENT_RUNTIME_DIR` lies inside `data/` or `stickers/`.**
+- **Clear memory keeps who may chat.** It deleted the approvals, so people already approved had to be approved again and declined ones could ask again.
+- **Stickers work again after Reset all,** which kept the pictures but deleted the list that says what they show.
+- **A bot that is refused no longer replaces the one that worked.** When the new login failed as it connected, the earlier login was already gone; it now runs again.
+- **A key or token pasted with other words around it is named as wrong.** The terminal setup spoke of a network problem, and the page only said that the setup had failed.
+- **A character card applied without its name speaks with one name.** The persona was written for the card's name and the examples for yours.
+- **Ctrl+C at the last step of `personagent init --terminal` keeps the character as it was.** The new name was already saved with the old persona.
+- **The sticker import and the history bootstrap refuse to run beside a running personagent,** which overwrote what they had written.
 
 ## [1.6.0] — 2026-12-21
 

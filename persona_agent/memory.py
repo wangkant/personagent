@@ -748,6 +748,7 @@ class Memory:
             lines_cut = self._purge_lines(group_id, hit, lambda row: bool(
                 is_admin or reader or (callers and str(row.get("user_id") or "")
                                        in callers)), aside=self._asks_to_forget)
+            self.stickers.forget_lines(group_id, hit)
 
             def trash_gone(row: dict) -> bool:
                 # Older versions too: restore must not bring it back.
@@ -1289,6 +1290,7 @@ class Memory:
         pending = getattr(self, "pending_reactions", None)
         if pending is not None:
             pending.drop_conversation(channels.learning_key(conv))
+        self.stickers.forget_lines(conv)
         uid = channels.dm_user(conv)
         # A bare reader id is also a QQ group's key: DM state only by reader.
         by_reader = {uid, conv} - {""} if uid else set()

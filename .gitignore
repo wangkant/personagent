@@ -12,6 +12,9 @@
 # Persona (user-specific)
 persona.txt
 persona.card.json
+/avatar.*
+# Tool servers, with their keys
+/mcp.json
 
 # Python
 __pycache__/

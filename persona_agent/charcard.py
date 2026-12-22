@@ -557,6 +557,9 @@ def apply(home: Path, card: Card, parts, *, name: str, persona: str, values: dic
     lang = langs.normalize(values.get("AGENT_LANG")) or "en"
     admin = values.get("ADMIN_NAME", "")
     use_name = check_name(name) if "name" in parts else (values.get("PERSONA_NAME") or card.name)
+    if persona == compose(card, name=card.name[:NAME_LIMIT], lang=lang, admin_name=admin):
+        # Unedited since the preview, which used the card's name: the character's may be another.
+        persona = compose(card, name=use_name, lang=lang, admin_name=admin)
     text = check_persona(persona) if "persona" in parts else ""
     done, backups, notes = [], [], []
 

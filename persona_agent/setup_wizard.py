@@ -1270,6 +1270,8 @@ def _is_loopback(url: str) -> bool:
 def _post(url: str, api_key: str, payload: dict, timeout: float) -> Probe:
     # Imported here: every command loads this module, and few ask a model.
     from persona_agent.health import unpacked
+    if not api_key.isascii():
+        return Probe(url, 401)  # pasted with other words around it: no header can carry it
     request = urllib.request.Request(
         url, data=json.dumps(payload).encode("utf-8"), method="POST",
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
@@ -2204,15 +2206,15 @@ def run_wizard(home: Path, launcher: Launcher, *,
         retry = True
     write_env(env_path, {"LLM_BASE_URL": values["LLM_BASE_URL"],
                          "LLM_MODEL": values["LLM_MODEL"],
-                         "LLM_API_KEY": values["LLM_API_KEY"], "AGENT_LANG": lang})
+                         "LLM_API_KEY": values["LLM_API_KEY"]})
 
     _header(t("step", n=2, what=t("step_character")))
     name, persona = step_character(home, current, lang, flags)
-    write_env(env_path, {"PERSONA_NAME": name})
 
     _header(t("step", n=3, what=t("step_chat")))
     answers: dict = {}
     astrbot = step_astrbot(env_path, current, answers)
+    write_env(env_path, {"AGENT_LANG": lang, "PERSONA_NAME": name})
     if persona:
         admin_name = answers.get("ADMIN_NAME", current["ADMIN_NAME"])
         write_persona(home, persona, name=name, lang=lang, admin_name=admin_name,
