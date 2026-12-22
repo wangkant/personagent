@@ -16,7 +16,7 @@ PAGE_USAGE_FILE = "model_usage.page.json"
 # Today and the six days before it, plus one so a week never loses its first day.
 KEEP_DAYS = 8
 WEEK_DAYS = 7
-WRITE_EVERY_S = 60.0
+WRITE_EVERY_S = 5.0
 TOKENS = ("prompt_tokens", "completion_tokens", "cached_tokens")
 # What a call was for; anything else counts as "other".
 PURPOSES = ("reply", "gate", "search", "tools", "learning", "memory", "check", "persona", "other")

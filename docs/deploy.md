@@ -758,10 +758,10 @@ add any proxy or tunnel, even on one host.
   day from the usage the provider reports, with the cost where the provider
   reports it. `personagent doctor` prints today and the last 7 days, and the
   App view of the local page shows the same. The tally file is written in the
-  background, at most once a minute and once more at shutdown. A request is
+  background, at most every 5 seconds and once more at shutdown. A request is
   one model call, and one message usually leads to several; the App view also
-  splits today's requests by purpose. A forced stop can lose the last minute's
-  counts.
+  splits today's requests by purpose. A forced stop, such as quitting the app on
+  Windows, can lose the counts of the last 5 seconds.
 - **Learning and memory.** The character's own learning decisions cost one
   call each on `PROMOTE_JUDGE_MODEL`, at most `PROMOTE_JUDGE_BATCH` every
   `PROMOTE_JUDGE_INTERVAL_S`. Memory consolidation costs one call per stretch

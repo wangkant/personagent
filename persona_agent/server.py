@@ -253,18 +253,27 @@ CHAT_API_KEY = env_str("CHAT_API_KEY")
 logger = logging.getLogger("bot")
 
 
+def _not_a_poll(record: logging.LogRecord) -> bool:
+    """False for an answered idle poll: in a quiet night they bury every other line."""
+    _client, method, path, _version, status = record.args
+    return status >= 400 or not (
+        path.startswith("/v1/outbox")
+        or method == "GET" and path.startswith(("/health", "/api/dashboard")))
+
+
 def _configure_logging() -> None:
     """Configure process logging at startup, never as an import side effect."""
     root = logging.getLogger()
     formatter = logging.Formatter(
         "%(asctime)s | %(levelname)-8s | %(message)s",
-        datefmt="%H:%M:%S",
+        datefmt="%Y-%m-%d %H:%M:%S",
     )
     if not root.handlers:
         stream = logging.StreamHandler()
         stream.setFormatter(formatter)
         root.addHandler(stream)
     root.setLevel(logging.INFO)
+    logging.getLogger("uvicorn.access").addFilter(_not_a_poll)
 
     # Console only unless the operator names a file.
     log_file = os.getenv("SERVER_LOG_FILE", "").strip()

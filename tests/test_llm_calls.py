@@ -1953,16 +1953,16 @@ def test_a_usage_file_from_before_purposes_still_loads(tmp: Path) -> None:
           repr(shown))
 
 
-def test_the_tally_is_written_at_most_once_a_minute(tmp: Path) -> None:
+def test_the_tally_is_written_at_most_every_five_seconds(tmp: Path) -> None:
     from persona_agent import usage
 
     book = usage.UsageBook(tmp / usage.USAGE_FILE)
     book.add("m", {"prompt_tokens": 5}, 1000.0)
     check("the first count may be written at once", book.due(1000.0) == 0)
     book.flush(1000.0)
-    book.add("m", {"prompt_tokens": 5}, 1010.0)
-    check("a later one waits for the rest of the minute", book.due(1010.0) == 50.0)
-    book.flush(1060.0)
+    book.add("m", {"prompt_tokens": 5}, 1001.0)
+    check("a later one waits for the rest of the five seconds", book.due(1001.0) == 4.0)
+    book.flush(1005.0)
     again = usage.UsageBook(tmp / usage.USAGE_FILE)
     check("a restart goes on from the file",
           again.days[usage.day_of(1000.0)]["m"]["calls"] == 2, repr(again.days))

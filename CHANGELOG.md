@@ -13,6 +13,7 @@ The checks on a reply let through what people ordinarily write; until now many s
 - **A "hope this helps" at the end no longer costs the whole reply.** When it is a sentence or the last clause, it is cut in all ten languages and the rest is sent. A reply that is nothing else, or has it woven into a longer sentence, is still dropped, as is a provider's refusal.
 - **The notice for a reply that was not sent says where the reason is.** The page names Activity, which lists it, instead of advising a different topic. `personagent chat --dm` says that the output filter or the character check stopped the reply, as the group chat already did.
 - **Names are kept up to 32 characters.** The character saw only the first 8, so Christopher was Christop.
+- **The Logs view keeps what matters.** The page's and the platforms' idle polls are no longer written to `agent.log`; they had filled it, and after a quiet night the character's own lines were out of reach. Each line now carries the date.
 
 ### Fixed
 
@@ -28,6 +29,7 @@ The checks on a reply let through what people ordinarily write; until now many s
 - **A `persona.txt` that is not saved as UTF-8 is named in one sentence** by every command and by the dialog of the desktop icon. The app stopped with a traceback, and `doctor` reported nothing.
 - **After a mistake in `persona.card.json`, App names the file and the place** instead of "Application startup failed".
 - **A data folder that refuses writes no longer freezes the character on Windows.** It ran at full CPU without a word; now the message is reported as not answered and the log has the reason.
+- **Model use counts short sessions.** The count was saved once a minute, and quitting on Windows lost the rest; it is now saved every 5 seconds.
 
 ## [1.6.0] — 2026-12-21
 
