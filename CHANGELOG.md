@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-12-21
+
+For the people who find personagent by themselves: the page is rebuilt around the character, with a first run in three steps and settings one section at a time; a message that got no reply says why, on the page and in the terminal; and there is a place to ask, to report and to suggest.
+
+The licence is Apache 2.0 from this version on.
+
 ### Added
 
 - **A place to ask, report and suggest.** The README has a "Help and feedback" section in all ten languages, and the issue chooser has four forms: Bug report, Persona report, Feature request and Question, beside Discussions. `SUPPORT.md` says what to check first and which form is for what, the contributing guide welcomes suggestions and describes a small first contribution, and the security policy covers the page from another device, approval of new chats, MCP tools and the OpenAI-compatible API.
@@ -783,7 +789,8 @@ An unsupported character degraded to a missing glyph instead of silencing the re
 
 The first release: learning from real reactions, the JSON reply protocol, the whitelist reply validator, few-shot retrieval over read-only seeds and a learned `runtime/`, the platform-neutral gateway with an AstrBot forwarder, the sticker pipeline, opt-in proactive mode, a cheap gate model before the reply model, and the SSRF guard. 0.1.1 stopped a single positive signal from banking an example and let a rejection withdraw a learned one.
 
-[Unreleased]: https://github.com/wangkant/personagent/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/wangkant/personagent/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/wangkant/personagent/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/wangkant/personagent/compare/v1.4.4...v1.5.0
 [1.4.4]: https://github.com/wangkant/personagent/compare/v1.4.3...v1.4.4
 [1.4.3]: https://github.com/wangkant/personagent/compare/v1.4.2...v1.4.3

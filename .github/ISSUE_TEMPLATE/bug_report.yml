@@ -15,7 +15,7 @@ body:
     attributes:
       label: Version
       description: The output of `personagent --version`. If you run it with uvx and did not install it, put `uvx` in front. The local page shows it under **App** > **Version and updates**.
-      placeholder: personagent 1.5.0
+      placeholder: personagent 1.6.0
     validations:
       required: true
   - type: dropdown
