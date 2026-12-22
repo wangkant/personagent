@@ -18,10 +18,10 @@
 personagent는 사용자의 컴퓨터에서 실행되며, 저장하는 모든 내용을 그 컴퓨터에 둡니다. QQ, WeChat, Telegram, Discord와 그 밖의 18개 플랫폼의 그룹 채팅과 개인 메시지, 사용자의 컴퓨터에 있는 창, Claude Code, Codex 같은 코딩 어시스턴트 등 사용하는 모든 곳에서 작동합니다. 캐릭터는 직접 고르거나 쓸 수 있으며, OpenAI 호환 모델이라면 어떤 모델로든 실행됩니다.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.jpg" alt="로컬 페이지의 플랫폼 연결 화면. 스캔하거나 값 몇 개를 붙여넣어 연결하는 플랫폼, 접힌 고급 플랫폼, 참여할 수 있는 코딩 어시스턴트가 표시되어 있습니다" width="960">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/chat.jpg" alt="로컬 페이지의 채팅, 예시 대화. 캐릭터가 짧은 메시지 여러 개로 나누어 답하고, 상대가 먹지 않는 것을 기억합니다. 사이드바 맨 위에 캐릭터가 있고, 그 아래에 활동, 플랫폼 연결, 연습이, 아래쪽에 앱, 캐릭터 및 설정, 종료가 있습니다" width="960">
 </p>
 
-<p align="center"><em>플랫폼 연결 화면은 설정, 캐릭터 채팅과 같은 로컬 페이지에 있습니다.</em></p>
+<p align="center"><em>로컬 페이지의 채팅이며, 대화는 예시입니다.</em></p>
 
 ## 왜 personagent인가
 
@@ -47,7 +47,8 @@ Tavern 캐릭터 카드를 파일 하나로 가져오거나, 캐릭터를 한 �
 <td width="220" valign="top"><strong>기억합니다.</strong></td>
 <td valign="top">
 대화마다 기억이 따로 있습니다. 다시 시작해도 남는 최근 메시지, 이전 대화 요약, 날짜가 붙은 사건, 사람에 관한 사실이며, 스스로 최신 상태로 유지합니다.<br>
-기억하는 모든 것은 활동 보기에 표시되며, 그 안의 어떤 항목이든 삭제하거나 복원할 수 있습니다.
+요약, 사건, 사실은 활동 보기에 표시되며, 그 안의 어떤 항목이든 삭제하거나 복원할 수 있습니다.<br>
+캐릭터가 알아본 비밀번호, 일회용 인증 코드, 은행 카드 번호, 중국 신분증 번호는 메모로 저장되지 않습니다. 다만 메시지 자체는 그 대화의 기록에 남으며, 설정을 바꾸지 않는 한 30일 동안 보관됩니다.
 </td>
 </tr>
 <tr>
@@ -84,10 +85,12 @@ OpenAI 호환 모델이라면 무엇이든 사용할 수 있습니다. OpenRoute
 </td>
 </tr>
 <tr>
-<td width="220" valign="top"><strong>주어진 도구를 씁니다.</strong></td>
+<td width="220" valign="top"><strong>정보를 찾아봅니다.</strong></td>
 <td valign="top">
+메시지에서 확인이 필요한 내용을 물으면 답하기 전에 웹을 검색합니다. 키는 필요 없으며, Tavily 키가 있으면 검색이 더 안정적입니다.<br>
+검색이나 도구에서 아무 결과도 얻지 못하면 그 사실이 캐릭터에게 전달되므로, 아는 것처럼 답하는 대신 확인하지 못했다고 말할 수 있습니다.<br>
 MCP 서버 README에 있는 블록을 붙여 넣으면, 캐릭터가 그 서버의 도구로 정보를 찾거나 작업을 할 수 있습니다. 답장 하나에 도구 하나를 쓰며, 자기 말투로 답합니다.<br>
-각 도구에는 스위치가 있고, 사용을 요청할 수 있는 사람을 고를 수 있습니다. 사용자만, 또는 캐릭터가 답장하는 모든 사람입니다.
+각 도구에는 스위치가 있고, 사용을 요청할 수 있는 사람을 고를 수 있습니다. 사용자만, 또는 캐릭터가 답장하는 모든 사람입니다. 서버가 파괴적이라고 표시한 도구는 사용자만 사용을 요청할 수 있습니다.
 </td>
 </tr>
 <tr>
@@ -131,11 +134,15 @@ personagent는 무료입니다. 비용은 선택한 모델 서비스에, 그 서
 
 로컬 페이지에서 **플랫폼 연결**을 여십시오.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.jpg" alt="로컬 페이지의 플랫폼 연결 화면. 스캔하거나 값 몇 개를 붙여넣어 연결하는 플랫폼, 접힌 고급 플랫폼, 참여할 수 있는 코딩 어시스턴트가 표시되어 있습니다" width="960">
+</p>
+
 | 페이지 표시 | 플랫폼 | 필요한 것 |
 |---|---|---|
 | 스캔하여 연결 | QQ, 개인 WeChat | 휴대폰. WeChat 봇은 1:1 대화만 가능 |
 | 값 몇 개 붙여넣기 | Telegram, Discord, Matrix, Twitch, IRC, Zulip, VK, Stoat, KOOK, Feishu/Lark, DingTalk, Slack, WeCom AI 봇, Mattermost, Misskey | 앱 콘솔에서 얻는 값. 어떤 값인지 페이지에 표시 |
-| 고급 | WeCom 앱, WeChat 공식 계정, QQ 웹훅, OneBot v11 (NapCat), Satori | 공개 주소, 또는 이 컴퓨터의 다른 소프트웨어 |
+| 고급 | WeCom 앱, WeChat 공식 계정, QQ(웹훅), OneBot v11(NapCat), Satori | 공개 주소, 또는 이 컴퓨터의 다른 소프트웨어 |
 
 연결된 플랫폼은 personagent가 시작될 때마다 함께 다시 시작됩니다. 스캔하여 연결하는 플랫폼과 Telegram, Discord, Matrix, Twitch, IRC, Zulip, VK, Stoat는 personagent가 직접 연결하고, 나머지는 personagent가 내려받아 백그라운드에서 실행하는 [AstrBot](https://github.com/AstrBotDevs/AstrBot)을 거칩니다. 디스플레이가 없는 서버에서는 personagent가 직접 연결하는 이 플랫폼들을 터미널에서 `personagent connect <platform>`으로 페이지와 같은 단계와 확인을 거쳐 연결할 수 있고, `personagent up`으로 브라우저 없이 모든 것을 시작합니다. 플랫폼별 설정 방법은 [사용자 가이드](https://github.com/wangkant/personagent/blob/main/docs/guide.ko.md#채팅에-넣기)에, QQ를 처음부터 연결하는 방법은 [중국어 배포 가이드](https://github.com/wangkant/personagent/blob/main/docs/deploy.zh-CN.md)에 있습니다.
 
@@ -173,7 +180,7 @@ personagent connect dsh
 
 ## 업데이트와 제거
 
-PyPI에 새 버전이 올라오면 페이지에 알림과 함께 설치 방식에 맞는 업데이트 명령이 표시되고, 터미널에서는 `personagent doctor`가 같은 명령을 보여 줍니다. pip라면 `python -m pip install -U personagent`입니다. uvx라면 설치된 것이 없으므로 `uvx personagent@latest`로 새 버전을 시작합니다. 다른 설치 방식의 명령은 가이드의 [설치 방법별 업데이트와 제거](https://github.com/wangkant/personagent/blob/main/docs/guide.ko.md#설치-방법별-업데이트와-제거)에 있습니다. 대부분의 설치 방식에서는 페이지의 앱 보기에 있는 **업데이트 후 다시 열기**가 이 명령을 대신 실행합니다. 설정, 캐릭터, 배운 것, 연결된 플랫폼이 모두 남습니다.
+PyPI에 새 버전이 올라오면 페이지에 알림과 함께 설치 방식에 맞는 업데이트 명령이 표시되고, 터미널에서는 `personagent up`, `personagent chat`, `personagent doctor`가 같은 명령을 보여 줍니다(소스 ZIP이라면 대신 릴리스 페이지 링크를 보여 줍니다). pip라면 `python -m pip install -U personagent`입니다. uvx라면 설치된 것이 없으므로 `uvx personagent@latest`로 새 버전을 시작합니다. 다른 설치 방식의 업데이트 방법은 가이드의 [설치 방법별 업데이트와 제거](https://github.com/wangkant/personagent/blob/main/docs/guide.ko.md#설치-방법별-업데이트와-제거)에 있습니다. 대부분의 설치 방식에서는 페이지의 앱 보기에 있는 **업데이트 후 다시 열기**가 이 명령을 대신 실행합니다. 설정, 캐릭터, 배운 것, 연결된 플랫폼이 모두 남습니다.
 
 이것들은 모두 프로그램과 따로 personagent 폴더에 보관됩니다. personagent 폴더는 `~/personagent`(Windows에서는 `C:\Users\<name>\personagent`)입니다. 다만 소스 ZIP이나 클론에서 실행하면 그 폴더가, `.env`와 `persona.txt`가 이미 있는 폴더에서 시작하면 그 폴더가, `--home`이나 `AGENT_HOME`으로 지정하면 지정한 폴더가 personagent 폴더가 됩니다. Docker에서는 `personagent-data` 볼륨입니다. 페이지의 앱 보기에 있는 **데이터**에 이 폴더의 경로가 표시되고, 거기서 폴더를 열 수 있습니다. 제거하려면 가이드의 [personagent 제거하기](https://github.com/wangkant/personagent/blob/main/docs/guide.ko.md#personagent-제거하기)를 따르십시오.
 
@@ -196,10 +203,10 @@ personagent가 저장하는 모든 것은 사용자 컴퓨터의 personagent 폴
 - 작동하지 않는 것이 있을 때: **Bug report**. 버전(`personagent --version`), 설치 방법, `personagent doctor`의 출력을 적어 주십시오. 설치하지 않았다면 두 명령 앞에 `uvx`를 붙이십시오.
 - 캐릭터가 엉뚱한 말을 했을 때: **Persona report**. 답장 앞의 메시지 몇 개, 답장 자체, 그리고 원래 했어야 할 말을 적어 주십시오.
 - 아이디어나 아직 없는 기능: **Feature request**. 이슈 하나에 하나씩 적어 주십시오.
-- 질문: **Question**.
+- 질문: **Question**. [토론](https://github.com/wangkant/personagent/discussions)에서 물어보셔도 됩니다.
 - 보안 문제: 공개 이슈에 올리지 말고 [보안 권고 양식](https://github.com/wangkant/personagent/security/advisories/new)으로 비공개로 제보해 주십시오.
 
-이슈에는 API 키와 토큰을 넣지 말고, 붙여 넣는 내용의 이름과 ID는 바꿔 주십시오. Bug report를 쓰기 전에 페이지의 앱 보기에 있는 **점검 시작**(터미널에서는 `personagent doctor`)과 가이드의 [문제 해결](https://github.com/wangkant/personagent/blob/main/docs/guide.ko.md#문제-해결)을 확인하면 원인이 드러나는 경우가 많습니다. 봇이 답하지 않을 때의 점검 목록은 [봇이 조용해졌을 때](https://github.com/wangkant/personagent/blob/main/docs/deploy.ko.md#봇이-조용해졌을-때)에 있습니다. [SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md)(영어)에도 같은 안내가 있습니다.
+이슈에는 API 키와 토큰을 넣지 말고, 붙여 넣는 내용의 이름과 ID는 바꿔 주십시오. 답장에 실패하면 가능한 경우 로컬 페이지의 채팅과 `personagent chat`에 원인이 표시됩니다. Bug report를 쓰기 전에 페이지의 앱 보기에 있는 **점검 시작**(터미널에서는 `personagent doctor`)과 가이드의 [문제 해결](https://github.com/wangkant/personagent/blob/main/docs/guide.ko.md#문제-해결)을 확인하면 원인이 드러나는 경우가 많습니다. 그런 다음 **결과 복사**를 누르면 점검 결과가 복사되어 제보에 바로 붙여 넣을 수 있습니다. 봇이 답하지 않을 때의 점검 목록은 [봇이 조용해졌을 때](https://github.com/wangkant/personagent/blob/main/docs/deploy.ko.md#봇이-조용해졌을-때)에 있습니다. 앱 보기에는 가이드, 양식, 토론으로 가는 링크도 있습니다. [SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md)(영어)에도 같은 안내가 있습니다.
 
 ## 라이선스
 

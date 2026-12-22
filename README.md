@@ -16,10 +16,10 @@
 personagent runs on your own computer and keeps everything it stores there. It works wherever you do: in group chats and private chats on QQ, WeChat, Telegram, Discord and eighteen more platforms, in a window on your computer, and inside coding assistants such as Claude Code and Codex. You pick or write its character, and it runs on any OpenAI-compatible model.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.jpg" alt="The Connect apps view of the local page: the platforms that connect by scanning a code or by pasting a few values, the advanced platforms collapsed, and the coding assistants it can join" width="960">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/chat.jpg" alt="The chat in the local page, with an example conversation: the character answers in short separate messages and remembers what the person does not eat. The sidebar has the character at the top, then Activity, Connect apps and Practice, with App, Character &amp; settings and Quit at the bottom" width="960">
 </p>
 
-<p align="center"><em>Connect apps, in the same local page as setup and the character chat.</em></p>
+<p align="center"><em>The chat in the local page, with an example conversation.</em></p>
 
 ## Why personagent
 
@@ -45,7 +45,8 @@ If you turn it on, it starts a conversation after a long silence and comes back 
 <td width="220" valign="top"><strong>It remembers.</strong></td>
 <td valign="top">
 Each chat has its own memory: recent messages that survive a restart, a summary of earlier conversation, dated events and facts about people, which it keeps current by itself.<br>
-Everything it remembers is listed in the Activity view, where any item can be forgotten or brought back.
+The summary, the events and the facts are listed in the Activity view, where any item can be forgotten or brought back.<br>
+Passwords, one-time codes, bank card numbers and Chinese ID numbers that it recognises are never saved as notes; the chat's own record still holds the message, for 30 days unless you change that.
 </td>
 </tr>
 <tr>
@@ -82,10 +83,12 @@ One line installs it, with a Python of its own, on a computer that has nothing i
 </td>
 </tr>
 <tr>
-<td width="220" valign="top"><strong>It uses the tools you give it.</strong></td>
+<td width="220" valign="top"><strong>It looks things up.</strong></td>
 <td valign="top">
+When a message asks for something it should check, it searches the web before it answers. No key is needed; a Tavily key makes the search more reliable.<br>
+When a search or a tool brings nothing back, it is told so and can say that it could not check, instead of answering as if it knew.<br>
 Paste the block from an MCP server's README, and the character can look things up or act through that server's tools, one for a reply, answering in its own voice.<br>
-Each tool has a switch and a choice of who may cause its use: you alone, or anyone the character answers.
+Each tool has a switch and a choice of who may cause its use: you alone, or anyone the character answers. A tool its server marks as destructive stays with you alone.
 </td>
 </tr>
 <tr>
@@ -129,6 +132,10 @@ personagent is free. You pay the model service you choose, at its own rates. One
 
 Open **Connect apps** in the local page:
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.jpg" alt="The Connect apps view of the local page: the platforms that connect by scanning a code or by pasting a few values, the advanced platforms collapsed, and the coding assistants it can join" width="960">
+</p>
+
 | On the page | Apps | What you need |
 |---|---|---|
 | Scan to connect | QQ, personal WeChat | Your phone. WeChat bots get one-to-one chats only |
@@ -171,7 +178,7 @@ personagent connect dsh
 
 ## Update and uninstall
 
-When a newer version is on PyPI, the page shows a notice with the update command for the way your copy was installed, and `personagent doctor` prints it in a terminal. With pip that is `python -m pip install -U personagent`; with uvx nothing is installed, and `uvx personagent@latest` starts the new version. The guide has the command for every other way of installing, under [Update and remove, by route](https://github.com/wangkant/personagent/blob/main/docs/guide.md#update-and-remove-by-route). On most installations, **Update and reopen** in the page's App view runs the command for you. Settings, character, what it learned and connected apps carry over.
+When a newer version is on PyPI, the page shows a notice with the update command for the way your copy was installed, and `personagent up`, `personagent chat` and `personagent doctor` print it in a terminal (for the source ZIP, a link to the release page instead). With pip that is `python -m pip install -U personagent`; with uvx nothing is installed, and `uvx personagent@latest` starts the new version. The guide says how to update every other way of installing, under [Update and remove, by route](https://github.com/wangkant/personagent/blob/main/docs/guide.md#update-and-remove-by-route). On most installations, **Update and reopen** in the page's App view runs the command for you. Settings, character, what it learned and connected apps carry over.
 
 All of that is kept in the home folder, apart from the program. The home folder is `~/personagent` (`C:\Users\<name>\personagent` on Windows) unless you run from a source ZIP or a clone (then it is that folder), start personagent in a folder that already holds `.env` and `persona.txt`, or name another with `--home` or `AGENT_HOME`. In Docker it is the `personagent-data` volume. **Your data** in the page's App view shows its path and opens it. To remove personagent, follow [Removing personagent](https://github.com/wangkant/personagent/blob/main/docs/guide.md#removing-personagent) in the guide.
 
@@ -194,10 +201,10 @@ Reports, questions and ideas are welcome, small ones included. Each has its own 
 - Something does not work: **Bug report**. Give the version (`personagent --version`), how you installed it, and the output of `personagent doctor`. If you did not install it, put `uvx` in front of both commands.
 - It said the wrong thing: **Persona report**. Give the few messages before the reply, the reply itself, and what it should have said.
 - An idea, or something it does not do yet: **Feature request**, one per issue.
-- A question: **Question**.
+- A question: **Question**, or ask in [Discussions](https://github.com/wangkant/personagent/discussions).
 - A security problem: report it privately through [the advisory form](https://github.com/wangkant/personagent/security/advisories/new), not in a public issue.
 
-Leave API keys and tokens out of an issue, and change the names and IDs in anything you paste. Before a bug report, **Run check** in the page's App view (`personagent doctor` in a terminal) and the guide's [Troubleshooting](https://github.com/wangkant/personagent/blob/main/docs/guide.md#troubleshooting) often name the cause, and [When the bot goes quiet](https://github.com/wangkant/personagent/blob/main/docs/deploy.md#when-the-bot-goes-quiet) is the checklist for a bot that does not answer. [SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md) lists the same routes.
+Leave API keys and tokens out of an issue, and change the names and IDs in anything you paste. When a reply fails, the chat in the local page and `personagent chat` name the cause where they can. Before a bug report, **Run check** in the page's App view (`personagent doctor` in a terminal) and the guide's [Troubleshooting](https://github.com/wangkant/personagent/blob/main/docs/guide.md#troubleshooting) often name the cause, and **Copy result** then copies what the check found, ready to paste into the report. [When the bot goes quiet](https://github.com/wangkant/personagent/blob/main/docs/deploy.md#when-the-bot-goes-quiet) is the checklist for a bot that does not answer. The App view also links the guide, the forms and Discussions. [SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md) lists the same routes.
 
 ## License
 

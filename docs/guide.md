@@ -490,7 +490,7 @@ personagent tools list
 personagent tools remove fetch
 ```
 
-**Each tool** has a switch and a choice of who may cause it to be used: **the administrator only**, the default for every new tool, or **anyone the character answers**. A tool that the sender of a message may not use is never offered for that message. **Check** connects to the server now and reads its tools, and names the reason when that fails: the program was not found, it stopped (with its last lines of output), the address refused the connection, it did not answer in time, or it requires an OAuth sign-in, which personagent does not support yet. **Try** calls a tool by hand with arguments you enter and shows the text the character would receive. **Remove** stops the server and removes it. Changes take effect within a few seconds without a restart.
+**Each tool** has a switch and a choice of who may cause it to be used: **the administrator only**, the default for every new tool, or **anyone the character answers**. A tool that its server marks as destructive stays with the administrator. A tool that the sender of a message may not use is never offered for that message. **Check** connects to the server now and reads its tools, and names the reason when that fails: the program was not found, it stopped (with its last lines of output), the address refused the connection, it did not answer in time, or it requires an OAuth sign-in, which personagent does not support yet. **Try** calls a tool by hand with arguments you enter and shows the text the character would receive. **Remove** stops the server and removes it. Changes take effect within a few seconds without a restart.
 
 **Running.** The character service starts the servers when it starts, without waiting for them, restarts a server that stops (after 2 seconds, then doubling up to 5 minutes), and stops them, and the programs they started, when it stops. A server that does not start is reported on the page and by `personagent doctor`; the character works without it. A call has 20 seconds; only the text of an answer is used, at most 3,000 characters of it, and other content such as images is named and left out. The arguments the model chooses are checked against the tool's description before the call.
 
@@ -910,7 +910,7 @@ The model provider sees conversations:
 - Memory consolidation sends one chat's recent messages and that chat's notes to the judge model (`LLM_JUDGE_MODEL`), never another chat's. `MEMORY_CALLS_PER_DAY=0` turns it off. When it reviews facts, it also sends the lines of that chat's record that those facts cite.
 - When the character decides a learned item itself, the reply, the reactions to it and the candidate wordings go to `PROMOTE_JUDGE_MODEL` (blank: `REACT_MODEL`). `PROMOTE_JUDGE_ENABLED=false` turns this off.
 - Images go to the vision endpoint.
-- When the model decides to look something up, the search query goes to Tavily (if `TAVILY_API_KEY` is set) or DuckDuckGo.
+- When the model decides to look something up, the search query goes to Tavily if `TAVILY_API_KEY` is set. Without that key, or when Tavily returns nothing, it goes to public search engines: Yahoo, Startpage, Mojeek and DuckDuckGo first, then others if those find nothing.
 - When it decides to use one of your [tools](#tools), the arguments it chose go to that tool's server, and the tool's answer goes to the model service.
 - With `EMBEDDING_MODEL` set, the message being answered, the memories and the retrieval examples go to the embedding endpoint (`EMBEDDING_BASE_URL`, or `LLM_BASE_URL` when that is blank).
 

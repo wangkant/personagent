@@ -18,10 +18,10 @@
 personagent se ejecuta en su propio equipo y guarda allí todo lo que almacena. Funciona allí donde usted lo necesite: en chats de grupo y chats privados de QQ, WeChat, Telegram, Discord y otras dieciocho plataformas, en una ventana de su equipo y dentro de asistentes de programación como Claude Code y Codex. Usted elige o redacta su carácter, y funciona con cualquier modelo compatible con OpenAI.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.jpg" alt="La vista Conectar plataformas de la página local: las plataformas que se conectan escaneando un código o pegando algunos valores, las plataformas avanzadas contraídas y los asistentes de programación a los que puede unirse" width="960">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/chat.jpg" alt="El chat de la página local, con una conversación de ejemplo: el personaje responde con mensajes cortos separados y recuerda lo que la persona no come. La barra lateral tiene el personaje en la parte superior, después «Actividad», «Conectar plataformas» y «Práctica», y en la parte inferior «Aplicación», «Personaje y ajustes» y «Salir»" width="960">
 </p>
 
-<p align="center"><em>Conectar plataformas, en la misma página local que la configuración y el chat con el personaje.</em></p>
+<p align="center"><em>El chat de la página local, con una conversación de ejemplo.</em></p>
 
 ## Por qué personagent
 
@@ -47,7 +47,8 @@ Si usted lo activa, inicia una conversación tras un silencio prolongado y retom
 <td width="220" valign="top"><strong>Recuerda.</strong></td>
 <td valign="top">
 Cada chat tiene su propia memoria: mensajes recientes que se conservan tras un reinicio, un resumen de la conversación anterior, acontecimientos con fecha y hechos sobre las personas, que mantiene actualizados por sí mismo.<br>
-Todo lo que recuerda aparece en la vista Actividad, donde cualquier elemento puede olvidarse o recuperarse.
+El resumen, los acontecimientos y los hechos aparecen en la vista Actividad, donde cualquier elemento puede olvidarse o recuperarse.<br>
+Las contraseñas, los códigos de un solo uso, los números de tarjeta bancaria y los números de identidad chinos que reconoce nunca se guardan como notas; el historial del propio chat sí conserva el mensaje, durante 30 días salvo que usted cambie ese plazo.
 </td>
 </tr>
 <tr>
@@ -84,10 +85,12 @@ Una sola línea lo instala, con su propio Python, en un equipo que no tenga nada
 </td>
 </tr>
 <tr>
-<td width="220" valign="top"><strong>Usa las herramientas que usted le da.</strong></td>
+<td width="220" valign="top"><strong>Busca información.</strong></td>
 <td valign="top">
+Cuando un mensaje pide algo que conviene comprobar, busca en la web antes de responder. No hace falta ninguna clave; una clave de Tavily hace que la búsqueda sea más fiable.<br>
+Cuando una búsqueda o una herramienta no devuelve nada, se le indica, y puede decir que no pudo comprobarlo en lugar de responder como si lo supiera.<br>
 Pegue el bloque del README de un servidor MCP, y el personaje podrá consultar información o actuar mediante las herramientas de ese servidor, una por respuesta, respondiendo con su propia voz.<br>
-Cada herramienta tiene un interruptor y una opción de quién puede hacer que se use: solo usted o cualquier persona a la que responda el personaje.
+Cada herramienta tiene un interruptor y una opción de quién puede hacer que se use: solo usted o cualquier persona a la que responda el personaje. Una herramienta que su servidor marca como destructiva queda reservada para usted.
 </td>
 </tr>
 <tr>
@@ -131,6 +134,10 @@ personagent es gratuito. Usted paga al servicio de modelos que elija, según sus
 
 Abra **Conectar plataformas** en la página local:
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.jpg" alt="La vista Conectar plataformas de la página local: las plataformas que se conectan escaneando un código o pegando algunos valores, las plataformas avanzadas contraídas y los asistentes de programación a los que puede unirse" width="960">
+</p>
+
 | En la página | Plataformas | Requisitos |
 |---|---|---|
 | Escanear para conectar | QQ, WeChat personal | Su teléfono. Los bots de WeChat solo admiten chats individuales |
@@ -173,7 +180,7 @@ personagent connect dsh
 
 ## Actualizar y desinstalar
 
-Cuando hay una versión más reciente en PyPI, la página muestra un aviso con el comando de actualización que corresponde a su forma de instalación, y en un terminal lo muestra `personagent doctor`. Con pip, el comando es `python -m pip install -U personagent`; con uvx no hay nada instalado, y `uvx personagent@latest` inicia la versión nueva. El comando para las demás formas de instalación está en [Actualizar y desinstalar, según la vía de instalación](https://github.com/wangkant/personagent/blob/main/docs/guide.es.md#actualizar-y-desinstalar-según-la-vía-de-instalación), en la guía. En la mayoría de las instalaciones, **Actualizar y volver a abrir**, en la vista **Aplicación** de la página, lo ejecuta por usted. Los ajustes, el personaje, lo que ha aprendido y las plataformas conectadas se conservan.
+Cuando hay una versión más reciente en PyPI, la página muestra un aviso con el comando de actualización que corresponde a su forma de instalación, y en un terminal lo muestran `personagent up`, `personagent chat` y `personagent doctor` (con el ZIP del código fuente, un enlace a la página de versiones en su lugar). Con pip, el comando es `python -m pip install -U personagent`; con uvx no hay nada instalado, y `uvx personagent@latest` inicia la versión nueva. La guía explica cómo actualizar con las demás formas de instalación, en [Actualizar y desinstalar, según la vía de instalación](https://github.com/wangkant/personagent/blob/main/docs/guide.es.md#actualizar-y-desinstalar-según-la-vía-de-instalación). En la mayoría de las instalaciones, **Actualizar y volver a abrir**, en la vista **Aplicación** de la página, lo ejecuta por usted. Los ajustes, el personaje, lo que ha aprendido y las plataformas conectadas se conservan.
 
 Todo eso se guarda en la carpeta de personagent, aparte del programa. Es `~/personagent` (en Windows, `C:\Users\<name>\personagent`), salvo que lo ejecute desde un ZIP del código fuente o un clon (entonces es esa carpeta), lo inicie en una carpeta que ya contenga `.env` y `persona.txt`, o indique otra con `--home` o `AGENT_HOME`. En Docker es el volumen `personagent-data`. **Sus datos**, en la vista **Aplicación** de la página, muestra la ruta de esa carpeta y la abre. Para desinstalarlo, siga [Desinstalar personagent](https://github.com/wangkant/personagent/blob/main/docs/guide.es.md#desinstalar-personagent) en la guía.
 
@@ -196,10 +203,10 @@ Los informes de errores, las preguntas y las ideas son bienvenidos, también los
 - Algo no funciona: **Bug report**. Indique la versión (`personagent --version`), cómo lo instaló y la salida de `personagent doctor`. Si no lo ha instalado, anteponga `uvx` a ambos comandos.
 - El personaje dijo algo que no debía: **Persona report**. Indique los pocos mensajes anteriores a la respuesta, la respuesta en sí y lo que debería haber dicho.
 - Una idea, o algo que todavía no hace: **Feature request**, una por incidencia.
-- Una pregunta: **Question**.
+- Una pregunta: **Question**, o plantéela en los [debates en GitHub](https://github.com/wangkant/personagent/discussions).
 - Un problema de seguridad: comuníquelo en privado mediante [el formulario de avisos de seguridad](https://github.com/wangkant/personagent/security/advisories/new), no en una incidencia pública.
 
-No incluya claves de API ni tokens en una incidencia, y cambie los nombres y los identificadores en todo lo que pegue. Antes de un Bug report, **Iniciar la comprobación**, en la vista **Aplicación** de la página (`personagent doctor` en un terminal), y la sección [Solución de problemas](https://github.com/wangkant/personagent/blob/main/docs/guide.es.md#solución-de-problemas) de la guía suelen indicar la causa, y [Si el bot deja de responder](https://github.com/wangkant/personagent/blob/main/docs/deploy.es.md#si-el-bot-deja-de-responder) es la lista de comprobación para un bot que no contesta. [SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md) (en inglés) recoge las mismas vías.
+No incluya claves de API ni tokens en una incidencia, y cambie los nombres y los identificadores en todo lo que pegue. Cuando una respuesta falla, el chat de la página local y `personagent chat` indican la causa siempre que pueden. Antes de un Bug report, **Iniciar la comprobación**, en la vista **Aplicación** de la página (`personagent doctor` en un terminal), y la sección [Solución de problemas](https://github.com/wangkant/personagent/blob/main/docs/guide.es.md#solución-de-problemas) de la guía suelen indicar la causa, y **Copiar el resultado** copia después lo que encontró la comprobación, listo para pegarlo en el informe. [Si el bot deja de responder](https://github.com/wangkant/personagent/blob/main/docs/deploy.es.md#si-el-bot-deja-de-responder) es la lista de comprobación para un bot que no contesta. La vista **Aplicación** también enlaza con la guía, los formularios y los debates en GitHub. [SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md) (en inglés) recoge las mismas vías.
 
 ## Licencia
 

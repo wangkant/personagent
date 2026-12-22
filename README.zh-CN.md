@@ -16,10 +16,10 @@
 personagent 在你自己的电脑上运行，保存的所有内容都留在本机。它可在你使用的各处运行：QQ、微信、Telegram、Discord 及另外十八个平台的群聊与私聊，本机的窗口，以及 Claude Code、Codex 等编程助手。角色可选用现成的，也可自行编写；接入任意兼容 OpenAI 接口的模型即可使用。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.zh-CN.jpg" alt="本地页面中的「连接平台」：可扫码连接或填写几项即可连接的平台、已折叠的高级平台，以及可接入的编程助手" width="960">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/chat.zh-CN.jpg" alt="本地页面中的聊天（示例对话）：角色以几条短消息作答，并记得对方不吃什么。左侧边栏最上方是角色，其下是「动态」「连接平台」和「演练」，底部是「应用」「角色与设置」和「退出」" width="960">
 </p>
 
-<p align="center"><em>「连接平台」与设置、聊天位于同一个本地页面中。</em></p>
+<p align="center"><em>本地页面中的聊天，图中为示例对话。</em></p>
 
 ## 主要特点
 
@@ -45,7 +45,8 @@ personagent 在你自己的电脑上运行，保存的所有内容都留在本�
 <td width="220" valign="top"><strong>有记忆</strong></td>
 <td valign="top">
 每个聊天都有独立的记忆：重新启动后仍在的近期消息、此前对话的摘要、带日期的事件，以及关于成员的事实，均由它自行保持更新。<br>
-它记住的全部内容都列在「动态」中，其中任何一项都可以删除或恢复。
+摘要、事件和事实都列在「动态」中，其中任何一项都可以删除或恢复。<br>
+能识别出的密码、验证码、银行卡号和身份证号不会存为记忆；该聊天的记录中仍保留原消息，默认 30 天。
 </td>
 </tr>
 <tr>
@@ -82,10 +83,12 @@ personagent 在你自己的电脑上运行，保存的所有内容都留在本�
 </td>
 </tr>
 <tr>
-<td width="220" valign="top"><strong>使用你提供的工具</strong></td>
+<td width="220" valign="top"><strong>会查资料</strong></td>
 <td valign="top">
+消息涉及需要查证的内容时，会先联网搜索再作答；无需 Key，填写 Tavily Key 后搜索更稳定。<br>
+搜索或工具没有返回结果时，它会得知这一点，并可直说没能查到，而不是装作知道。<br>
 粘贴 MCP 服务器说明文档中的配置片段，角色即可通过该服务器的工具查询信息或执行操作：每条回复至多使用一个工具，并仍以自己的语气作答。<br>
-每个工具都可单独开关，并可选择谁能触发：仅限你本人，或角色回复的任何人。
+每个工具都可单独开关，并可选择谁能触发：仅限你本人，或角色回复的任何人。服务器标记为破坏性的工具只能由你本人触发。
 </td>
 </tr>
 <tr>
@@ -129,6 +132,10 @@ personagent 本身免费。费用支付给你选择的模型服务，按其价�
 
 在本地页面中打开「连接平台」：
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.zh-CN.jpg" alt="本地页面中的「连接平台」：可扫码连接或填写几项即可连接的平台、已折叠的高级平台，以及可接入的编程助手" width="960">
+</p>
+
 | 页面分组 | 平台 | 需要准备 |
 |---|---|---|
 | 扫码连接 | QQ、个人微信 | 手机。微信机器人仅支持一对一聊天 |
@@ -171,7 +178,7 @@ personagent connect dsh
 
 ## 更新与卸载
 
-PyPI 上发布新版本时，页面会显示提示，并给出与你的安装方式对应的更新命令；在终端中，`personagent doctor` 也会输出这条命令。如使用 pip 安装，更新命令为 `python -m pip install -U personagent`；使用 uvx 时并未安装任何东西，运行 `uvx personagent@latest` 即可启动新版本。其他安装方式的更新命令见使用手册的[各安装方式的更新与卸载](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-CN.md#各安装方式的更新与卸载)。对于大多数安装方式，页面「应用」视图中的「更新并重新打开」可代为执行更新。设置、角色、已学到的内容和已连接的平台均会保留。
+PyPI 上发布新版本时，页面会显示提示，并给出与你的安装方式对应的更新命令；在终端中，`personagent up`、`personagent chat` 和 `personagent doctor` 也会输出这条命令（使用源码 ZIP 时则给出发布页的链接）。如使用 pip 安装，更新命令为 `python -m pip install -U personagent`；使用 uvx 时并未安装任何东西，运行 `uvx personagent@latest` 即可启动新版本。其他安装方式的更新方法见使用手册的[各安装方式的更新与卸载](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-CN.md#各安装方式的更新与卸载)。对于大多数安装方式，页面「应用」视图中的「更新并重新打开」可代为执行更新。设置、角色、已学到的内容和已连接的平台均会保留。
 
 这些内容都保存在主目录中，与程序本身分开。主目录是 `~/personagent`（Windows 上是 `C:\Users\你的用户名\personagent`），以下情况除外：从源码 ZIP 或克隆运行时，主目录就是该文件夹；在已包含 `.env` 和 `persona.txt` 的文件夹中启动时，使用该文件夹；用 `--home` 或 `AGENT_HOME` 指定时，使用指定的文件夹。使用 Docker 时，主目录是 `personagent-data` 卷。页面「应用」视图中的「你的数据」会显示主目录的路径，并可直接打开。如需卸载，请按照使用手册中的[卸载 personagent](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-CN.md#卸载-personagent)操作。
 
@@ -194,10 +201,10 @@ personagent 保存的所有数据都位于你本机的一个主目录中。你�
 - 功能无法正常使用：选「Bug report」。请写明版本（`personagent --version`）、安装方式，并附上 `personagent doctor` 的输出。如未安装，请在这两条命令前加上 `uvx`。
 - 角色说错了话：选「Persona report」。请附上回复之前的几条消息、回复本身，以及它本该怎么说。
 - 有想法，或希望增加某项功能：选「Feature request」，每个 issue 只写一项。
-- 有疑问：选「Question」。
+- 有疑问：选「Question」，也可以在[讨论区](https://github.com/wangkant/personagent/discussions)提问。
 - 安全问题：请通过[安全公告表单](https://github.com/wangkant/personagent/security/advisories/new)私下报告，不要发在公开的 issue 中。
 
-issue 中请勿包含 API Key 和令牌，粘贴的内容请先改掉其中的姓名和账号。提交 Bug report 之前，可以先在页面「应用」视图中点击「开始检查」（在终端中则运行 `personagent doctor`），并查看使用手册的[常见问题](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-CN.md#常见问题)，通常就能找到原因；机器人不回复时，请对照[机器人不发言](https://github.com/wangkant/personagent/blob/main/docs/deploy.zh-CN.md#机器人不发言)逐项排查。[SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md)（英文）中也列出了同样的途径。
+issue 中请勿包含 API Key 和令牌，粘贴的内容请先改掉其中的姓名和账号。回复失败时，本地页面中的聊天和终端中的 `personagent chat` 会尽量说明原因。提交 Bug report 之前，可以先在页面「应用」视图中点击「开始检查」（在终端中则运行 `personagent doctor`），并查看使用手册的[常见问题](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-CN.md#常见问题)，通常就能找到原因；点击「复制结果」可将检查结果复制为文字，直接粘贴到报告中。机器人不回复时，请对照[机器人不发言](https://github.com/wangkant/personagent/blob/main/docs/deploy.zh-CN.md#机器人不发言)逐项排查。「应用」视图中还有使用手册、问题表单和讨论区的链接。[SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md)（英文）中也列出了同样的途径。
 
 ## 许可证
 

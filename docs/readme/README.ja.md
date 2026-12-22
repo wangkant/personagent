@@ -18,10 +18,10 @@
 personagent はあなた自身のコンピューターで動き、保存する内容はすべてそのコンピューターに残ります。QQ、WeChat、Telegram、Discord とさらに 18 のプラットフォームのグループチャットと DM（ダイレクトメッセージ）、あなたのコンピューター上のウィンドウ、Claude Code や Codex などのコーディングアシスタントなど、普段使っている場所ならどこでも動きます。キャラクターは選ぶことも自分で書くこともでき、OpenAI 互換の任意のモデルで動作します。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.jpg" alt="ローカルページの「プラットフォーム連携」画面。スキャンまたはいくつかの値の貼り付けで連携できるプラットフォーム、折りたたまれた上級のプラットフォーム、参加できるコーディングアシスタントが表示されている" width="960">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/chat.jpg" alt="ローカルページのチャット。会話は例。キャラクターは短いメッセージに分けて答え、相手が食べないものを覚えている。サイドバーの一番上にキャラクターがあり、その下に「アクティビティ」「プラットフォーム連携」「練習」、下部に「アプリ」「キャラクターと設定」「終了」が並んでいる" width="960">
 </p>
 
-<p align="center"><em>「プラットフォーム連携」は、設定やキャラクターとのチャットと同じローカルページにあります。</em></p>
+<p align="center"><em>ローカルページのチャットです。会話は例として示しています。</em></p>
 
 ## personagent を選ぶ理由
 
@@ -47,7 +47,8 @@ Tavern キャラクターカードを 1 つのファイルとして取り込む�
 <td width="220" valign="top"><strong>記憶します。</strong></td>
 <td valign="top">
 チャットごとに独立した記憶を持ちます。再起動しても失われない最近のメッセージ、これまでの会話の要約、日付付きの出来事、人についてのメモで、これらを自ら最新の状態に保ちます。<br>
-記憶しているすべての内容はアクティビティビューに一覧表示され、どの項目も削除または復元できます。
+要約、出来事、メモはアクティビティビューに一覧表示され、どの項目も削除または復元できます。<br>
+キャラクターが認識したパスワード、ワンタイムコード、銀行カードの番号、中国の身分証番号が、メモとして保存されることはありません。ただし、メッセージ自体はそのチャットの記録に残り、設定を変えないかぎり 30 日間保持されます。
 </td>
 </tr>
 <tr>
@@ -84,10 +85,12 @@ OpenAI 互換の任意のモデルを使えます。OpenRouter の無料モデ�
 </td>
 </tr>
 <tr>
-<td width="220" valign="top"><strong>与えたツールを使います。</strong></td>
+<td width="220" valign="top"><strong>調べものをします。</strong></td>
 <td valign="top">
+確認が必要なことをメッセージで尋ねられると、返信する前にウェブを検索します。キーは不要です。Tavily のキーがあれば、検索がより安定します。<br>
+検索やツールから何も得られなかったときは、そのことがキャラクターに伝えられます。そのため、知っているかのように答えるのではなく、確認できなかったと言えます。<br>
 MCP サーバーの README にあるブロックを貼り付けると、キャラクターはそのサーバーのツールを通じて調べものや操作ができます。1 回の返信につき 1 つのツールを使い、自分の口調で答えます。<br>
-各ツールにはスイッチがあり、使用のきっかけにできる人を選べます。あなただけか、キャラクターが返信するすべての人です。
+各ツールにはスイッチがあり、使用のきっかけにできる人を選べます。あなただけか、キャラクターが返信するすべての人です。サーバーが破壊的と示しているツールは、あなただけが使用のきっかけにできます。
 </td>
 </tr>
 <tr>
@@ -131,11 +134,15 @@ personagent 自体は無料です。料金は、選んだモデルサービス�
 
 ローカルページで **プラットフォーム連携** を開きます。
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.jpg" alt="ローカルページの「プラットフォーム連携」画面。スキャンまたはいくつかの値の貼り付けで連携できるプラットフォーム、折りたたまれた上級のプラットフォーム、参加できるコーディングアシスタントが表示されている" width="960">
+</p>
+
 | ページ上の表示 | プラットフォーム | 必要なもの |
 |---|---|---|
 | スキャンで連携 | QQ、個人 WeChat | スマートフォン。WeChat のボットは DM のみ |
 | いくつかの値を貼り付け | Telegram、Discord、Matrix、Twitch、IRC、Zulip、VK、Stoat、KOOK、Feishu/Lark、DingTalk、Slack、WeCom AI ボット、Mattermost、Misskey | プラットフォームのコンソールで取得する値。どの値かはページに表示されます |
-| 上級 | WeCom アプリ、WeChat 公式アカウント、QQ Webhook、OneBot v11 (NapCat)、Satori | 公開アドレス、またはこのコンピューター上の他のソフトウェア |
+| 上級 | WeCom アプリ、WeChat 公式アカウント、QQ（Webhook）、OneBot v11（NapCat）、Satori | 公開アドレス、またはこのコンピューター上の他のソフトウェア |
 
 連携中のプラットフォームは personagent を起動するたびに再び起動します。スキャンで連携するプラットフォームと Telegram、Discord、Matrix、Twitch、IRC、Zulip、VK、Stoat とは personagent が直接連携し、それ以外は personagent がダウンロードしてバックグラウンドで動かす [AstrBot](https://github.com/AstrBotDevs/AstrBot) を経由します。ディスプレイのないサーバーでは、personagent が直接連携するこれらのプラットフォームと、ターミナルから `personagent connect <platform>` を使ってページと同じ手順と確認で連携でき、`personagent up` でブラウザーなしですべてを起動できます。プラットフォームごとの設定方法は[ユーザーガイド](https://github.com/wangkant/personagent/blob/main/docs/guide.ja.md#チャットに入れる)に、QQ をゼロから連携する詳しい手順は、[中国語版のデプロイガイド](https://github.com/wangkant/personagent/blob/main/docs/deploy.zh-CN.md)にのみ掲載しています。
 
@@ -173,7 +180,7 @@ personagent connect dsh
 
 ## アップデートとアンインストール
 
-PyPI に新しいバージョンが出ると、ページに通知と、インストール方法に合ったアップデートコマンドが表示されます。ターミナルでは `personagent doctor` が同じコマンドを表示します。pip の場合は `python -m pip install -U personagent` です。uvx の場合は何もインストールされていないので、`uvx personagent@latest` で新しいバージョンが起動します。ほかのインストール方法のコマンドは、ガイドの[インストール方法ごとの更新と削除](https://github.com/wangkant/personagent/blob/main/docs/guide.ja.md#インストール方法ごとの更新と削除)にあります。ほとんどのインストールでは、ページのアプリビューにある **更新して再起動** がこのコマンドを代わりに実行します。設定、キャラクター、学習内容、連携中のプラットフォームはそのまま引き継がれます。
+PyPI に新しいバージョンが出ると、ページに通知と、インストール方法に合ったアップデートコマンドが表示されます。ターミナルでは `personagent up`、`personagent chat`、`personagent doctor` が同じコマンドを表示します（ソースの ZIP の場合は、代わりにリリースページへのリンクを表示します）。pip の場合は `python -m pip install -U personagent` です。uvx の場合は何もインストールされていないので、`uvx personagent@latest` で新しいバージョンが起動します。ほかのインストール方法での更新のしかたは、ガイドの[インストール方法ごとの更新と削除](https://github.com/wangkant/personagent/blob/main/docs/guide.ja.md#インストール方法ごとの更新と削除)にあります。ほとんどのインストールでは、ページのアプリビューにある **更新して再起動** がこのコマンドを代わりに実行します。設定、キャラクター、学習内容、連携中のプラットフォームはそのまま引き継がれます。
 
 これらはすべて、プログラムとは別に personagent フォルダーに保存されています。personagent フォルダーは `~/personagent`（Windows では `C:\Users\<name>\personagent`）です。ただし、ソースの ZIP やクローンから実行する場合はそのフォルダー、`.env` と `persona.txt` がすでにあるフォルダーで起動した場合はそのフォルダー、`--home` または `AGENT_HOME` で指定した場合は指定したフォルダーになります。Docker では `personagent-data` ボリュームです。ページのアプリビューにある **データ** にこのフォルダーのパスが表示され、そこから開けます。削除するには、ガイドの[personagent を削除する](https://github.com/wangkant/personagent/blob/main/docs/guide.ja.md#personagent-を削除する)に従ってください。
 
@@ -196,10 +203,10 @@ personagent が保存するものはすべて、あなたのマシン上の 1 �
 - うまく動かない：**Bug report**。バージョン（`personagent --version`）、インストール方法、`personagent doctor` の出力を書いてください。インストールしていない場合は、どちらのコマンドも前に `uvx` を付けてください。
 - 返信の内容がおかしい：**Persona report**。返信の前の数件のメッセージ、返信そのもの、本来どう言うべきだったかを書いてください。
 - アイデアや、まだできないこと：**Feature request**。issue 1 件につき 1 つにしてください。
-- 質問：**Question**。
+- 質問：**Question**。[ディスカッション](https://github.com/wangkant/personagent/discussions)で尋ねることもできます。
 - セキュリティの問題：公開の issue には書かず、[アドバイザリのフォーム](https://github.com/wangkant/personagent/security/advisories/new)から非公開で報告してください。
 
-issue には API キーやトークンを書かず、貼り付ける内容に含まれる名前や ID は書き換えてください。Bug report の前に、ページのアプリビューにある **チェックを実行**（ターミナルでは `personagent doctor`）と、ガイドの[トラブルシューティング](https://github.com/wangkant/personagent/blob/main/docs/guide.ja.md#トラブルシューティング)を試すと、原因が分かることがよくあります。ボットが返信しないときの確認項目は[ボットが黙ったとき](https://github.com/wangkant/personagent/blob/main/docs/deploy.ja.md#ボットが黙ったとき)にあります。同じ窓口は [SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md)（英語）にもまとめてあります。
+issue には API キーやトークンを書かず、貼り付ける内容に含まれる名前や ID は書き換えてください。返信に失敗したときは、可能な場合、ローカルページのチャットと `personagent chat` に原因が表示されます。Bug report の前に、ページのアプリビューにある **チェックを実行**（ターミナルでは `personagent doctor`）と、ガイドの[トラブルシューティング](https://github.com/wangkant/personagent/blob/main/docs/guide.ja.md#トラブルシューティング)を試すと、原因が分かることがよくあります。そのあと **結果をコピー** を押すと、チェックの結果がコピーされ、そのまま報告に貼り付けられます。ボットが返信しないときの確認項目は[ボットが黙ったとき](https://github.com/wangkant/personagent/blob/main/docs/deploy.ja.md#ボットが黙ったとき)にあります。アプリビューには、ガイド、フォーム、ディスカッションへのリンクもあります。同じ窓口は [SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md)（英語）にもまとめてあります。
 
 ## ライセンス
 

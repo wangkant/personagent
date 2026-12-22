@@ -18,10 +18,10 @@
 personagent 在你自己的電腦上執行，儲存的所有內容都留在本機。它可在你使用的各處運作：QQ、微信、Telegram、Discord 及另外十八個平台的群組與私訊，你電腦上的視窗，以及 Claude Code、Codex 等程式設計助理。角色可選用現成的，也可自行撰寫；接上任何相容 OpenAI 的模型即可使用。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.zh-CN.jpg" alt="本機頁面的「連接平台」：可掃描連接或填寫幾項即可連接的平台、已收合的進階平台，以及可接入的程式設計助理" width="960">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/chat.zh-CN.jpg" alt="本機頁面中的聊天（範例對話）：角色以幾則短訊息作答，並記得對方不吃什麼。側邊欄最上方是角色，其下是「動態」、「連接平台」和「演練」，底部是「應用程式」、「角色與設定」和「結束」" width="960">
 </p>
 
-<p align="center"><em>「連接平台」、設定與角色聊天均位於同一個本機頁面中。</em></p>
+<p align="center"><em>本機頁面中的聊天，圖中為範例對話。</em></p>
 
 ## 為何選用
 
@@ -47,7 +47,8 @@ personagent 在你自己的電腦上執行，儲存的所有內容都留在本�
 <td width="220" valign="top"><strong>有記憶</strong></td>
 <td valign="top">
 每個聊天都有獨立的記憶：重新啟動後仍在的近期訊息、此前對話的摘要、附日期的事件，以及關於成員的事實，均由它自行保持最新。<br>
-它記住的全部內容都列在「動態」中，其中任何一項都可以刪除或還原。
+摘要、事件和事實都列在「動態」中，其中任何一項都可以刪除或還原。<br>
+能辨識出的密碼、一次性驗證碼、銀行卡號和中國大陸身分證號碼不會存為記憶；該聊天的紀錄中仍保留原訊息，除非你更改設定，否則保留 30 天。
 </td>
 </tr>
 <tr>
@@ -84,10 +85,12 @@ personagent 在你自己的電腦上執行，儲存的所有內容都留在本�
 </td>
 </tr>
 <tr>
-<td width="220" valign="top"><strong>使用你提供的工具</strong></td>
+<td width="220" valign="top"><strong>會查資料</strong></td>
 <td valign="top">
+訊息涉及需要查證的內容時，它會先搜尋網路再回覆。無須金鑰；填入 Tavily 金鑰後，搜尋更穩定。<br>
+搜尋或工具沒有傳回結果時，它會得知這一點，並可直說沒能查到，而不是裝作知道。<br>
 貼上 MCP 伺服器 README 中的設定，角色即可透過該伺服器的工具查詢資料或執行操作，每則回覆使用一個工具，並以自己的口吻回答。<br>
-每個工具都有開關，並可選擇誰能觸發使用：只有你，或角色回覆的任何人。
+每個工具都有開關，並可選擇誰能觸發使用：只有你，或角色回覆的任何人。伺服器標記為破壞性的工具只能由你觸發。
 </td>
 </tr>
 <tr>
@@ -131,11 +134,15 @@ personagent 本身免費。費用支付給你選擇的模型服務，依該服�
 
 在本機頁面開啟「連接平台」：
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.zh-CN.jpg" alt="本機頁面的「連接平台」：可掃描連接或填寫幾項即可連接的平台、已收合的進階平台，以及可接入的程式設計助理" width="960">
+</p>
+
 | 頁面分組 | 平台 | 需要準備的項目 |
 |---|---|---|
 | 掃描連接 | QQ、個人微信 | 手機。微信機器人僅限一對一聊天 |
 | 填寫幾項 | Telegram、Discord、Matrix、Twitch、IRC、Zulip、VK、Stoat、KOOK、飛書、釘釘、Slack、企業微信智慧機器人、Mattermost、Misskey | 從平台後台複製，頁面會註明需要複製的項目 |
-| 進階 | 企業微信應用、微信公眾號、QQ（Webhook）、OneBot v11（NapCat）、Satori | 公開網址，或本機的其他軟體 |
+| 進階 | 企業微信應用程式、微信公眾號、QQ（Webhook）、OneBot v11（NapCat）、Satori | 公開網址，或本機的其他軟體 |
 
 已連接的平台在此後每次啟動 personagent 時都會自動連線。掃描連接的平台，以及 Telegram、Discord、Matrix、Twitch、IRC、Zulip、VK 和 Stoat 由 personagent 直接連線；其餘平台透過它在背景下載並執行的 [AstrBot](https://github.com/AstrBotDevs/AstrBot) 接入。在沒有顯示器的伺服器上，可以在終端機中執行 `personagent connect <平台>`，連接上述十個平台中的任何一個，操作步驟和驗證方式與頁面相同；執行 `personagent up` 即可在不開啟瀏覽器的情況下全部啟動。各平台的設定方式請參閱[使用手冊](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-TW.md#接入聊天平台)；從頭接入 QQ 的步驟請參閱[部署教學](https://github.com/wangkant/personagent/blob/main/docs/deploy.zh-TW.md)。
 
@@ -173,7 +180,7 @@ personagent connect dsh
 
 ## 更新與解除安裝
 
-PyPI 上有新版本時，頁面會顯示提示，並列出與你的安裝方式對應的更新指令；在終端機中，`personagent doctor` 也會顯示這行指令。以 pip 安裝時，指令為 `python -m pip install -U personagent`；使用 uvx 時並未安裝任何東西，執行 `uvx personagent@latest` 即可啟動新版本。其他安裝方式的更新指令請見使用手冊的[各安裝方式的更新與解除安裝](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-TW.md#各安裝方式的更新與解除安裝)。對於大多數安裝方式，頁面「應用程式」檢視中的「更新並重新開啟」可代為執行。設定、角色、學到的內容和已連接的平台都會保留。
+PyPI 上有新版本時，頁面會顯示提示，並列出與你的安裝方式對應的更新指令；在終端機中，`personagent up`、`personagent chat` 和 `personagent doctor` 也會顯示這行指令（使用原始碼 ZIP 時則顯示發布頁面的連結）。以 pip 安裝時，指令為 `python -m pip install -U personagent`；使用 uvx 時並未安裝任何東西，執行 `uvx personagent@latest` 即可啟動新版本。其他安裝方式的更新方法請見使用手冊的[各安裝方式的更新與解除安裝](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-TW.md#各安裝方式的更新與解除安裝)。對於大多數安裝方式，頁面「應用程式」檢視中的「更新並重新開啟」可代為執行。設定、角色、學到的內容和已連接的平台都會保留。
 
 這些內容都存放在 personagent 資料夾中，與程式本身分開。personagent 資料夾是 `~/personagent`（Windows 上為 `C:\Users\你的使用者名稱\personagent`），以下情況除外：從原始碼 ZIP 或複本執行時，就是該資料夾本身；在已包含 `.env` 和 `persona.txt` 的資料夾中啟動時，使用該資料夾；以 `--home` 或 `AGENT_HOME` 指定時，使用指定的資料夾。使用 Docker 時，它是 `personagent-data` 磁碟區。頁面「應用程式」檢視中的「你的資料」會顯示這個資料夾的路徑，並可直接開啟。如需解除安裝，請依照使用手冊中的[解除安裝 personagent](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-TW.md#解除安裝-personagent)操作。
 
@@ -196,10 +203,10 @@ personagent 儲存的所有內容都位於你自己電腦上的一個 personagen
 - 功能無法正常運作：選「Bug report」。請寫明版本（`personagent --version`）、安裝方式，並附上 `personagent doctor` 的輸出。未安裝時，請在這兩行指令前加上 `uvx`。
 - 角色說錯了話：選「Persona report」。請附上回覆之前的幾則訊息、回覆本身，以及它原本該怎麼說。
 - 有想法，或希望新增某項功能：選「Feature request」，每個 issue 只寫一項。
-- 有疑問：選「Question」。
+- 有疑問：選「Question」，也可以在[討論區](https://github.com/wangkant/personagent/discussions)提問。
 - 安全性問題：請透過[安全性公告表單](https://github.com/wangkant/personagent/security/advisories/new)私下回報，不要發在公開的 issue 中。
 
-issue 中請勿包含 API 金鑰和權杖，貼上的內容請先改掉其中的姓名和帳號。提交 Bug report 之前，可以先在頁面「應用程式」檢視中點選「開始檢查」（在終端機中則執行 `personagent doctor`），並查看使用手冊的[常見問題](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-TW.md#常見問題)，通常就能找到原因；機器人沒有回應時，請對照[機器人未回覆](https://github.com/wangkant/personagent/blob/main/docs/deploy.zh-TW.md#機器人未回覆)逐項檢查。[SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md)（英文）也列出了同樣的管道。
+issue 中請勿包含 API 金鑰和權杖，貼上的內容請先改掉其中的姓名和帳號。回覆失敗時，本機頁面中的聊天和終端機中的 `personagent chat` 會盡量說明原因。提交 Bug report 之前，可以先在頁面「應用程式」檢視中點選「開始檢查」（在終端機中則執行 `personagent doctor`），並查看使用手冊的[常見問題](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-TW.md#常見問題)，通常就能找到原因；之後點選「複製結果」，即可複製檢查結果，直接貼到回報中。機器人沒有回應時，請對照[機器人未回覆](https://github.com/wangkant/personagent/blob/main/docs/deploy.zh-TW.md#機器人未回覆)逐項檢查。「應用程式」檢視中還有使用手冊、問題表單和討論區的連結。[SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md)（英文）也列出了同樣的管道。
 
 ## 授權條款
 

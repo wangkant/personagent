@@ -15,13 +15,13 @@
 
 *Dies ist eine Übersetzung der englischen README, die maßgeblich ist und aktueller sein kann.*
 
-personagent läuft auf Ihrem eigenen Computer und bewahrt alles, was es speichert, dort auf. Er läuft überall dort, wo Sie ihn brauchen: in Gruppenchats und Einzelchats auf QQ, WeChat, Telegram, Discord und achtzehn weiteren Plattformen, in einem Fenster auf Ihrem Rechner und in Programmierassistenten wie Claude Code und Codex. Seine Persönlichkeit wählen Sie aus oder schreiben sie selbst, und er läuft mit einem beliebigen OpenAI-kompatiblen Modell.
+personagent läuft auf Ihrem eigenen Computer und bewahrt alles, was er speichert, dort auf. Er läuft überall dort, wo Sie ihn brauchen: in Gruppenchats und Einzelchats auf QQ, WeChat, Telegram, Discord und achtzehn weiteren Plattformen, in einem Fenster auf Ihrem Rechner und in Programmierassistenten wie Claude Code und Codex. Seine Persönlichkeit wählen Sie aus oder schreiben sie selbst, und er läuft mit einem beliebigen OpenAI-kompatiblen Modell.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.jpg" alt="Die Ansicht Plattformen verbinden der lokalen Seite: die Plattformen, die per Scan oder mit einigen eingefügten Werten verbunden werden, die eingeklappten erweiterten Plattformen und die Programmierassistenten, denen die Figur beitreten kann" width="960">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/chat.jpg" alt="Der Chat auf der lokalen Seite mit einer Beispielunterhaltung: Die Figur antwortet in kurzen, einzelnen Nachrichten und erinnert sich daran, was die Person nicht isst. In der Seitenleiste steht oben die Figur, darunter Aktivität, Plattformen verbinden und Übung, unten App, Figur &amp; Einstellungen und Beenden" width="960">
 </p>
 
-<p align="center"><em>Plattformen verbinden, auf derselben lokalen Seite wie Einrichtung und Chat mit der Figur.</em></p>
+<p align="center"><em>Der Chat auf der lokalen Seite mit einer Beispielunterhaltung.</em></p>
 
 ## Warum personagent
 
@@ -47,7 +47,8 @@ Wenn Sie es aktivieren, beginnt er nach längerer Stille selbst ein Gespräch un
 <td width="220" valign="top"><strong>Er merkt sich Dinge.</strong></td>
 <td valign="top">
 Jeder Chat hat sein eigenes Gedächtnis: letzte Nachrichten, die einen Neustart überstehen, eine Zusammenfassung des bisherigen Gesprächs, datierte Ereignisse und Fakten über Personen, die er selbst aktuell hält.<br>
-Alles, was er sich merkt, steht in der Ansicht <strong>Aktivität</strong>; jeder Eintrag dort lässt sich vergessen oder zurückholen.
+Die Zusammenfassung, die Ereignisse und die Fakten stehen in der Ansicht <strong>Aktivität</strong>; jeder Eintrag dort lässt sich vergessen oder zurückholen.<br>
+Passwörter, Einmalcodes, Bankkartennummern und chinesische Ausweisnummern, die er als solche erkennt, werden nie als Notizen gespeichert; das Chatprotokoll enthält die Nachricht weiterhin, und zwar 30 Tage lang, sofern Sie das nicht ändern.
 </td>
 </tr>
 <tr>
@@ -84,10 +85,12 @@ Eine Zeile installiert ihn mitsamt eigenem Python, auch auf einem Computer, auf 
 </td>
 </tr>
 <tr>
-<td width="220" valign="top"><strong>Er nutzt die Werkzeuge, die Sie ihm geben.</strong></td>
+<td width="220" valign="top"><strong>Er schlägt Dinge nach.</strong></td>
 <td valign="top">
+Fragt eine Nachricht nach etwas, das er überprüfen sollte, sucht er im Web, bevor er antwortet. Ein Schlüssel ist nicht nötig; ein Tavily-Schlüssel macht die Suche zuverlässiger.<br>
+Liefert eine Suche oder ein Werkzeug nichts zurück, wird ihm das mitgeteilt, und er kann sagen, dass er es nicht überprüfen konnte, statt zu antworten, als wüsste er es.<br>
 Fügen Sie den Block aus dem README eines MCP-Servers ein, und die Figur kann über die Werkzeuge dieses Servers Dinge nachschlagen oder handeln, ein Werkzeug pro Antwort, und antwortet dabei mit ihrer eigenen Stimme.<br>
-Jedes Werkzeug hat einen Schalter und eine Auswahl, wer seine Verwendung auslösen darf: nur Sie oder jeder, dem die Figur antwortet.
+Jedes Werkzeug hat einen Schalter und eine Auswahl, wer seine Verwendung auslösen darf: nur Sie oder jeder, dem die Figur antwortet. Ein Werkzeug, das sein Server als destruktiv kennzeichnet, bleibt allein Ihnen vorbehalten.
 </td>
 </tr>
 <tr>
@@ -131,6 +134,10 @@ personagent ist kostenlos. Sie bezahlen den gewählten Modelldienst zu dessen ei
 
 Öffnen Sie **Plattformen verbinden** auf der lokalen Seite:
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.jpg" alt="Die Ansicht Plattformen verbinden der lokalen Seite: die Plattformen, die per Scan oder mit einigen eingefügten Werten verbunden werden, die eingeklappten erweiterten Plattformen und die Programmierassistenten, denen die Figur beitreten kann" width="960">
+</p>
+
 | Auf der Seite | Plattformen | Voraussetzung |
 |---|---|---|
 | Per Scan verbinden | QQ, persönliches WeChat | Ihr Smartphone. WeChat-Bots erhalten nur Einzelchats |
@@ -173,7 +180,7 @@ personagent connect dsh
 
 ## Aktualisieren und deinstallieren
 
-Wenn auf PyPI eine neuere Version verfügbar ist, zeigt die Seite einen Hinweis mit dem Update-Befehl, der zu Ihrer Installationsart passt, und im Terminal gibt `personagent doctor` ihn aus. Mit pip ist das `python -m pip install -U personagent`; mit uvx ist nichts installiert, und `uvx personagent@latest` startet die neue Version. Den Befehl für jede andere Installationsart nennt das Benutzerhandbuch unter [Aktualisieren und entfernen, je nach Installationsweg](https://github.com/wangkant/personagent/blob/main/docs/guide.de.md#aktualisieren-und-entfernen-je-nach-installationsweg). Bei den meisten Installationen führt **Aktualisieren und neu öffnen** in der Ansicht **App** der Seite diesen Befehl für Sie aus. Einstellungen, Figur, Gelerntes und verbundene Apps bleiben erhalten.
+Wenn auf PyPI eine neuere Version verfügbar ist, zeigt die Seite einen Hinweis mit dem Update-Befehl, der zu Ihrer Installationsart passt, und im Terminal geben `personagent up`, `personagent chat` und `personagent doctor` ihn aus (beim Quellcode-ZIP stattdessen einen Link zur Release-Seite). Mit pip ist das `python -m pip install -U personagent`; mit uvx ist nichts installiert, und `uvx personagent@latest` startet die neue Version. Wie Sie bei jeder anderen Installationsart aktualisieren, beschreibt das Benutzerhandbuch unter [Aktualisieren und entfernen, je nach Installationsweg](https://github.com/wangkant/personagent/blob/main/docs/guide.de.md#aktualisieren-und-entfernen-je-nach-installationsweg). Bei den meisten Installationen führt **Aktualisieren und neu öffnen** in der Ansicht **App** der Seite diesen Befehl für Sie aus. Einstellungen, Figur, Gelerntes und verbundene Apps bleiben erhalten.
 
 All das liegt getrennt vom Programm im personagent-Ordner. Das ist `~/personagent` (unter Windows `C:\Users\<name>\personagent`), außer Sie starten personagent aus einem Quellcode-ZIP oder einem Klon (dann ist es dieser Ordner), starten es in einem Ordner, der bereits `.env` und `persona.txt` enthält, oder geben mit `--home` oder `AGENT_HOME` einen anderen an. In Docker ist es das Volume `personagent-data`. **Ihre Daten** in der Ansicht **App** der Seite zeigt den Pfad des Ordners und öffnet ihn. Um personagent zu entfernen, folgen Sie [personagent entfernen](https://github.com/wangkant/personagent/blob/main/docs/guide.de.md#personagent-entfernen) im Benutzerhandbuch.
 
@@ -196,10 +203,10 @@ Fehlerberichte, Fragen und Ideen sind willkommen, auch kleine. Für jedes Anlieg
 - Etwas funktioniert nicht: **Bug report**. Geben Sie die Version (`personagent --version`), die Installationsart und die Ausgabe von `personagent doctor` an. Wenn Sie personagent nicht installiert haben, stellen Sie beiden Befehlen `uvx` voran.
 - Die Figur hat etwas Falsches gesagt: **Persona report**. Geben Sie die wenigen Nachrichten vor der Antwort, die Antwort selbst und das an, was sie hätte sagen sollen.
 - Eine Idee oder etwas, das personagent noch nicht kann: **Feature request**, eine pro Issue.
-- Eine Frage: **Question**.
+- Eine Frage: **Question**, oder fragen Sie in den [Diskussionen auf GitHub](https://github.com/wangkant/personagent/discussions).
 - Ein Sicherheitsproblem: Melden Sie es vertraulich über [das Advisory-Formular](https://github.com/wangkant/personagent/security/advisories/new), nicht in einem öffentlichen Issue.
 
-Nehmen Sie keine API-Schlüssel oder Tokens in ein Issue auf, und ändern Sie Namen und IDs in allem, was Sie einfügen. Vor einem Bug report nennen **Prüfung starten** in der Ansicht **App** der Seite (im Terminal `personagent doctor`) und die [Fehlerbehebung](https://github.com/wangkant/personagent/blob/main/docs/guide.de.md#fehlerbehebung) im Benutzerhandbuch oft schon die Ursache, und [Wenn der Bot verstummt](https://github.com/wangkant/personagent/blob/main/docs/deploy.de.md#wenn-der-bot-verstummt) ist die Checkliste für einen Bot, der nicht antwortet. [SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md) (Englisch) nennt dieselben Wege.
+Nehmen Sie keine API-Schlüssel oder Tokens in ein Issue auf, und ändern Sie Namen und IDs in allem, was Sie einfügen. Wenn eine Antwort fehlschlägt, nennen der Chat auf der lokalen Seite und `personagent chat` die Ursache, soweit möglich. Vor einem Bug report nennen **Prüfung starten** in der Ansicht **App** der Seite (im Terminal `personagent doctor`) und die [Fehlerbehebung](https://github.com/wangkant/personagent/blob/main/docs/guide.de.md#fehlerbehebung) im Benutzerhandbuch oft schon die Ursache, und **Ergebnis kopieren** kopiert anschließend, was die Prüfung ergeben hat, sodass Sie es in den Bericht einfügen können. [Wenn der Bot verstummt](https://github.com/wangkant/personagent/blob/main/docs/deploy.de.md#wenn-der-bot-verstummt) ist die Checkliste für einen Bot, der nicht antwortet. Die Ansicht **App** verlinkt außerdem das Benutzerhandbuch, die Formulare und die Diskussionen auf GitHub. [SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md) (Englisch) nennt dieselben Wege.
 
 ## Lizenz
 
