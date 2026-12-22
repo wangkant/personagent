@@ -98,6 +98,14 @@ def _no_update_check(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_real_coding_agents(tmp_path_factory: pytest.TempPathFactory,
+                           monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reads or writes the developer's own Claude Code, Codex or DSH settings."""
+    for name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "DSH_HOME"):
+        monkeypatch.setenv(name, str(tmp_path_factory.getbasetemp() / name.lower()))
+
+
+@pytest.fixture(autouse=True)
 def _same_on_every_machine(monkeypatch: pytest.MonkeyPatch) -> None:
     """English output whatever the system language, and no waiting on the
     disk: no test checks that a write was flushed."""
