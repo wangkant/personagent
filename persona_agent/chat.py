@@ -38,7 +38,7 @@ import httpx
 
 from persona_agent import access, candidates, channels, decision_log, evidence, home, langs, paths, promotion
 from persona_agent.access import ADMIN_MODE
-from persona_agent.agent import Agent, PersonaCardDamaged
+from persona_agent.agent import Agent, PersonaCardError
 from persona_agent.connector import ConnectorSink, current_sink
 from persona_agent.decision import (GATED_MODES, ONLY_WHEN_CALLED, choose_group_mode,
                                     is_pass_sentinel, pacing_skip)
@@ -1320,7 +1320,7 @@ def build_agent(lang: str, trigger: int) -> tuple[Agent, Path]:
             # The damaged file is the trial's own copy, never the live memory.
             print(memory_admin.damaged_sentence(error, trial=state), file=sys.stderr)
             raise SystemExit(1) from None
-        except PersonaCardDamaged as error:
+        except PersonaCardError as error:
             # The card is in the home folder: clearing the trial would not mend it.
             print(text_for(lang)["card_damaged"].format(
                 path=error.path, why=clip(error.cause, 80)), file=sys.stderr)

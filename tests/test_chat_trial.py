@@ -1009,7 +1009,7 @@ def test_an_env_file_that_is_not_utf8_is_one_sentence(tmp: Path, monkeypatch, ca
         shipped.load_env()
     err = capsys.readouterr().err
     assert stop.value.code == 2
-    assert err == (f"personagent: {env} is not saved as UTF-8, so its settings cannot be "
+    assert err == (f"personagent: {env} is not saved as UTF-8, so it cannot be "
                    "read. Save it as UTF-8 and run again.\n")
     assert "sk-test" not in err
     # The commands that read the file line by line, without `load_env`.

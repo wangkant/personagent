@@ -506,7 +506,7 @@ def test_an_env_file_that_is_not_utf8_is_said_in_the_dialog(tmp_path, monkeypatc
     finally:
         monkeypatch.undo()
     log.close()
-    assert said == [f"personagent: {tmp_path / '.env'} is not saved as UTF-8, so its settings "
+    assert said == [f"personagent: {tmp_path / '.env'} is not saved as UTF-8, so it "
                     "cannot be read. Save it as UTF-8 and run again."]
     assert (tmp_path / "runtime" / "desktop" / "app.log").read_text(encoding="utf-8").strip() == said[0]
 

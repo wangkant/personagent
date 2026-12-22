@@ -55,7 +55,7 @@ from .views import DataViews
 logger = logging.getLogger("agent")
 
 
-class PersonaCardDamaged(ValueError):
+class PersonaCardError(ValueError):
     """The persona card cannot be read as JSON; `path` is the file to correct."""
 
     def __init__(self, path: Path, cause: BaseException) -> None:
@@ -74,7 +74,7 @@ def _load_persona_card() -> Optional[dict]:
         return json.loads(card_path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as error:
         # A file people edit by hand: name it, where the bare JSON error names none.
-        raise PersonaCardDamaged(card_path, error) from None
+        raise PersonaCardError(card_path, error) from None
 
 
 def _card_aliases(card: Optional[dict]) -> tuple[str, ...]:

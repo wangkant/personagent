@@ -310,7 +310,7 @@ class Workspace:
             known = sw.provider_for_base(values.get("LLM_BASE_URL", ""))
             installation = AstrBotInstallation(self.home)
             card = self.home / "persona.txt"
-            origin = sw.shipped_persona(card.read_text(encoding="utf-8")) if card.is_file() else None
+            origin = sw.shipped_persona(card.read_text(encoding="utf-8", errors="replace")) if card.is_file() else None
             job = dict(self.job)
             via_astrbot = conn.connected(installation.root / "data")
             stored = direct_base.load_credentials(self.home)

@@ -92,7 +92,7 @@ def _missing_home() -> str:
 
 
 def _refusal_status(command: str) -> int:
-    """What `command` exits with when .env cannot be read."""
+    """What `command` exits with when .env or persona.txt cannot be read."""
     if command == "hook":
         return 1  # a Stop hook's 2 would keep the coding agent from stopping
     if command == "up":

@@ -51,17 +51,18 @@ FROM_ENV_FILE: set[str] = set()
 
 
 def env_problem(home: Path) -> str:
-    """Why <home>/.env cannot be read as text, or '' when it can or is absent.
+    """Which of the two files people edit, .env and persona.txt, cannot be read as text, or ''.
 
     Windows PowerShell's `>` and Notepad's "Unicode" write UTF-16. In plain
-    English: the language to say it in is a setting in this same file."""
-    try:
-        (home / ".env").read_text(encoding="utf-8")
-    except UnicodeDecodeError:
-        return (f"personagent: {home / '.env'} is not saved as UTF-8, so its settings "
-                "cannot be read. Save it as UTF-8 and run again.")
-    except OSError:
-        pass
+    English: the language to say it in is a setting in .env."""
+    for path in (home / ".env", home / "persona.txt"):
+        try:
+            path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            return (f"personagent: {path} is not saved as UTF-8, so it cannot be read. "
+                    "Save it as UTF-8 and run again.")
+        except OSError:
+            pass
     return ""
 
 

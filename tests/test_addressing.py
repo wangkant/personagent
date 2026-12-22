@@ -86,7 +86,7 @@ def test_a_card_that_is_not_json_names_its_file(tmp, monkeypatch) -> None:
     card.write_text('{"aliases": ["Lu",]}', encoding="utf-8")
     monkeypatch.setattr(agent_module, "ROOT", tmp)
     monkeypatch.setenv("PERSONA_CARD_FILE", "persona.card.json")
-    with pytest.raises(agent_module.PersonaCardDamaged) as stop:
+    with pytest.raises(agent_module.PersonaCardError) as stop:
         isolated_agent(tmp / "state", qq_bot_id="1", persona_name="Luna",
                        qq_onebot_url=CLOSED_ONEBOT_URL)
     check("the file to correct is named", stop.value.path == card

@@ -21,6 +21,10 @@ PRIVATE_FILE_MODE = 0o600
 DEFAULT_LOCK_TIMEOUT_SEC = 30.0
 DEFAULT_WARNING_BYTES = 50_000_000
 
+# On Windows mkstemp retries all but forever in a folder that refuses new files
+# (gh-66305); newer Python has this same limit.
+tempfile.TMP_MAX = 20
+
 _T = TypeVar("_T")
 
 
