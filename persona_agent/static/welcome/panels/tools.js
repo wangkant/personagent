@@ -244,6 +244,8 @@ PA.strings({
   }
 
   async function load() {
+    // The first answer can take seconds: until then the box says that it is loading.
+    if (!data && !root.childElementCount) render();
     try {
       take(await PA.api("tools"));
       loadError = false;

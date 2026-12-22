@@ -359,7 +359,7 @@ def test_the_callback_answers_in_the_page_s_language(page, openrouter, monkeypat
     back = openrouter.approve(_start(client, pageLang="ja")["url"])
     done = _back(client, {"code": back["code"], "state": back["state"]})
     # The catalog's sentence, escaped; a sentence it lacks stays English.
-    assert "&lt;b&gt;サインイン&lt;/b&gt;完了" in done.text and '<html lang="ja">' in done.text
+    assert "&lt;b&gt;サインイン&lt;/b&gt;完了" in done.text and '<html lang="ja" data-theme="light">' in done.text
     assert "You can close this tab" in done.text
     assert "<script" not in done.text
 
@@ -369,7 +369,7 @@ def test_a_language_without_a_catalog_and_a_name_that_is_no_language_get_english
 
     assert signin._catalog("../../secrets") == {}
     assert signin._catalog("xx") == {}
-    assert "Signed in with OpenRouter" in signin.page("xx", "") and '<html lang="en">' in signin.page("xx", "")
+    assert "Signed in with OpenRouter" in signin.page("xx", "") and '<html lang="en" data-theme="light">' in signin.page("xx", "")
 
 
 def test_every_page_language_has_the_callback_page_s_sentences() -> None:

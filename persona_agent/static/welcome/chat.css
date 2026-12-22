@@ -1,0 +1,739 @@
+/* personagent's own copy of the chat of Mibo, the same author's newer app: derived from Mibo's
+   static/welcome/chat.css at commit ef02e7b2 and kept here, so the two may differ. The thread, the
+   composer and the empty start are here, and welcome.js writes their markup. What Mibo's chat has and
+   personagent's does not (Markdown, attachments, cards, a queue, a stop button) is left out. */
+/* The chat, calm: a 712px reading column on the canvas. The character's words
+   run without bubbles beside a small face, its name once per run; the
+   person's sit in soft bubbles on the right. Tokens are app.css's. */
+#chat-view {
+  /* The thread scrolls, not the page; in a low window with a list open over the message box the page does
+     too, or the end of that list is out of reach. */
+  overflow: hidden auto;
+  display: flex;
+  flex-direction: column;
+  /* The thread scrolls inside this page and fills it: the width and padding the other pages take (.page) are
+     not the chat's. */
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  background: var(--pa-canvas);
+  /* The chat lays itself out by its own width, not the window's (the @container chat rules below). */
+  container: chat / inline-size;
+}
+/* The thread has a fade of its own at its top edge (.chat-scroll::before), inside what scrolls. The one the stage
+   lays over the top of every page (app.css, .stage::before) is on the same 16px, so while the chat shows it is
+   not drawn: two of them made one steeper fade. */
+.stage:has(> #chat-view:not([hidden]))::before {
+  content: none;
+}
+.chat {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--pa-fs-lg);
+  line-height: 1.6;
+}
+.chat-col {
+  width: 100%;
+  max-width: var(--pa-col);
+  margin: 0 auto;
+  padding: 0 var(--pa-s6);
+}
+
+.chat-scroll {
+  flex: 1;
+  /* A strip of the thread stays in the lowest window. */
+  min-height: 48px;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+}
+/* Content slides softly under the bar: a fade of the canvas laid over the top edge. A mask on the scroller did the
+   same but had the browser draw the whole thread anew at every scroll position, its letters at part-pixel heights,
+   so text thickened while it moved and thinned when it stopped. */
+.chat-scroll::before {
+  content: "";
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: block;
+  height: 16px;
+  margin-bottom: -16px;
+  background: linear-gradient(to bottom, var(--pa-canvas), transparent);
+  pointer-events: none;
+}
+.chat-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+.chat-scroll::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 10px;
+  background: var(--pa-line-strong) padding-box;
+}
+.chat-thread {
+  padding-top: var(--pa-s2);
+  padding-bottom: var(--pa-s8);
+}
+.chat-messages {
+  display: flow-root;
+}
+
+/* ---- The line saying that older messages are not shown */
+.chat-trimmed {
+  display: flex;
+  align-items: center;
+  gap: var(--pa-s4);
+  margin: var(--pa-s10) 0 var(--pa-s8);
+  color: var(--pa-muted);
+  font-size: var(--pa-fs-xs);
+  font-weight: 500;
+  letter-spacing: calc(0.04em * var(--pa-track));
+  white-space: nowrap;
+}
+.chat-trimmed::before,
+.chat-trimmed::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--pa-line);
+}
+.chat-messages > .chat-trimmed:first-child {
+  margin-top: var(--pa-s4);
+}
+/* A whole sentence: in a narrow chat it takes a second line. */
+.chat-trimmed {
+  line-height: 1.5;
+  text-align: center;
+  white-space: normal;
+}
+
+/* ---- The character: a run of its messages, its face beside the first line */
+.ai {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: var(--pa-s4);
+  margin-bottom: var(--pa-s8);
+}
+.ai-face {
+  width: 28px;
+  height: 28px;
+  margin-top: -2px;
+}
+/* The face is the page's own avatar (welcome.css, .avatar), so its portrait keeps blinking and talking; here it
+   is the run's size, cropped to the face as the page's other small portraits are. */
+.ai-face.avatar {
+  width: 28px;
+  height: 28px;
+  font-size: var(--pa-fs-sm);
+  font-weight: 500;
+}
+.ai-face.avatar:not(.still) .sprite {
+  inset: auto;
+  left: -22%;
+  top: -10%;
+  width: 144%;
+  height: 144%;
+}
+.ai-body {
+  min-width: 0;
+}
+.ai-meta {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pa-s2);
+  margin-bottom: 2px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+.ai-name {
+  overflow: hidden;
+  color: var(--pa-muted);
+  font-size: var(--pa-fs-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.line + .line {
+  margin-top: var(--pa-s3);
+}
+/* Plain text, exactly as it was written: no Markdown is read here. */
+.say {
+  margin: 0;
+  color: var(--pa-text);
+  font-size: var(--pa-fs-lg);
+  line-height: 1.75;
+  letter-spacing: calc(0.01em * var(--pa-track));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.line.arrived {
+  animation: chat-in var(--pa-t-slow) var(--pa-ease);
+}
+@keyframes chat-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.pic {
+  display: inline-block;
+  max-width: min(100%, 360px);
+  overflow: hidden;
+  border: 1px solid var(--pa-line);
+  border-radius: var(--pa-r-md);
+  background: var(--pa-sunken);
+}
+.pic img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+}
+.pic.loading {
+  width: 240px;
+  height: 160px;
+}
+.pic.gone {
+  padding: 8px 14px;
+  color: var(--pa-muted);
+  font-size: var(--pa-fs-sm);
+}
+/* The pictures a character sends here are stickers, often with nothing behind the drawing: once one has loaded
+   it stands on the canvas itself, without the plate and line Mibo puts round a photograph. The plate stays
+   while it loads and when it is gone. */
+.pic:not(.loading):not(.gone) {
+  border: 0;
+  background: none;
+}
+/* The typing mark: three dots where the next words will be. Named by their line: an avatar's own dots (welcome.css,
+   .avatar .dots) are another mark and keep their look. */
+.line.typing {
+  height: 28px;
+  display: flex;
+  align-items: center;
+}
+.line.typing .dots {
+  display: inline-flex;
+  gap: 5px;
+}
+.line.typing .dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pa-faint);
+  opacity: 1;
+  animation: chat-dot 1.2s infinite ease-in-out;
+}
+.line.typing .dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.line.typing .dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes chat-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+/* ---- The person: soft bubbles on the right */
+.me {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: 0 0 var(--pa-s8) var(--pa-s12);
+}
+.bubble {
+  max-width: min(100%, 520px);
+  padding: 10px 16px;
+  border-radius: 18px;
+  background: var(--pa-bubble);
+  color: var(--pa-bubble-ink);
+  font-size: var(--pa-fs-lg);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.bubble-text {
+  white-space: pre-wrap;
+}
+.me.unanswered .bubble {
+  opacity: 0.55;
+}
+.msg-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  color: var(--pa-error);
+  font-size: var(--pa-fs-xs);
+  font-weight: 500;
+}
+/* Sent through a coding assistant: said quietly under the message, not a fault. */
+.msg-mark.via {
+  display: block;
+  margin-top: 2px;
+  color: var(--pa-faint);
+  font-size: var(--pa-fs-xs);
+  font-weight: 400;
+}
+/* Why it went unanswered, said quietly under it. */
+.notice {
+  margin: calc(-1 * var(--pa-s5)) 0 var(--pa-s8) 44px;
+  padding: 12px 14px;
+  border: 1px solid var(--pa-red200);
+  border-radius: var(--pa-r-md);
+  background: var(--pa-error-soft);
+  color: var(--pa-text);
+  font-size: var(--pa-fs-md);
+  line-height: var(--pa-lh);
+}
+/* The page's own word (the character chose not to reply): said, not a fault. */
+.notice.plain {
+  border-color: var(--pa-line);
+  background: var(--pa-sunken);
+  color: var(--pa-muted);
+}
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pa-s2);
+  margin-top: 10px;
+}
+
+/* ---- The composer: two rows at rest, growing with the text; the memory commands and send on a row below */
+/* The composer rests 28px off the window's bottom; the hint lives in that room. */
+.chat-dock {
+  flex: none;
+  position: relative;
+  padding-bottom: 28px;
+}
+.chat-dock::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 10px;
+  bottom: 100%;
+  height: 40px;
+  background: linear-gradient(to bottom, transparent, var(--pa-canvas) 85%);
+  pointer-events: none;
+}
+.chat-composer {
+  position: relative;
+  border: 1px solid var(--pa-line-strong);
+  border-radius: var(--pa-r-2xl);
+  background: var(--pa-surface);
+  box-shadow: var(--pa-shadow-composer);
+  cursor: text;
+  transition:
+    border-color var(--pa-t-fast),
+    box-shadow var(--pa-t-fast);
+}
+.chat-composer:hover {
+  border-color: color-mix(in srgb, var(--pa-line-strong) 75%, var(--pa-muted));
+}
+/* Focus is said by the border alone; the shadow stays the resting one. */
+.chat-composer:focus-within {
+  border-color: var(--pa-n300);
+}
+/* A contrast theme draws every border in one colour, so there the focus takes a line of its own. */
+@media (forced-colors: active) {
+  .chat-composer:focus-within {
+    outline: 2px solid;
+  }
+}
+.chat-input {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 62px;
+  max-height: 220px;
+  margin: 0;
+  padding: 14px 20px 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  resize: none;
+  overflow-y: hidden;
+  background: transparent;
+  box-shadow: none;
+  color: var(--pa-ink);
+  font-size: var(--pa-fs-lg);
+  line-height: 24px;
+}
+/* The box around it is the field: the looks welcome.css gives a field of its own, pointed at or focused, stay off. */
+.chat-composer .chat-input:hover,
+.chat-composer .chat-input:focus,
+.chat-composer .chat-input:focus-visible {
+  border: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+}
+/* Grown past its height: the lines scrolling up fade before the box's top edge. */
+.chat-input.scrolls {
+  overflow-y: auto;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 2px, #000 16px);
+  mask-image: linear-gradient(to bottom, transparent 2px, #000 16px);
+}
+.chat-input::placeholder {
+  color: var(--pa-faint);
+}
+/* The memory commands' button on the left, send on the right. */
+.chat-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pa-s1);
+  padding: 4px 10px 10px;
+}
+.chat-send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--pa-send);
+  color: var(--pa-send-ink);
+  transition:
+    background var(--pa-t-fast),
+    color var(--pa-t-fast),
+    transform var(--pa-t-fast);
+}
+.chat-send:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.chat-send:active:not(:disabled) {
+  transform: scale(0.95);
+}
+/* Nothing to send yet: the quiet fill says so, at full strength (welcome.css dims the page's other buttons). */
+.chat-composer .chat-send:disabled {
+  background: var(--pa-sunken);
+  color: var(--pa-faint);
+  cursor: default;
+  opacity: 1;
+}
+.chat-send .i {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.25;
+}
+/* The keys, said only while the box has the focus. */
+.chat-hint {
+  height: 16px;
+  margin: var(--pa-s2) 0 0;
+  color: var(--pa-muted);
+  font-size: var(--pa-fs-xs);
+  line-height: 16px;
+  letter-spacing: calc(0.02em * var(--pa-track));
+  text-align: center;
+  user-select: none;
+  opacity: 0;
+  transition: opacity var(--pa-t-fast);
+}
+.chat-compose:focus-within .chat-hint {
+  opacity: 1;
+}
+/* In the dock the hint sits in the bottom padding, so focus never moves the thread under the pointer. */
+.chat-dock .chat-compose {
+  position: relative;
+}
+.chat-dock .chat-hint {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  /* One line: a second would lie below the window and make the page scroll for it. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Above the composer: what the person should know before writing */
+/* Replies are off: a warning. */
+.chat-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--pa-amber200);
+  border-radius: var(--pa-r-md);
+  background: var(--pa-amber50);
+  color: var(--pa-amber700);
+  font-size: var(--pa-fs-sm);
+  line-height: 1.5;
+}
+.chat-banner .replies-off-text {
+  flex: 1;
+  min-width: 200px;
+  color: var(--pa-text);
+}
+.chat-banner:not(.plain) > .quiet {
+  color: var(--pa-amber700);
+}
+/* The first steps, and a new version: said, not warned. */
+.chat-banner.plain {
+  border-color: var(--pa-line);
+  background: var(--pa-surface);
+  color: var(--pa-text);
+}
+/* One row: the step wraps inside itself before the cross drops. */
+#getting-started {
+  flex-wrap: nowrap;
+}
+/* The cross that puts a banner away. */
+.chat-banner .gs-close {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pa-r-xs);
+  background: none;
+  color: var(--pa-faint);
+}
+.chat-banner .gs-close:hover {
+  background: var(--pa-hover);
+  color: var(--pa-ink);
+}
+/* A new version: its heading row, how to get it and the command to run, each the banner's whole width. */
+.chat-banner > .update-head,
+.chat-banner > p,
+.chat-banner > .update-command {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.chat-banner > p {
+  margin: 0;
+  color: var(--pa-muted);
+}
+.chat-banner .update-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 6px 8px;
+  border-radius: var(--pa-r-sm);
+  background: var(--pa-sunken);
+  color: var(--pa-ink);
+  font-family: var(--pa-font-mono);
+  font-size: var(--pa-fs-xs);
+  line-height: 1.4;
+  white-space: pre;
+  user-select: all;
+}
+
+/* ---- The memory commands: opened from the composer's row, who the person is here and a chip for each command */
+.chat-commands {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--pa-s2);
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-radius: var(--pa-r-md);
+  background: var(--pa-sunken);
+  color: var(--pa-muted);
+  font-size: var(--pa-fs-sm);
+  line-height: 1.5;
+}
+.chat-commands > p {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--pa-text);
+}
+.chat-command-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chat-commands .quiet {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--pa-line);
+  border-radius: var(--pa-r-pill);
+  background: var(--pa-surface);
+  color: var(--pa-text);
+  font-size: var(--pa-fs-sm);
+}
+.chat-commands .quiet:hover {
+  border-color: var(--pa-line-strong);
+  background: var(--pa-surface);
+  color: var(--pa-ink);
+}
+
+/* ---- Nothing yet: the character's portrait, a greeting, the composer in the middle, three ideas */
+.chat-empty {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--pa-s6) var(--pa-s6) 10vh;
+  text-align: center;
+}
+/* In the middle of the room there is; from the top once it is taller than that. */
+.chat-empty::before,
+.chat-empty::after {
+  content: "";
+  flex: 1;
+}
+/* In the text's own face, as Mibo's greeting: welcome.css sets the page's other headings in the display face. */
+.chat-empty > h1 {
+  margin: 0;
+  color: var(--pa-ink);
+  font-family: inherit;
+  font-size: var(--pa-fs-4xl);
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: calc(0.01em * var(--pa-track));
+}
+.chat-empty > p {
+  max-width: 480px;
+  margin: var(--pa-s2) 0 0;
+  color: var(--pa-muted);
+  font-size: var(--pa-fs-md);
+  line-height: var(--pa-lh);
+}
+/* Where the composer waits until the first message: as wide as the thread's column will be. */
+.chat-compose-slot {
+  width: 100%;
+  max-width: calc(var(--pa-col) - 2 * var(--pa-s6));
+  margin-top: var(--pa-s8);
+  text-align: left;
+}
+.chat-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--pa-s2);
+  margin-top: var(--pa-s4);
+}
+.chat-idea {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--pa-line);
+  border-radius: 18px;
+  background: var(--pa-surface);
+  color: var(--pa-text);
+  font-size: var(--pa-fs-sm);
+  transition:
+    border-color var(--pa-t-fast),
+    color var(--pa-t-fast);
+}
+.chat-idea:hover {
+  border-color: var(--pa-line-strong);
+  color: var(--pa-ink);
+}
+
+/* A tap target on a phone. */
+@media (max-width: 480px) {
+  .chat-idea {
+    min-height: 40px;
+  }
+  .chat-send {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* ---- A narrow chat: by the chat's own width where the browser can measure it, by the window's where it cannot */
+@container chat (max-width: 760px) {
+  .chat-col {
+    padding: 0 var(--pa-s5);
+  }
+  .chat-empty {
+    padding-right: var(--pa-s5);
+    padding-left: var(--pa-s5);
+  }
+  .chat-compose-slot {
+    max-width: calc(var(--pa-col) - 2 * var(--pa-s5));
+  }
+  .me {
+    margin-left: var(--pa-s8);
+  }
+}
+@container chat (max-width: 500px) {
+  .chat-col {
+    padding: 0 var(--pa-s4);
+  }
+  .chat-empty {
+    padding-right: var(--pa-s4);
+    padding-left: var(--pa-s4);
+  }
+  .ai {
+    column-gap: var(--pa-s3);
+  }
+  .notice {
+    margin-left: 40px;
+  }
+  .me {
+    margin-left: var(--pa-s6);
+  }
+  .chat-empty > h1 {
+    font-size: var(--pa-fs-3xl);
+  }
+}
+@supports not (container-type: inline-size) {
+  @media (max-width: 820px) {
+    .chat-col {
+      padding: 0 var(--pa-s5);
+    }
+    .chat-empty {
+      padding-right: var(--pa-s5);
+      padding-left: var(--pa-s5);
+    }
+    .chat-compose-slot {
+      max-width: calc(var(--pa-col) - 2 * var(--pa-s5));
+    }
+    .me {
+      margin-left: var(--pa-s8);
+    }
+  }
+  @media (max-width: 560px) {
+    .chat-col {
+      padding: 0 var(--pa-s4);
+    }
+    .chat-empty {
+      padding-right: var(--pa-s4);
+      padding-left: var(--pa-s4);
+    }
+    .ai {
+      column-gap: var(--pa-s3);
+    }
+    .notice {
+      margin-left: 40px;
+    }
+    .me {
+      margin-left: var(--pa-s6);
+    }
+    .chat-empty > h1 {
+      font-size: var(--pa-fs-3xl);
+    }
+  }
+}
+/* On a phone the person's bubble may take most of the row. */
+@media (max-width: 480px) {
+  .me .bubble {
+    max-width: 88%;
+  }
+}

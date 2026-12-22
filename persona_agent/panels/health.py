@@ -153,7 +153,7 @@ def _reason(detail: str) -> str:
     """What kind of failure a probe's one-line detail names."""
     if re.search(r"\b(401|403)\b|Unauthori[sz]ed|Forbidden", detail):
         return "key"
-    if re.search(r"\b429\b|Too Many|quota", detail, re.I):
+    if re.search(r"\b(402|429)\b|Payment Required|Too Many|quota", detail, re.I):
         return "limit"
     if re.search(r"\b404\b|Not Found", detail):
         return "missing"

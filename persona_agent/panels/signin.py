@@ -210,9 +210,11 @@ def page(lang: str, error: str) -> str:
     body = f"<p>{say(error)}</p>{tail}" if error else f"<p>{say('ok')}</p>"
     mark = "signin-mark signin-mark-failed" if error else "signin-mark"
     return ("<!doctype html>\n"
-            f'<html lang="{"zh-CN" if zh else lang if catalog else "en"}"><head><meta charset="utf-8">'
+            f'<html lang="{"zh-CN" if zh else lang if catalog else "en"}" data-theme="light"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f"<title>{title} - personagent</title>"
+            '<meta name="color-scheme" content="light">'
+            '<link rel="stylesheet" href="/assets/app.css">'
             '<link rel="stylesheet" href="/assets/welcome.css">'
             '<link rel="stylesheet" href="/assets/panels/signin.css"></head>'
             f'<body class="signin-page"><main class="signin-result"><span class="{mark}" aria-hidden="true"></span>'

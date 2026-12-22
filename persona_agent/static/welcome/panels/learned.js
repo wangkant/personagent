@@ -311,6 +311,7 @@ PA.strings({
   langNote.id = "learned-lang-note";
   const tabs = make("div", "learned-tabs");
   tabs.setAttribute("role", "tablist");
+  PA.tabKeys(tabs);
   const hint = make("p", "field-note learned-hint");
   const list = make("ul", "learned-list");
   list.id = "learned-list";
@@ -721,6 +722,7 @@ PA.strings({
         button.dataset.tab = name;
         button.setAttribute("role", "tab");
         button.setAttribute("aria-selected", String(name === tab));
+        button.tabIndex = name === tab ? 0 : -1;
         button.append(make("span", "", PA.t(`learned_tab_${name}`)));
         button.append(make("span", "count", String(totals[name])));
         button.addEventListener("click", () => {
@@ -740,9 +742,10 @@ PA.strings({
     hint.textContent = PA.t(`learned_hint_${tab}`);
     const items = data.tab === tab ? data.items : [];
     list.hidden = !all || !items.length;
-    const scroll = window.scrollY;
+    const page = PA.scroller();
+    const scroll = page?.scrollTop;
     list.replaceChildren(...items.map(row));
-    window.scrollTo(0, scroll);
+    if (page) page.scrollTop = scroll;
     empty.hidden = !all || Boolean(items.length) || loading;
     empty.textContent = PA.t(`learned_empty_${tab}`);
     more.hidden = !all || data.count <= items.length;

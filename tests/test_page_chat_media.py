@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import time
 
 from fastapi.testclient import TestClient
@@ -14,6 +15,7 @@ import pytest
 
 from persona_agent import setup_wizard as sw
 from persona_agent import welcome
+from persona_agent.llm import ProviderError
 from persona_agent.outbox import HandleStore, Outbox
 
 TOKEN = "test-local-capability"
@@ -184,6 +186,62 @@ def test_a_failed_message_is_kept_unanswered_and_can_be_sent_again(monkeypatch, 
     assert [(m["text"], m.get("failed")) for m in workspace.history()["messages"]] == [
         ("hi", None), ("here", None)]
     assert [m["text"] for m in answer["messages"]] == ["hi", "here"]
+
+
+def _failing_first(monkeypatch, workspace, on_loss, losses=1):
+    """A character whose first `losses` answers are lost to `on_loss`; the texts it was sent."""
+    monkeypatch.setattr(workspace.services, "start_agent", lambda: None)
+    sent = []
+
+    class Connector:
+        def __init__(self, url, token, **kwargs):
+            pass
+
+        async def send_event(self, event):
+            sent.append(event["text"])
+            if len(sent) <= losses:
+                on_loss()
+                raise ConnectionError("gone")
+            return {"replies": [{"type": "text", "text": "here"}]}
+
+    monkeypatch.setattr(welcome, "_connector_type", lambda: Connector)
+    return sent
+
+
+@pytest.mark.parametrize("saves", [1, 2, 3])
+def test_a_setting_saved_during_a_reply_does_not_cost_the_reply(monkeypatch, workspace, saves):
+    """Each save restarts the character under the message; the page would blame the model service."""
+    sent = _failing_first(monkeypatch, workspace, workspace._restart_agent, saves)
+    assert asyncio.run(workspace.chat("hi"))["reply"] == "here"
+    assert sent == ["hi"] * (saves + 1)
+    assert [(m["text"], m.get("failed")) for m in workspace.history()["messages"]] == [("hi", None), ("here", None)]
+
+
+def test_a_reply_lost_without_a_restart_is_not_asked_for_twice(monkeypatch, workspace):
+    sent = _failing_first(monkeypatch, workspace, lambda: None)
+    with pytest.raises(ConnectionError):
+        asyncio.run(workspace.chat("hi"))
+    assert sent == ["hi"] and workspace.history()["messages"][-1]["failed"] == "chat_failed"
+
+
+def test_a_reply_lost_after_a_restart_is_told_once_the_restarts_end(monkeypatch, workspace):
+    saved = iter([workspace._restart_agent])
+    sent = _failing_first(monkeypatch, workspace, lambda: next(saved, lambda: None)(), 9)
+    with pytest.raises(ConnectionError):
+        asyncio.run(workspace.chat("hi"))
+    assert sent == ["hi", "hi"] and workspace.history()["messages"][-1]["failed"] == "chat_failed"
+
+
+def test_a_page_opened_during_a_reply_hears_that_it_failed(monkeypatch, workspace):
+    """It has the message's number already, so the messages after it say nothing."""
+    _failing_first(monkeypatch, workspace, lambda: None)
+    assert workspace.history()["unanswered"] is None
+    with pytest.raises(ConnectionError):
+        asyncio.run(workspace.chat("hi"))
+    later = workspace.history(1)
+    assert later["messages"] == [] and later["unanswered"] == {"seq": 1, "code": "chat_failed"}
+    asyncio.run(workspace.chat("hi", retry=1))
+    assert workspace.history()["unanswered"] is None
 
 
 def test_a_character_that_does_not_start_keeps_the_message(monkeypatch, workspace):
@@ -571,6 +629,101 @@ def test_a_model_failure_is_reported_in_the_page_and_never_stored(monkeypatch, w
     # The excuse never becomes a message; the unanswered ones stay marked.
     assert [(m["text"], m.get("failed")) for m in workspace.history()["messages"]] == [
         ("hi", "chat_failed"), ("hi", "chat_failed"), ("hi", None), ("hi back", None)]
+
+
+def _refused(status, body):
+    request = httpx.Request("POST", "https://models.example/v1/chat/completions")
+    return httpx.HTTPStatusError(f"HTTP {status}", request=request,
+                                 response=httpx.Response(status, json=body, request=request))
+
+
+@pytest.mark.parametrize("error, code", [
+    (_refused(429, {"error": {"message": "Rate limit exceeded: free-models-per-day"}}), "model_limited"),
+    (_refused(402, {"error": {"message": "Payment required"}}), "model_limited"),
+    # An empty account answers as a refusal elsewhere, and is not a wrong key.
+    (_refused(429, {"error": {"code": "insufficient_quota", "message": "You exceeded your current quota"}}),
+     "model_limited"),
+    (_refused(401, {"error": {"message": "No auth credentials found"}}), "key_rejected"),
+    (_refused(400, {"error": {"message": "API key not valid. Please pass a valid API key."}}), "key_rejected"),
+    # Only a 403 that names the key is about the key: moderation and a region answer with one too.
+    (_refused(403, {"error": {"message": "Invalid API key"}}), "key_rejected"),
+    (_refused(403, {"error": {"message": "Your chosen model requires moderation and your input was flagged"}}),
+     "chat_failed"),
+    (_refused(403, {"error": {"code": "unsupported_country_region_territory"}}), "chat_failed"),
+    (ProviderError({"error": {"code": 403, "message": "flagged by moderation"}}), "chat_failed"),
+    (_refused(500, {"error": {"message": "upstream quota service is down"}}), "chat_failed"),
+    (_refused(404, {"error": {"message": "model not found"}}), "chat_failed"),
+    # An overloaded provider is no limit of the owner's.
+    (_refused(529, {"error": {"message": "Overloaded"}}), "chat_failed"),
+    (_refused(429, {"error": {"message": "The engine is currently overloaded, please try again later"}}),
+     "chat_failed"),
+    (ProviderError({"error": {"code": 503, "message": "The model is overloaded"}}), "chat_failed"),
+    (ProviderError({"error": {"message": "Rate limit exceeded"}}), "model_limited"),
+    # Sent inside a 200, with and without a status of its own.
+    (ProviderError({"error": {"code": 429, "message": "slow down"}}), "model_limited"),
+    (ProviderError({"error": {"message": "insufficient balance"}}), "model_limited"),
+    # No answer from the provider at all, whatever its words look like.
+    (httpx.ConnectError("proxy at 10.0.0.1 answered 429"), "chat_failed"),
+    (TimeoutError("model down"), "chat_failed")])
+def test_a_failed_reply_says_whether_the_quota_or_the_key_is_the_reason(
+        monkeypatch, workspace, tmp_path, error, code):
+    agent = _page_agent(tmp_path, True)
+
+    async def chat_dm(history, is_admin=False, pkey="", proactive=False, proactive_cue=""):
+        raise error
+
+    agent._chat_dm = chat_dm
+    _through(monkeypatch, workspace, agent)
+    with TestClient(welcome.create_app(workspace.home, TOKEN, workspace=workspace),
+                    base_url="http://127.0.0.1") as client:
+        answer = client.post("/api/chat", headers=HEADERS, json={"text": "hi"})
+    assert (answer.status_code, answer.json()) == (502, {"error": code})
+    # Kept with the message, so a page opened again says the same.
+    assert workspace.history()["messages"][-1]["failed"] == code
+    page = (welcome.ASSETS / "welcome.js").read_text(encoding="utf-8")
+    assert len(re.findall(rf"^    {code}:", page, re.M)) == 2, "a sentence in en and zh"
+
+
+@pytest.mark.parametrize("backup_key, refused_at, cause", [
+    # The backup's own key: the page's sentence would send its reader to the main one.
+    ("sk-backup", "backup", ""),
+    ("sk-backup", "main", "key"),
+    # The same key and address for both: that key is the one to look at.
+    ("", "backup", "key")])
+def test_a_backups_own_refused_key_is_not_told_as_the_main_one(tmp_path, backup_key, refused_at, cause):
+    from persona_agent.dm import _failure_cause
+
+    agent = _page_agent(tmp_path, True)
+    agent.model, agent.llm_fallback_model = "main", "backup"
+    agent.llm_fallback_api_key, agent.api_max_retries = backup_key, 0
+
+    async def post(url, key, payload, **kwargs):
+        status = 401 if payload["model"] == refused_at else 500
+        request = httpx.Request("POST", "https://models.example/v1/chat/completions")
+        return httpx.Response(status, json={"error": {"message": "refused"}}, request=request)
+
+    agent._post_chat = post
+    with pytest.raises(httpx.HTTPStatusError) as failed:
+        asyncio.run(agent._call_llm("sys", [{"role": "user", "content": "hi"}], model="main",
+                                    max_tokens=10, enable_search=False))
+    assert _failure_cause(failed.value, agent._classify_api_error(failed.value)) == cause
+
+
+@pytest.mark.parametrize("platform", ["telegram", "api"])
+def test_the_reason_a_reply_failed_goes_to_the_page_alone(tmp_path, platform):
+    """What a connector gets is documented, and carries no more than the marked excuse."""
+    agent = _page_agent(tmp_path, True)
+
+    async def chat_dm(history, is_admin=False, pkey="", proactive=False, proactive_cue=""):
+        raise _refused(429, {"error": {"message": "Rate limit exceeded"}})
+
+    agent._chat_dm = chat_dm
+    event = {"platform": platform, "conversation_type": "dm", "conversation_id": "7", "sender_id": "7",
+             "sender_name": "Kay", "bot_id": "999000", "message_id": "m1", "sent_at": int(time.time()),
+             "text": "hi", "segments": [{"type": "text", "text": "hi"}], "prefiltered": True}
+    replies = asyncio.run(agent.handle_event(event))["replies"]
+    assert [item["reason"] for item in replies] == ["excuse"]
+    assert "cause" not in replies[0]
 
 
 def test_a_chat_platform_keeps_its_marked_excuse(tmp_path):

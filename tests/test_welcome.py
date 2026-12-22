@@ -1,12 +1,16 @@
 """First-run setup, browser chat boundary, and scoped platform connections."""
 from __future__ import annotations
 
+import ast
+from html import unescape
+import inspect
 import json
 import os
 from pathlib import Path
 import re
 import signal
 import sys
+import textwrap
 import time
 import types
 
@@ -53,6 +57,14 @@ def test_page_requires_no_key_but_every_api_requires_the_capability(client):
     assert response.status_code == 200 and response.json()["configured"] is False
     assert response.headers["cache-control"] == "no-store"
     assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+
+
+def test_the_page_is_served_its_own_script_and_sheets_and_no_other_file(client):
+    for name in welcome.PAGE_ASSETS:
+        assert (welcome.ASSETS / name).is_file(), name
+        assert client.get(f"/assets/{name}").status_code == 200, name
+    for name in ("app.js", "chat.js", "app.css.bak", "..%2Fapp.css"):
+        assert client.get(f"/assets/{name}").status_code == 404, name
 
 
 @pytest.mark.parametrize("extra", [
@@ -1535,6 +1547,42 @@ def test_what_the_page_says_about_learned_items_and_its_person_is_in_every_langu
         assert "Set aside" in strings["learned_sum_idle"] and "Set aside" in strings["forgetChatAsk"]
 
 
+#: What each language calls the sidebar, as in sideOpen, in the form activityNotRunning needs.
+SIDEBAR = {"en": "sidebar", "zh": "侧边栏", "zh-TW": "側邊欄", "de": "Seitenleiste", "es": "barra lateral",
+           "fr": "barre latérale", "ja": "サイドバー", "ko": "사이드바", "pt-BR": "barra lateral", "ru": "боковой панели"}
+
+
+@pytest.mark.parametrize("code", ["en", "zh", *welcome.PAGE_LANGUAGES])
+def test_a_sentence_that_sends_someone_elsewhere_names_the_place(code):
+    """Settings are shown one section at a time, and the first run shows none of their names."""
+    strings = _language_strings(code)
+    for key in ("settings", "partCharacter", "personaTitle"):
+        assert strings[key] in strings["templateNote"], (code, key)
+    # The sections' names come from the page's own tables.
+    assert "{features}" in strings["tuning_preset_hint"] and "{feature}" in strings["tuning_preset_hint"]
+    tuning = (welcome.ASSETS / "panels" / "tuning.js").read_text(encoding="utf-8")
+    assert 'features: t("featuresTitle"),' in tuning
+    # No entry of the sidebar is called Chat: the character's own card opens it.
+    assert SIDEBAR[code] in strings["activityNotRunning"]
+
+
+def test_the_words_the_page_starts_with_are_those_of_its_english_table():
+    html = (welcome.ASSETS / "index.html").read_text(encoding="utf-8")
+    english = _page_strings("en")
+    for key in ("localReady", "trioLabel", "templateNote"):
+        text = re.search(rf'data-t="{key}"[^>]*>([^<]*)<', html).group(1)
+        assert unescape(text) == english[key], key
+    # The portraits are offered first, the personalities under them.
+    assert english["trioLabel"].startswith("Pick ") and english["trioLabel"].endswith("a personality below")
+    assert html.index('data-t="trioLabel"') < html.index('id="character-details"')
+    # One sentence for sending, sending again, a new chat and forgetting one: there may be nothing to send.
+    assert "send" not in english["chatWait"].lower()
+
+
+def test_korean_sentences_quote_in_one_way():
+    assert not [key for key, text in _language_strings("ko").items() if "「" in text]
+
+
 def test_every_accessible_name_follows_the_page_language():
     html = (welcome.ASSETS / "index.html").read_text(encoding="utf-8")
     labelled = re.findall(r"<[a-z]+\b[^>]*\baria-label=\"[^\"]*\"[^>]*>", html)
@@ -1546,6 +1594,380 @@ def test_every_accessible_name_follows_the_page_language():
         assert key and key.group(1) in _page_strings("en"), tag
     js = (welcome.ASSETS / "welcome.js").read_text(encoding="utf-8")
     assert 'node.setAttribute("aria-label", t(node.dataset.tAria))' in js
+
+
+def _page_source():
+    return (welcome.ASSETS / "welcome.js").read_text(encoding="utf-8")
+
+
+def _js_block(js, start, end="\n}"):
+    """The piece of the page's script from `start`, which it has once, to the next `end`."""
+    assert js.count(start) == 1, start
+    at = js.index(start)
+    return js[at:js.index(end, at)]
+
+
+def test_the_first_words_of_the_page_need_nothing_but_its_own_script():
+    """Before the state and the panels' sentences are in, the page is already in its reader's language."""
+    html = (welcome.ASSETS / "index.html").read_text(encoding="utf-8")
+    js = _page_source()
+    own = _table(js, "en", "welcome.js")
+    keys = set(re.findall(r'data-t(?:-aria|-title)?="(\w+)"', html))
+    # Two sections of the settings go by their panels' own titles. They show once the model is set up.
+    assert keys - own.keys() == {"tools_title", "tuning_title"} <= _page_strings("en").keys()
+    start = js[js.rindex("(async () => {"):]
+    assert start.index("loadLang(lang)") < start.index("renderText();") < start.index('api("state")')
+    # Until then the frame, the settings and the chat are not in one language's words for everyone.
+    assert '<html lang="en"' in html
+    # The language menu names each language in itself.
+    seen = re.sub(r"<option.*?</option>", "", html[:html.index('id="activity-view"')], flags=re.S)
+    assert not re.search("[\u4e00-\u9fff]", seen)
+
+
+def test_the_settings_are_five_sections_and_one_form():
+    html = (welcome.ASSETS / "index.html").read_text(encoding="utf-8")
+    js = _page_source()
+    view = html[html.index('id="setup-view"'):html.index('id="chat-view"')]
+    parts = ["model", "character", "features", "tools", "advanced"]
+    assert re.findall(r'class="setup-nav-item" data-part="(\w+)"', view) == parts
+    # The first run has one more, for the page's language, which is no part of the settings' own list.
+    language, *sections = re.split(r'<section class="setup-section" ', view)[1:]
+    assert language.startswith('data-part="language"') and "hidden" in language[:language.index(">")].split()
+    assert [re.match(r'data-part="(\w+)"', section)[1] for section in sections] == parts
+    # None shows before the script says which.
+    assert all("hidden" in section[:section.index(">")].split() for section in sections)
+    held = dict(zip(parts, sections))
+    for part, ids in {"model": ("settings-form", "provider", "api-key", "model", "base-url", "form-error", "save"),
+                      "character": ("preview-avatar", "trio-row", "own-avatar", "character-name", "character",
+                                    "character-lang", "character-error", "save-character", "persona-card",
+                                    "cards-root", "lore-root"),
+                      "features": ("features-card",), "tools": ("tools-root",),
+                      "advanced": ("tuning-root",)}.items():
+        for name in ids:
+            assert html.count(f'id="{name}"') == 1 and f'id="{name}"' in held[part], name
+    # The character's fields and its button belong to the one form under the model.
+    for name in ("character-name", "character", "character-lang", "save-character"):
+        tag = next(tag for tag in re.findall(r"<[^>]*>", held["character"]) if f'id="{name}"' in tag)
+        assert 'form="settings-form"' in tag, name
+    # What the panels put themselves beside, in this order.
+    form = held["model"]
+    assert form.index('class="card-heading"') < form.index('class="label-line"') < form.index('id="model"')
+    sheets = re.findall(r'href="/assets/([\w/]+\.css)"', html)
+    assert sheets.index("onboard.css") == sheets.index("setup.css") + 1 == sheets.index("chat.css") + 2
+    assert "  showPart,\n" in js[js.index("window.PA = {"):]
+
+
+def _js_object(js, name):
+    block = _js_block(js, f"const {name} = {{", "\n};")
+    return dict(re.findall(r"^  (\w+): (.+),$", block, re.M))
+
+
+def test_a_refused_save_opens_the_section_of_the_field_it_names():
+    html = (welcome.ASSETS / "index.html").read_text(encoding="utf-8")
+    js = _page_source()
+    fields = {code: json.loads(field) for code, field in _js_object(js, "SAVE_FIELDS").items()}
+    # Every code Workspace.save() refuses a value with; the rest are about no field.
+    source = textwrap.dedent(inspect.getsource(welcome.Workspace.save)) + inspect.getsource(welcome._endpoint)
+    refused = {part.value for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Raise)
+               for part in ast.walk(node) if isinstance(part, ast.Constant) and isinstance(part.value, str)}
+    assert refused - fields.keys() == {"busy", "model_unreachable", "model_limited"}
+    assert fields.keys() <= refused
+    for name in fields.values():
+        assert html.count(f'id="{name}"') == 1, name
+    failed = _js_block(js, "function saveFailed(")
+    assert failed.index("showPart(part)") < failed.index("fold.open = true") < failed.index(
+        "box.hidden = false") < failed.index("field.focus()")
+    submit = _js_block(js, '$("settings-form").addEventListener("submit"', "\n});")
+    # The buttons can be used again before one of them may take the focus.
+    assert submit.rindex("labelSaves()") < submit.index("saveFailed(failure)")
+
+
+def test_a_section_chosen_before_a_setup_or_a_reset_is_not_opened_after_it():
+    js = _page_source()
+    forget = _js_block(js, "function forgetPart(")
+    assert 'if (setupPartReady !== ready) setupPart = "";' in forget
+    # The one that opens in its place starts at its top.
+    parts = _js_block(js, "function renderParts(")
+    assert parts.index('if (open && section.hidden) $("setup-view").scrollTop = 0;') < parts.index(
+        "section.hidden = !open;")
+    # In the first-run card the section scrolls by itself, which it can do only once it shows.
+    assert parts.index("const opened = open && section.hidden;") < parts.index(
+        "section.hidden = !open;") < parts.index("if (opened) section.scrollTop = 0;")
+    # The settings may stay closed from a setup to the next reset, so the state's own drawing looks too.
+    for place in ("function renderParts(", "function showPart(", "function renderStatus("):
+        assert "forgetPart();" in _js_block(js, place), place
+
+
+def test_the_first_run_is_the_settings_form_one_step_at_a_time():
+    html = (welcome.ASSETS / "index.html").read_text(encoding="utf-8")
+    js = _page_source()
+    pane = html[html.index('class="setup-pane"'):html.index('id="chat-view"')]
+    assert json.loads(re.search(r"const ONBOARD_STEPS = (\[.*?\]);", js)[1]) == ["language", "character", "model"]
+    assert re.findall(r'id="onboard-step-(\w+)"', pane) == ["language", "character", "model"]
+    # Outside the first run the settings show none of it.
+    for kind, name in (("header", "onboard-top"), ("div", "onboard-talk"), ("footer", "onboard-foot")):
+        assert pane.count(f'<{kind} class="{name}" hidden>') == 1, name
+    # It is the settings' own form: no field and no save of its own.
+    assert html.count('id="settings-form"') == html.count('id="save"') == 1
+    assert "api/config" not in js and js.count('api("config"') == 1
+    says = {part: json.loads(key) for part, key in _js_object(js, "ONBOARD_SAYS").items()}
+    assert list(says) == ["language", "character", "model"]
+    assert f'data-t="{says["language"]}"' in pane
+    for code in ("en", "zh", *welcome.PAGE_LANGUAGES):
+        assert all(_language_strings(code).get(key, "").strip() for key in says.values()), code
+    # Only the page's own first view brings the card; asking for the settings leaves it for this tab.
+    view = _js_block(js, "function showView(")
+    assert 'next === "chat" && !state.configured && !sessionStorage.getItem(ONBOARD_SKIPPED)' in view
+    assert 'else if (next === "settings") sessionStorage.setItem(ONBOARD_SKIPPED, "1");' in view
+    assert view.index("setOnboarding(") < view.index("renderParts();") < view.index("focusStep();")
+    leave = _js_block(js, '$("onboard-all").addEventListener("click"', "\n});")
+    assert 'showView("settings")' in leave
+    # Everything was reset: the first run comes up again, not the whole of the settings.
+    desk = (welcome.ASSETS / "panels" / "desk.js").read_text(encoding="utf-8")
+    assert re.findall(r"PA\.showView\(.*?\);", desk) == ['PA.showView("chat");']
+    # A start that fails half-way does not leave the page without its sidebar.
+    assert 'classList.remove("starting", "onboarding")' in js[js.rindex("(async () => {"):]
+
+
+def test_the_first_run_goes_on_with_the_keyboard_and_says_where_it_is():
+    js = _page_source()
+    # Another step is another section, named by its number and name, and the focus goes into it.
+    assert _js_block(js, "function goStep(").count("focusStep();") == 1
+    assert '"aria-labelledby", `${on ? "onboard-step" : "setup-title"}-${part}`' in js
+    assert 'dot.setAttribute("aria-current", "step")' in _js_block(js, "function renderStep(")
+    html = (welcome.ASSETS / "index.html").read_text(encoding="utf-8")
+    assert 'id="onboard-say" aria-live="polite"' in html
+    # Enter in the name's box is the form's own submit: on that step it goes on and saves nothing.
+    submit = _js_block(js, '$("settings-form").addEventListener("submit"', "\n});")
+    onward = submit.index('if (onboarding && setupPart !== "model") return goStep(1);')
+    assert submit.index("event.preventDefault();") < onward < submit.index('api("config"')
+    # With no portrait on, Enter must not land on one and choose it: the name's box has the focus.
+    assert '(on || (setupPart === "character" ? $("character-name") : controls[0])).focus();' in _js_block(
+        js, "function focusStep(")
+    # A key held down goes one step, not on through whatever the next step focuses.
+    held = _js_block(js, 'document.querySelector(".setup-pane").addEventListener("keydown"', "\n});")
+    assert held.index("if (event.repeat) return event.preventDefault();") < held.index("aria-pressed")
+
+
+def test_the_first_run_opens_in_the_readers_language_and_keeps_it(client, workspace):
+    # A copied .env.example names a language before anyone chose one.
+    (workspace.home / ".env").write_text("AGENT_LANG=en\n", encoding="utf-8")
+    state = client.get("/api/state", headers=HEADERS).json()
+    assert (state["configured"], state["lang"]) == (False, "en")
+    js = _page_source()
+    start = js[js.rindex("(async () => {"):]
+    assert "if (!storedLang() && state.configured && state.lang)" in start
+    # Going on from the first step keeps the language, also one that was only guessed.
+    step = _js_block(js, "function goStep(")
+    assert step.index('if (by > 0 && setupPart === "language") keepLang();') < step.index("showPart(")
+    assert "localStorage.setItem(LANG_KEY, lang)" in _js_block(js, "function keepLang(")
+    change = _js_block(js, '$("language").addEventListener("change"', "\n});")
+    assert change.index("lang = next;") < change.index("keepLang();")
+
+
+def test_in_a_low_window_the_first_run_card_scrolls_as_a_whole():
+    css = (welcome.ASSETS / "onboard.css").read_text(encoding="utf-8")
+    low = css[css.rindex("@media (max-height: 520px) {"):]
+    assert re.search(r"\.setup-section \{\s+flex: 1 0 auto;\s+overflow: visible;", low)
+    assert re.search(r"\.setup-pane \{\s+flex: 1 0 auto;", low)
+    # Centred by the settings' own rule, the top of a card higher than the window is out of every scroll's reach.
+    assert re.search(r"\.onboard-root \.settings-page \{[^}]*justify-content: flex-start;", css)
+    # The button stuck to the foot of the section would cover the key field where the card is small.
+    sticky = css.index("position: sticky;")
+    assert css.count("position: sticky;") == 1
+    assert css.rindex("@media", 0, sticky) == css.index("@media (min-width: 780px) and (min-height: 740px) {")
+
+
+def test_a_language_picked_in_the_first_run_keeps_what_was_filled_in():
+    change = _js_block(_page_source(), '$("language").addEventListener("change"', "\n});")
+    # A character's language chosen by hand stays; one that only followed the page follows it again.
+    assert change.index('const followed = $("character-lang").value === lang;') < change.index("lang = next;")
+    assert "if (!state.configured && followed) {" in change and "characterLangChanged();" in change
+
+
+def test_what_sends_the_reader_to_the_model_opens_its_section():
+    panels = welcome.ASSETS / "panels"
+    health = (panels / "health.js").read_text(encoding="utf-8")
+    opened = _js_block(health, "function openModel(", "\n  }")
+    assert opened.index('PA.showView("settings")') < opened.index('PA.showPart("model")')
+    assert health.count('PA.showView("settings")') == 1
+    assert health.count('addEventListener("click", openModel)') == 2
+    practice = (panels / "practice.js").read_text(encoding="utf-8")
+    opened = _js_block(practice, 'groupSettings.addEventListener("click"', "\n  });")
+    assert opened.index('PA.showView("settings")') < opened.index('PA.showPart("model")')
+
+
+def test_the_folded_sidebar_still_says_its_names_and_the_status():
+    """A label on a row would hide what is in it: the character's name, its status and the marks for something
+    new. The words leave the screen only."""
+    side = _js_block(_page_source(), "function renderSideState(")
+    assert "row.title =" in side and "row.setAttribute(" not in side
+    css = (welcome.ASSETS / "app.css").read_text(encoding="utf-8")
+    words = _js_block(css, "body.side-rail:not(.side-open) :is(.who-text, .side-item > span[data-t]) {")
+    assert "clip-path: inset(50%);" in words and "display" not in words
+    # The tip beside a row with the focus or the pointer on it does not add the same words to its name.
+    tip = _js_block(css, "body.side-rail:not(.side-open) [data-tip]:focus-visible::after {")
+    assert tip.index("content: attr(data-tip);") < tip.index('content: attr(data-tip) / "";')
+    # A window too low for the strip's rows scrolls it to the last one.
+    low = _js_block(css, "@media (max-height: 375.98px) {")
+    assert "body.side-rail:not(.side-open) .side {" in low and "overflow: hidden auto;" in low
+
+
+def test_what_lies_under_the_open_sidebar_or_the_closing_words_takes_no_key():
+    js = _page_source()
+    side = _js_block(js, "function renderSideState(")
+    assert 'document.querySelector(".stage").inert = rail && shown;' in side
+    # A window made wider after Quit does not bring the strip back to life.
+    assert '$("titlebar").inert = (rail && shown) || !$("closed").hidden;' in side
+    assert "renderSideState();" in _js_block(js, "function closeDrawer(")
+    # The views move the focus into the page: the sidebar over it is closed before that.
+    view = _js_block(js, "function showView(")
+    assert view.index("closeDrawer();") < view.index("focus();")
+    quits = _js_block(js, '$("exit").addEventListener("click"', "\n});")
+    shown = quits.index('$("closed").hidden = false;')
+    assert shown < quits.index('$("frame").inert = $("titlebar").inert = true;') < quits.index('querySelector("h2").focus();')
+    html = (welcome.ASSETS / "index.html").read_text(encoding="utf-8")
+    assert '<h2 tabindex="-1" data-t="closed">' in html
+
+
+def test_the_menu_item_with_the_focus_is_outlined():
+    css = (welcome.ASSETS / "app.css").read_text(encoding="utf-8")
+    rules = re.findall(r"([^{}]*\.side-menu-[^{}]*)\{([^{}]*)\}", css)
+    assert rules and not any("outline: none" in body for _, body in rules)
+    # Inside the row: the menu's edge is close.
+    assert any(":focus-visible" in name and "outline-offset: -2px;" in body for name, body in rules)
+
+
+def test_the_chat_is_headed_by_the_characters_name():
+    html = (welcome.ASSETS / "index.html").read_text(encoding="utf-8")
+    # Inside what the empty chat, with a heading of its own, puts away.
+    thread = html[html.index('<div class="chat-scroll">'):html.index('id="chat-empty"')]
+    assert thread.index('<h1 class="sr-only" id="chat-title">') < thread.index('id="messages"')
+    assert re.search(r'id="messages"[^>]*aria-labelledby="chat-title"', thread)
+    assert '$("chat-title").textContent = shownName();' in _js_block(_page_source(), "function updateNames(")
+
+
+def test_the_first_run_takes_the_colour_of_the_picked_figure():
+    names = _js_block(_page_source(), "function updateNames(")
+    assert "const figure = state.configured ? state.avatar : avatarChoice;" in names
+    assert "if (FIGURES.has(figure)) document.documentElement.dataset.figure = figure;" in names
+
+
+def test_a_form_inside_the_setup_form_does_not_save_it():
+    """The box for the code from OpenRouter is a form of its own, put inside the setup form."""
+    panel = (welcome.ASSETS / "panels" / "signin.js").read_text(encoding="utf-8")
+    assert 'document.createElement("form")' in panel and '$("settings-form")' in panel
+    submit = _js_block(_page_source(), '$("settings-form").addEventListener("submit"', "\n});")
+    assert submit.index("event.preventDefault();") < submit.index(
+        "if (event.target !== event.currentTarget) return;") < submit.index("saving")
+
+
+def test_image_understanding_says_what_its_own_fields_miss():
+    html = (welcome.ASSETS / "index.html").read_text(encoding="utf-8")
+    js = _page_source()
+    errors = {code: json.loads(pair) for code, pair in _js_object(js, "VISION_ERRORS").items()}
+    assert errors["model_required"] == ["vision_model_required", "vision-model"]
+    assert errors["key_required"] == ["vision_key_required", "vision-key"]
+    for words, field in errors.values():
+        assert f'id="{field}"' in html
+        for code in ("en", "zh", *welcome.PAGE_LANGUAGES):
+            assert _language_strings(code).get(words, "").strip(), (code, words)
+    # In the words of the switch and the box they send the reader to.
+    for code in ("en", "zh", *welcome.PAGE_LANGUAGES):
+        strings = _language_strings(code)
+        assert strings["visionTitle"] in strings["vision_model_required"], code
+        assert strings["visionSame"] in strings["vision_key_required"], code
+    # Bailian's model is no example for another service.
+    assert js.count("qwen-vl-max") == 1 and 'state.provider === "bailian" ? "qwen-vl-max" : ""' in js
+
+
+def test_a_server_that_does_not_answer_is_said_to_be_gone():
+    js = _page_source()
+    assert 'throw new Error("offline")' in _js_block(js, "async function request(")
+    assert "await request(`/api/${path}`" in _js_block(js, "async function api(")
+    assert "await request(`/api/${path}`" in _js_block(js, "async upload(path, blob)", "\n  },")
+    assert 'await request("/api/avatar"' in js
+    for code in ("en", "zh"):
+        assert _table(js, code, "welcome.js")["offline"]
+
+
+def test_a_reply_on_its_way_holds_back_only_what_would_break_it():
+    js = _page_source()
+    assert "chatting" not in _js_block(js, "function showView(")
+    # New chat, Forget and Send again say why they wait.
+    wait = 'if (chatting) return toast(t("chatWait"));'
+    for control in ('$("reset-chat").addEventListener("click"', '$("forget-chat").addEventListener("click"'):
+        assert wait in _js_block(js, control, "\n});"), control
+    assert wait in _js_block(js, "function failedNotice(")
+    assert 'if (page && chatting) return toast(t("chatWait"));' in js
+    # Its end moves the focus and the thread only when the chat is what is on screen.
+    end = _js_block(js, "async function send(")
+    end = end[end.rindex("finally {"):]
+    assert end.index('if (view === "chat") {') < end.index('$("message").focus()') < end.index("toEnd()")
+    # A panel that has the chat drawn again meanwhile leaves the sign that an answer is awaited.
+    # So does New chat or a Forget that was still at work: every one of them goes through showHistory().
+    assert "showHistory(history)" in _js_block(js, "  async reload() {", "\n  },")
+    drawn = _js_block(js, "function showHistory(")
+    assert drawn.index("showMessage(item)") < drawn.index("if (waitSign) {") < drawn.index(
+        "waitSign = typingBubble()")
+    # Also where the panel emptied the chat: neither the sign nor a failure's notice lands in a hidden thread.
+    assert "showEmpty(false);" in drawn[drawn.index("if (waitSign) {"):drawn.index("waitSign = typingBubble()")]
+    failed = _js_block(js, "async function send(")
+    failed = failed[failed.index("} catch (error) {"):failed.rindex("finally {")]
+    assert failed.index("showEmpty(false);") < failed.index('$("messages").append(mine)') < failed.index("failedNotice(")
+
+
+def test_an_unanswered_message_offers_the_way_on_and_a_draft_stays():
+    js = _page_source()
+    notice = _js_block(js, "function failedNotice(")
+    # The way forward looks like a button.
+    assert 'el("button", "secondary", t("retryChat"))' in notice
+    # A refused key fails again however often it is sent: only then the way to the key is offered.
+    way = notice[notice.index('if (code === "key_rejected") {'):]
+    assert way.index('showView("settings")') < way.index('showPart("model")') < way.index("actions.append(open)")
+    # Sending again leaves alone what is being written meanwhile.
+    send = _js_block(js, "async function send(")
+    assert send.count('$("message").value = ""') == 1
+    assert 'if ($("message").value === text) $("message").value = "";' in send
+
+
+def test_the_open_chat_hears_of_a_failure_and_of_a_new_setup_made_elsewhere():
+    loop = _js_block(_page_source(), "async function chatLoop(")
+    # Not set up, it looks again later instead of stopping for good.
+    waits = loop[loop.index("if (!state?.configured) {"):]
+    assert waits.index("chatTimer = setTimeout(chatLoop, CHAT_POLL_MS)") < waits.index("return;")
+    # A failure marked on a message that stands here already has the chat drawn again, once.
+    late = loop[loop.index("value.unanswered"):]
+    assert late.index('(drawn.dataset.failed || "") !== late.code') < late.index(
+        "if (!chatting) showHistory(history)")
+
+
+def test_a_choice_of_language_keeps_the_menu_and_a_refused_save_is_heard_on_another_view():
+    js = _page_source()
+    change = _js_block(js, '$("language").addEventListener("change"', "\n});")
+    assert change.index("const held = document.activeElement") < change.index("showView(view)") < change.index(
+        'if (held === $("language")) held.focus()')
+    for place, end, words in (("function saveFailed(", "\n}", "code"),
+                              ('$("persona-save").addEventListener("click"', "\n});", "error.message"),
+                              ('$("features-save").addEventListener("click"', "\n});", "words")):
+        assert f'if ($("setup-view").hidden) toast(t({words}));' in _js_block(js, place, end), place
+
+
+def test_the_chat_is_one_log_with_one_message_box():
+    html = (welcome.ASSETS / "index.html").read_text(encoding="utf-8")
+    chat = html[html.index('id="chat-view"'):html.index('id="activity-view"')]
+    log = re.search(r'<div id="messages"[^>]*></div>', chat)
+    assert log and 'role="log"' in log[0] and 'aria-live="polite"' in log[0]
+    assert chat.index('id="messages"') < chat.index('id="chat-empty"') < chat.index('id="chat-dock"')
+    assert chat.count("<textarea") == chat.count("<form") == 1
+    sheets = re.findall(r'href="/assets/([\w/]+\.css)"', html)
+    assert sheets.index("chat.css") == sheets.index("welcome.css") + 1
+    # The box moves between the empty chat and the dock; nothing else decides what the empty chat hides.
+    js = _page_source()
+    assert js.count('$("chat-empty").hidden = ') == 1
+    # Quiet while a chat is drawn whole, not when the very first message fails.
+    assert "if (!same || (!known && history.messages.length > 1)) quietLog();" in _js_block(
+        js, "function showHistory(")
 
 
 def test_the_page_chat_names_its_person_and_an_earlier_page_chat_says_its_learning_is_out_of_use(
@@ -1599,3 +2021,63 @@ def test_the_page_chat_names_its_person_and_an_earlier_page_chat_says_its_learni
 def test_the_state_carries_the_admins_name(client, workspace):
     sw.write_env(workspace.env, {"ADMIN_NAME": "Kai"})
     assert client.get("/api/state", headers=HEADERS).json()["adminName"] == "Kai"
+
+
+REPOSITORY = "https://github.com/wangkant/personagent"
+
+
+def test_the_app_page_links_to_the_guide_the_report_form_and_the_discussions():
+    html = (welcome.ASSETS / "index.html").read_text(encoding="utf-8")
+    line = html[html.index('data-t="appLead"'):html.index('id="health-root"')]
+    links = dict(re.findall(r'id="(help-\w+)"\s+href="([^"]+)"', line))
+    assert links == {"help-guide": f"{REPOSITORY}/blob/main/docs/guide.md",
+                     "help-report": f"{REPOSITORY}/issues/new/choose",
+                     "help-discussions": f"{REPOSITORY}/discussions"}
+    # As every other link out: the app window hands a new window to the person's own browser.
+    assert line.count('target="_blank"') == line.count('rel="noopener noreferrer"') == 3
+    project = (Path(welcome.__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    assert f"{REPOSITORY}/issues" in project
+    js = (welcome.ASSETS / "welcome.js").read_text(encoding="utf-8")
+    assert f"`{REPOSITORY}/blob/main/docs/guide" + '${lang === "en" ? "" : `.${LANGS[lang]}`}.md`' in js
+    langs = dict(re.findall(r'^  "?([\w-]+)"?: "([\w-]+)",$',
+                            re.search(r"const LANGS = \{\n(.*?)\};", js, re.S).group(1), re.M))
+    assert len(langs) == 10
+    docs = Path(welcome.__file__).parents[1] / "docs"
+    for lang, code in langs.items():
+        assert (docs / f"guide{'' if lang == 'en' else '.' + code}.md").is_file(), code
+
+
+@pytest.mark.parametrize("code", ["en", "zh", *welcome.PAGE_LANGUAGES])
+def test_the_page_says_where_terminal_chats_are_and_that_a_reset_clears_them(code):
+    """`personagent chat` and the practice group share runtime/trial, apart from the real chats."""
+    strings = dict(_language_strings(code))
+    if code in ("en", "zh"):
+        js = (welcome.ASSETS / "panels" / "practice.js").read_text(encoding="utf-8")
+        strings.update(_table(js, code, "practice.js"))
+    for key in ("activityNone", "activityNotRunning", "practice_reset_ask"):
+        assert "personagent chat" in strings[key], (code, key)
+    for key in ("helpGuide", "helpReport", "helpDiscussions"):
+        assert strings[key].endswith(" ↗"), (code, key)
+
+
+def test_the_tab_lists_answer_the_keys_their_role_promises():
+    js = (welcome.ASSETS / "welcome.js").read_text(encoding="utf-8")
+    keys = js[js.index("function tabKeys(list) {"):js.index("window.PA = {")]
+    assert re.findall(r"\b(ArrowLeft|ArrowRight|Home|End):", keys) == ["ArrowLeft", "ArrowRight", "Home", "End"]
+    assert "next.focus();" in keys and "next.click();" in keys and "event.preventDefault();" in keys
+    lists = [path for path in (welcome.ASSETS / "panels").glob("*.js")
+             if '"tablist"' in path.read_text(encoding="utf-8")]
+    assert {path.stem for path in lists} == {"learned", "practice"}
+    for path in lists:
+        text = path.read_text(encoding="utf-8")
+        assert "PA.tabKeys(tabs);" in text, path.stem
+        # Tab stops at the open tab alone; the arrows reach the others.
+        assert re.search(r"\.tabIndex = [^;]+ \? 0 : -1;", text), path.stem
+
+
+def test_no_word_is_written_before_every_panel_brought_its_sentences():
+    """The first words were written while the last panels' scripts were still
+    loading: the Tools section was then named "The operation did not complete"."""
+    script = (welcome.ASSETS / "welcome.js").read_text(encoding="utf-8")
+    start = script[script.index("  loadFrame();\n"):]
+    assert start.index('addEventListener("DOMContentLoaded"') < start.index("renderText()")

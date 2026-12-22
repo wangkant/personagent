@@ -1,0 +1,393 @@
+/* personagent's own copy of the first-run card of Mibo, the same author's newer app: derived from Mibo's
+   static/welcome/onboard.css at commit ef02e7b2 and kept here, so the two may differ. Only the card,
+   its progress, the talk row, the foot and the language grid are here. The card is no page of its own:
+   welcome.js puts body.onboarding and #setup-view.onboard-root on while there is no model yet, and the
+   settings' own column (.setup-pane) is then the card, with one of its sections as the step. */
+
+/* ---- Around the card: no sidebar, no list of sections. The strip stays, with the language and the
+   window's buttons. */
+body.onboarding {
+  --side-col: 0px;
+}
+body.onboarding :is(.side, .side-scrim, .setup-nav) {
+  display: none;
+}
+body.onboarding .stage {
+  border-left: 0;
+}
+/* Nothing slides under the strip: the card scrolls inside. */
+body.onboarding .stage::before {
+  content: none;
+}
+
+.onboard-root {
+  /* personagent's own tick, the one welcome.css draws in a ticked box. */
+  --onboard-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l2.9 2.9 5.9-6.2' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  display: flex;
+  background: var(--pa-canvas);
+}
+/* The dark accent is light: the marks on it take --pa-on-accent's dark ink. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .onboard-root {
+    --onboard-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l2.9 2.9 5.9-6.2' fill='none' stroke='%2314161c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+}
+/* The outside never scrolls, so no room is kept for a scroll bar and the card sits in the middle. */
+#setup-view.onboard-root {
+  scrollbar-gutter: auto;
+}
+.onboard-root .settings-page {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  /* Not the settings' centre: a card higher than the window would lose its top where no scrolling reaches.
+     The card's own auto margins centre it. */
+  justify-content: flex-start;
+  padding: 28px 16px;
+}
+.onboard-root .setup-pane {
+  /* One size for every step, so the card does not jump; a long step scrolls inside. */
+  flex: 0 1 680px;
+  min-height: 0;
+  width: 100%;
+  max-width: 720px;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--pa-line);
+  border-radius: var(--pa-r-xl);
+  background: var(--pa-surface);
+  box-shadow: var(--pa-shadow-2);
+}
+.onboard-top,
+.onboard-talk,
+.onboard-foot {
+  flex: none;
+}
+
+/* ---- Where the person is: three steps, the ones behind filled in. */
+.onboard-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 22px 0;
+}
+.onboard-progress {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.onboard-dot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--pa-faint);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.onboard-dot + .onboard-dot::before {
+  content: "";
+  width: 18px;
+  height: 2px;
+  /* Clear of the name before it, so the line does not read as a dash after the word. */
+  margin: 0 2px 0 10px;
+  border-radius: 1px;
+  background: var(--pa-line);
+  transition: background var(--pa-t-slow);
+}
+.onboard-dot-number {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--pa-line-strong);
+  background: var(--pa-surface);
+  font-size: 12px;
+  font-weight: 650;
+  transition:
+    background var(--pa-t-slow),
+    border-color var(--pa-t-slow),
+    color var(--pa-t-slow);
+}
+.onboard-dot-now {
+  color: var(--pa-ink);
+  font-weight: var(--pa-fw-label);
+}
+.onboard-dot-now .onboard-dot-number {
+  border-color: var(--pa-accent);
+  color: var(--pa-accent);
+  box-shadow: 0 0 0 4px var(--pa-accent-soft);
+}
+.onboard-dot-done {
+  color: var(--pa-muted);
+}
+/* A step behind is ticked off. */
+.onboard-dot-done .onboard-dot-number {
+  border-color: var(--pa-accent);
+  background: var(--pa-accent) var(--onboard-check) center / 14px no-repeat;
+  color: transparent;
+}
+.onboard-dot-done + .onboard-dot::before {
+  background: var(--pa-accent);
+}
+
+/* ---- The character, and what it is saying */
+.onboard-talk {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  padding: 22px 26px 8px;
+}
+#onboard-face {
+  width: 64px;
+  height: 64px;
+  font-size: 24px;
+}
+.onboard-bubble {
+  position: relative;
+  flex: 1;
+  /* Its tail is level with the mouth of the face beside it. */
+  margin: 0 0 10px;
+  padding: 14px 18px;
+  border-radius: 18px 18px 18px 6px;
+  background: var(--pa-char-soft);
+  color: var(--pa-ink);
+  font-size: var(--pa-fs-lg);
+  line-height: 1.55;
+}
+.onboard-bubble::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  background: var(--pa-char-soft);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+.onboard-bubble-in {
+  animation: onboard-pop var(--pa-t-slow) cubic-bezier(0.3, 0.7, 0.4, 1.2);
+  transform-origin: 0 100%;
+}
+@keyframes onboard-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+/* ---- The step itself: a section of the settings, which scrolls inside the card. */
+.onboard-root .setup-section {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 26px 20px;
+  animation: onboard-fade var(--pa-t-slow) ease-out;
+}
+@keyframes onboard-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+/* No tabs lie over the section here (setup.css keeps room for them). */
+.onboard-root .setup-pane * {
+  scroll-margin-top: 0;
+}
+/* The progress names the step; its heading stays for who moves by headings. */
+.onboard-root .setup-section-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The card is the box: what is in it is flat. */
+.onboard-root .setup-section > .setup-card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+/* Said or shown by the talk row already, or about what comes after. */
+.onboard-root :is(#settings-form > .card-heading, .small-note, #preview-avatar, .sample-bubble),
+.onboard-root .character-preview .eyebrow {
+  display: none;
+}
+.onboard-root label[for="provider"] {
+  margin-top: 0;
+}
+/* The model step is longer than the card: its button stays at the foot of the section, over a band of
+   the card's own white, until the form is scrolled to its end. Only where the key field still shows
+   above that band in every language; in a smaller window the button follows the form. */
+.onboard-root .setup-section[data-part="model"] {
+  padding-bottom: 0;
+  scroll-padding-bottom: 60px;
+}
+.onboard-root #settings-form {
+  padding-bottom: 20px;
+}
+@media (min-width: 780px) and (min-height: 740px) {
+  .onboard-root #save {
+    position: sticky;
+    z-index: 1;
+    bottom: 8px;
+    box-shadow: 0 0 0 8px var(--pa-surface);
+  }
+}
+
+/* ---- Back, the whole settings, next */
+.onboard-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  /* As high without Next, on the last step. */
+  min-height: 69px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--pa-line);
+  border-radius: 0 0 var(--pa-r-xl) var(--pa-r-xl);
+  background: var(--pa-surface);
+}
+/* A label too long for the row takes a row of its own, at the right, rather than breaking. */
+#onboard-next {
+  min-width: 112px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* ---- Step one: the language, as a grid of names */
+.onboard-langs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.onboard-lang {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  /* "Português (Brasil)" takes two lines in it. */
+  line-height: 1.3;
+  padding: 0 14px;
+  border: 1px solid var(--pa-line-strong);
+  border-radius: var(--pa-r-md);
+  background: var(--pa-surface);
+  color: var(--pa-text);
+  text-align: left;
+  transition:
+    border-color var(--pa-t-fast),
+    background var(--pa-t-fast);
+}
+.onboard-lang:hover {
+  border-color: var(--pa-faint);
+}
+.onboard-lang-tick {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+.onboard-lang[aria-pressed="true"] {
+  border-color: var(--pa-accent);
+  background: var(--pa-accent-soft);
+  color: var(--pa-accent-ink);
+  font-weight: var(--pa-fw-label);
+}
+.onboard-lang[aria-pressed="true"] .onboard-lang-tick {
+  opacity: 1;
+}
+
+/* The tick, the number and the bold name still say it where fills and shadows are dropped. */
+@media (forced-colors: active) {
+  .onboard-lang[aria-pressed="true"],
+  .onboard-dot-now .onboard-dot-number {
+    outline: 1px solid Highlight;
+  }
+  .onboard-lang[aria-pressed="true"]:focus-visible {
+    outline: 3px solid Highlight;
+  }
+}
+
+/* ---- A narrow window: the card fills it, and only the step now keeps its name. */
+@media (max-width: 560px) {
+  .onboard-root .settings-page {
+    padding: 0;
+  }
+  .onboard-root .setup-pane {
+    flex: 1;
+    max-width: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .onboard-top {
+    padding: 14px 16px 0;
+  }
+  .onboard-dot + .onboard-dot::before {
+    width: 14px;
+    margin: 0 6px 0 8px;
+  }
+  .onboard-dot:not(.onboard-dot-now) .onboard-dot-name {
+    display: none;
+  }
+  .onboard-talk {
+    gap: 10px;
+    padding: 16px 16px 4px;
+  }
+  .onboard-bubble {
+    padding: 12px 14px;
+    font-size: var(--pa-fs-md);
+  }
+  .onboard-root .setup-section {
+    padding: 8px 16px 16px;
+  }
+  .onboard-foot {
+    padding: 12px 16px 14px;
+    border-radius: 0;
+  }
+  #onboard-next {
+    min-width: 0;
+  }
+}
+/* As tall as the other buttons on a phone. */
+@media (max-width: 480px) {
+  .onboard-root .primary {
+    min-height: 40px;
+  }
+}
+/* A low window (a phone on its side, a page at 200%): the steps, the talk row and the foot would leave
+   the step itself no room, so the card fills the page and scrolls as a whole. */
+@media (max-height: 520px) {
+  .onboard-root .settings-page {
+    padding: 0;
+  }
+  .onboard-root .setup-pane {
+    flex: 1 0 auto;
+    max-width: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .onboard-root .setup-section {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  .onboard-foot {
+    border-radius: 0;
+  }
+}

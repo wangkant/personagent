@@ -493,7 +493,7 @@ PA.strings({
     }
     if (preview) {
       previewTitle.focus();
-      box.scrollIntoView({ block: "start", behavior: "smooth" });
+      box.scrollIntoView({ block: "start" });
     } else importButton.focus();
   });
   for (const part of [nameCheck, personaCheck, pictureCheck, examplesCheck, loreCheck])

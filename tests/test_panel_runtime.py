@@ -107,6 +107,7 @@ def test_the_plan_matches_the_command_the_page_shows(monkeypatch, tmp_path) -> N
     kind, commands = updates.plan()
     assert kind == "pip" and commands == [[updates._python(), "-m", "pip", "install", "-U", "personagent"]]
     (tmp_path / "uv-receipt.toml").write_text("", encoding="utf-8")
+    monkeypatch.setattr(updates, "_uv", lambda: "uv")
     assert updates.plan() == ("uv-tool", [["uv", "tool", "upgrade", "personagent"]])
     monkeypatch.setattr(updates.langs, "under_uvx", lambda: True)
     assert updates.plan() == ("uvx", [])
@@ -191,6 +192,57 @@ def test_the_helper_waits_for_a_real_process_to_end() -> None:
     assert update_helper.gone(child.pid, 0.1) is False
     assert update_helper.gone(child.pid, 10) is True
     child.wait()
+
+
+def test_the_helper_names_the_folder_the_reopened_app_writes_to(tmp_path, monkeypatch) -> None:
+    named = []
+    monkeypatch.setattr(update_helper, "LOG_DIR", ".")
+    monkeypatch.setattr(update_helper, "reopen", lambda command: named.append(update_helper.LOG_DIR))
+    monkeypatch.setattr(update_helper, "gone", lambda pid, seconds: True)
+    desktop = tmp_path / "runtime" / "desktop"
+    desktop.mkdir(parents=True)
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps({"pid": 0, "log": str(desktop / "update.log"), "result": str(desktop / "result.json"),
+                                "relaunch": ["app", "start"], "commands": []}), encoding="utf-8")
+    assert update_helper.main([str(path)]) == 0
+    assert named == [str(desktop)], "beside update.log"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="on Windows the app is reopened without streams and keeps its own log")
+def test_the_reopened_app_writes_to_a_private_log_in_a_session_of_its_own(tmp_path, monkeypatch) -> None:
+    """It used to inherit the helper's /dev/null, so a start that failed after an update left no trace."""
+    monkeypatch.setattr(update_helper, "LOG_DIR", str(tmp_path))
+    log = tmp_path / "app.log"
+    log.write_text("an earlier start\n", encoding="utf-8")
+    log.chmod(0o644)
+    update_helper.reopen([sys.executable, "-c", "import os, sys; print('own session', os.getsid(0) == os.getpid(), "
+                                                "flush=True); sys.stderr.write('could not start')"])
+    deadline = time.time() + 20
+    while "could not start" not in log.read_text(encoding="utf-8") and time.time() < deadline:
+        time.sleep(0.05)
+    said = log.read_text(encoding="utf-8")
+    assert said.startswith("an earlier start\n"), "added to, as the app itself adds to it"
+    assert "own session True" in said and "could not start" in said
+    assert log.stat().st_mode & 0o777 == 0o600, "`start` prints the page's link there"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no terminal session to leave")
+def test_the_helper_leaves_the_terminal_session_of_the_app_it_updates(tmp_path) -> None:
+    """Closing the terminal the old app ran in must not end the update halfway."""
+    ended = subprocess.Popen([sys.executable, "-c", "pass"])
+    ended.wait()
+    # A copy outside the package, as the app makes one: run from inside, the package's modules would shadow Python's.
+    helper = tmp_path / "update_helper.py"
+    helper.write_bytes(Path(update_helper.__file__).read_bytes())
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({
+        "pid": ended.pid, "log": str(tmp_path / "update.log"), "result": str(tmp_path / "result.json"),
+        "commands": [[sys.executable, "-c", "import os; print('session', os.getsid(0))"]],
+        "relaunch": [sys.executable, "-c", "pass"]}), encoding="utf-8")
+    running = subprocess.Popen([sys.executable, str(helper), str(plan)], stdin=subprocess.DEVNULL)
+    assert running.wait(timeout=60) == 0
+    said = (tmp_path / "update.log").read_text(encoding="utf-8").splitlines()
+    assert f"session {running.pid}" in said, "a session of its own, which it leads"
 
 
 def test_someone_who_asks_is_told_even_with_the_daily_check_off(page, monkeypatch) -> None:
@@ -308,3 +360,15 @@ def test_the_bar_s_buttons_reach_the_window(page) -> None:
         refused = page.client.post("/api/window", json={"action": action}, headers=own)
         assert (refused.status_code, refused.json()) == (400, {"error": "window_unavailable"}), action
     assert asked == ["maximize", "minimize", "close"]
+
+
+def test_the_background_switch_stays_in_place_while_the_panel_is_drawn_again():
+    """A switch that is replaced as it is turned jumps, and the keyboard loses it."""
+    js = (welcome.ASSETS / "panels" / "runtime.js").read_text(encoding="utf-8")
+    assert js.count('.id = "runtime-background"') == 1
+    made, draw = js.index('bgBox.id = "runtime-background"'), js.index("function background() {")
+    assert made < draw, "made once, not at every draw"
+    render = js[js.index("function render() {"):js.index("async function load() {")]
+    assert "replaceChildren" not in render and "if (!bgCard.isConnected) root.append(bgCard);" in render
+    # Disabled, it would let the focus go while it saves.
+    assert "bgBox.disabled" not in js

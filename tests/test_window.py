@@ -491,6 +491,26 @@ def test_started_without_a_terminal_it_logs_and_says_refusals_in_a_dialog(
     assert written.startswith("what the running one logged"), "its log is not this start's to empty"
 
 
+def test_an_env_file_that_is_not_utf8_is_said_in_the_dialog(tmp_path, monkeypatch) -> None:
+    """From the desktop icon it was "could not start, report it with the log"
+    over a UnicodeDecodeError, for something the reader can put right."""
+    monkeypatch.setenv("AGENT_HOME", str(tmp_path))
+    (tmp_path / ".env").write_bytes("AGENT_LANG=en\n".encode("utf-16"))
+    said: list[str] = []
+    monkeypatch.setattr(window, "alert", said.append)
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    try:
+        assert cli.main(["start"]) == 1
+        log = sys.stdout
+    finally:
+        monkeypatch.undo()
+    log.close()
+    assert said == [f"personagent: {tmp_path / '.env'} is not saved as UTF-8, so its settings "
+                    "cannot be read. Save it as UTF-8 and run again."]
+    assert (tmp_path / "runtime" / "desktop" / "app.log").read_text(encoding="utf-8").strip() == said[0]
+
+
 def test_an_install_that_does_not_import_says_so_without_a_terminal(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("AGENT_HOME", str(tmp_path))
     monkeypatch.setenv("AGENT_LANG", "en")
@@ -514,6 +534,9 @@ def test_an_install_that_does_not_import_says_so_without_a_terminal(tmp_path, mo
     log = tmp_path / "runtime" / "desktop" / "app.log"
     assert len(said) == 1 and str(log) in said[0]
     assert "No module named 'fastapi'" in log.read_text(encoding="utf-8")
+    report = f"If this keeps happening, report it with that file: {cli.FEEDBACK_URL}"
+    assert said[0].endswith("\n" + report), "the dialog says what to do with the log"
+    assert log.read_text(encoding="utf-8").rstrip().endswith(report), "and the log has the link to copy"
 
 
 def test_the_update_command_names_a_python_that_prints(tmp_path, monkeypatch) -> None:
@@ -549,6 +572,8 @@ def test_a_crash_without_a_terminal_names_the_log(tmp_path, monkeypatch) -> None
     path = tmp_path / "runtime" / "desktop" / "app.log"
     assert len(said) == 1 and str(path) in said[0]
     assert "RuntimeError: boom" in path.read_text(encoding="utf-8")
+    report = f"If this keeps happening, report it with that file: {cli.FEEDBACK_URL}"
+    assert said[0].endswith("\n" + report) and path.read_text(encoding="utf-8").rstrip().endswith(report)
 
 
 @pytest.mark.parametrize("argv, available, windowed", [
@@ -560,6 +585,7 @@ def test_start_opens_the_window_when_it_can(tmp_path, monkeypatch, capsys,
     monkeypatch.setenv("AGENT_HOME", str(tmp_path))
     monkeypatch.setenv("AGENT_LANG", "en")
     monkeypatch.setattr(welcome.appwindow, "available", lambda: available)
+    monkeypatch.setattr(welcome, "_no_display", lambda: False)  # a CI runner on Linux has none
     opened = threading.Event()
     monkeypatch.setattr(welcome.webbrowser, "open", lambda url: opened.set())
     in_window: list[str] = []
@@ -574,6 +600,33 @@ def test_start_opens_the_window_when_it_can(tmp_path, monkeypatch, capsys,
     browser = not windowed and argv != ["--no-browser"]
     assert opened.wait(2 if browser else 0.2) is browser
     assert not (tmp_path / "runtime" / "desktop" / "welcome.json").exists()
+
+
+def test_start_without_a_display_opens_no_browser_and_names_what_serves_the_page(
+        tmp_path, monkeypatch, capsys) -> None:
+    import uvicorn
+
+    monkeypatch.setenv("AGENT_HOME", str(tmp_path))
+    monkeypatch.setenv("AGENT_LANG", "en")
+    assert welcome._no_display("linux", {}) and welcome._no_display("linux", {"DISPLAY": ""})
+    for shown in ({"DISPLAY": ":0"}, {"WAYLAND_DISPLAY": "wayland-0"}, {"BROWSER": "code --openExternal"}):
+        assert not welcome._no_display("linux", shown), shown
+    assert not welcome._no_display("darwin", {}) and not welcome._no_display("win32", {})
+    monkeypatch.setattr(welcome.appwindow, "available", lambda: False)
+    monkeypatch.setattr(welcome, "_no_display", lambda: True)
+    opened = threading.Event()
+    monkeypatch.setattr(welcome.webbrowser, "open", lambda url: opened.set())
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self, sockets=None: None)
+    assert welcome.main([]) == 0
+    out = capsys.readouterr().out
+    assert not opened.wait(0.2), "Python would start a text browser in this terminal"
+    assert "#token=" in out and "up --page` serves the setup page instead" in out, out
+    assert "docs/deploy.md#the-page-from-another-device shows how" in out, "a link, not a path in the repository"
+    assert welcome.main(["--no-browser"]) == 0
+    assert "without a display" not in capsys.readouterr().out and not opened.wait(0.2)
+    assert welcome.main(["--browser"]) == 0
+    assert opened.wait(2), "asked for by name, the browser is still opened"
+    assert "without a display" not in capsys.readouterr().out
 
 
 # -- the shortcut ---------------------------------------------------------

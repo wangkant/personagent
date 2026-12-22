@@ -44,7 +44,8 @@ from . import updates
 from . import window as appwindow
 from .astrbot_install import STALL_S, AstrBotInstallation, DownloadStalled, install_astrbot, progress_marker
 from .config_env import env_bool
-from .services import Services, stop_leftovers
+from .service import DOCS as DEPLOY_DOCS
+from .services import Services, no_display_hint, stop_leftovers
 from .storage import FileLock, LockUnavailable, atomic_write_text
 
 ASSETS = Path(__file__).with_name("static") / "welcome"
@@ -108,6 +109,7 @@ LOCAL_ONLY = frozenset({
     ("POST", "/api/cards/export"),
     # A coding assistant's own settings, or an AstrBot folder the caller names, on this computer.
     ("POST", "/api/agents/coding"), ("POST", "/api/agents/astrbot"), ("POST", "/api/agents/astrbot/remove")})
+PAGE_ASSETS = ("welcome.js", "welcome.css", "app.css", "chat.css", "setup.css", "onboard.css")
 SIGNIN_ASSETS = ("signin.js", "signin.css")
 # Seconds between the headless page's checks that the character still runs.
 KEEP_RUNNING_S = 5.0
@@ -199,7 +201,21 @@ def approval_applies(kind: str) -> bool:
     return kind not in access.NOTHING_TO_APPROVE
 
 
+# The page's sentence for what a failed model call named as its cause (dm._failure_cause).
+REPLY_FAILURES = {"limited": "model_limited", "key": "key_rejected"}
+
+
+class ReplyFailed(RuntimeError):
+    """The model did not answer; `code` is the page's sentence for why."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__("the model did not answer")
+        self.code = code
+
+
 def chat_failure(error: BaseException) -> str:
+    if isinstance(error, ReplyFailed):
+        return error.code
     # The character itself did not start: a different thing to fix than a reply that failed.
     return "agent_failed" if str(error).startswith("agent ") else "chat_failed"
 
@@ -244,6 +260,8 @@ class Workspace:
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="personagent-setup")
         self._lock = threading.RLock()
         self._chat_lock = asyncio.Lock()
+        # How often a saved setting restarted the character: a reply lost to that is asked for again.
+        self._restarts = 0
         self._forgetting = False
         self._commands = None
         self._pulling = False
@@ -471,6 +489,7 @@ class Workspace:
 
     def _restart_agent(self) -> None:
         """A running agent reads its settings and persona only as it starts."""
+        self._restarts += 1
         was_running = self.services.running("agent")
         self.services.stop("agent")
         if was_running:
@@ -582,10 +601,14 @@ class Workspace:
 
     def history(self, after: int | None = None) -> dict:
         """The chat as the page shows it; with `after`, only what came since that number.
-        `chat` changes when a new chat starts, so the page knows to start over."""
+        `chat` changes when a new chat starts, so the page knows to start over.
+        `unanswered` names the newest message while it is marked as failed: the
+        mark lands on a number that a page opened during the reply already has."""
+        newest = self._history[-1] if self._history else {}
         messages = [dict(m) for m in self._history if after is None or m["seq"] > after]
         return {"messages": messages, "chat": self._chat_tag(), "last": self._seq, "kept": CHAT_KEPT,
-                "trimmed": self._trimmed}
+                "trimmed": self._trimmed,
+                "unanswered": {"seq": newest["seq"], "code": newest["failed"]} if newest.get("failed") else None}
 
     def _chat_tag(self) -> str:
         return hashlib.sha256(self._conversation.encode()).hexdigest()[:12]
@@ -1050,18 +1073,26 @@ class Workspace:
             # Recorded first, so a message sent on its own during the reply comes after it.
             (said,) = self._append([{"role": "user", "text": text}])
             try:
-                await asyncio.to_thread(self.services.start_agent)
-                items = await send_chat_items(self.services.agent_url, self.config().get("CONNECTOR_TOKEN", ""),
-                                              self._conversation, text, capabilities=["outbox"],
-                                              # The outbox reaches only a conversation with a handle.
-                                              reply_handle=self._conversation)
+                while True:
+                    restarts = self._restarts
+                    try:
+                        items = await self._ask(text)
+                        break
+                    except Exception:
+                        # A setting saved meanwhile took the character away under the message: nothing
+                        # is wrong with the model, and the one started in its place gets the message.
+                        # Each repeat needs a restart of its own, so a real failure is told at once.
+                        if restarts == self._restarts:
+                            raise
             except BaseException as error:
                 self._unanswered(said, chat_failure(error))
                 raise
-            if any(item.get("reason") == "excuse" for item in items):
+            excuse = next((item for item in items if item.get("reason") == "excuse"), None)
+            if excuse is not None:
                 # The model failed: here the admin checks the setup, so it is reported, not chatted about.
-                self._unanswered(said, "chat_failed")
-                raise RuntimeError("the model did not answer")
+                failed = ReplyFailed(REPLY_FAILURES.get(str(excuse.get("cause") or ""), "chat_failed"))
+                self._unanswered(said, failed.code)
+                raise failed
             entries = self._entries(items)
             command = self._memory_command(text) if entries else None
             for entry in entries:
@@ -1082,6 +1113,14 @@ class Workspace:
                 return {"reply": reply, "forgotLines": dropped, **self.history()}
             since = said["seq"] - 1 if after is None else after
             return {"reply": reply, **self.history(since)}
+
+    async def _ask(self, text: str) -> list:
+        """`text` to the character, started if need be; the items it answers with."""
+        await asyncio.to_thread(self.services.start_agent)
+        return await send_chat_items(self.services.agent_url, self.config().get("CONNECTOR_TOKEN", ""),
+                                     self._conversation, text, capabilities=["outbox"],
+                                     # The outbox reaches only a conversation with a handle.
+                                     reply_handle=self._conversation)
 
     def _memory_command(self, text: str):
         """(kind, argument, chat language) when the character reads `text` as a
@@ -1687,7 +1726,7 @@ def create_app(home: Path, token: str, *, workspace: Workspace | None = None,
 
     @app.get("/assets/{name}")
     async def asset(name: str):
-        if name not in ("welcome.js", "welcome.css", *SIGNIN_ASSETS):
+        if name not in (*PAGE_ASSETS, *SIGNIN_ASSETS):
             raise HTTPException(404)
         return FileResponse(ASSETS / name)
 
@@ -2026,14 +2065,31 @@ def main(argv: list[str] | None = None, prog: str = "personagent start") -> int:
             appwindow.alert(text)
         return 1
 
+    # With a terminal cli.main has said it; without one it has nowhere to.
+    problem = homes.env_problem(home)
+    if problem:
+        return refuse(problem)
     try:
         return _start(args, home, refuse, log)
     except Exception:
         if not quiet:
             raise
+        from .cli import report_line
+
         traceback.print_exc()
-        appwindow.alert(langs.term(f"personagent could not start. The details are in {desktop / 'app.log'}."))
+        # In the log too: a link cannot be copied out of a dialog.
+        print(report_line(), flush=True)
+        appwindow.alert(langs.term(f"personagent could not start. The details are in {desktop / 'app.log'}.")
+                        + "\n" + report_line())
         return 1
+
+
+def _no_display(platform: str = sys.platform, env=os.environ) -> bool:
+    """Linux with no screen to open a browser on, as over SSH: Python would
+    start a text browser in this terminal. BROWSER is how a remote editor
+    opens links on the user's own computer, so it counts as a display."""
+    return platform.startswith("linux") and not (
+        env.get("DISPLAY") or env.get("WAYLAND_DISPLAY") or env.get("BROWSER"))
 
 
 def _start(args: argparse.Namespace, home: Path, refuse: Callable[[str], int], log=None) -> int:
@@ -2081,15 +2137,17 @@ def _start(args: argparse.Namespace, home: Path, refuse: Callable[[str], int], l
             print(langs.term(f"personagent {__version__}\n\n  {url}\n\nKeep this window open. Press Ctrl+C to stop."), flush=True)
         for line in remote_lines(settings, port):
             print(line, flush=True)
-        notice = updates.line(updates.notice(home))
+        notice = updates.start_line(home)
         if notice:
-            print(langs.term(notice), flush=True)
+            print(notice, flush=True)
         app = create_app(home, token, gate=pageaccess.gate_for(home, settings))
         server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=port, log_level="warning"))
         if windowed:
             _serve_in_window(app, server, sockets, url, desktop, hidden=args.background)
             return 0
-        if not args.no_browser:
+        if not args.no_browser and not args.browser and _no_display():
+            print(no_display_hint(home), flush=True)
+        elif not args.no_browser:
             # The socket already listens, so an early request waits its turn.
             timer = threading.Timer(0, webbrowser.open, args=(url,))
             timer.daemon = True
@@ -2133,7 +2191,7 @@ def remote_lines(settings: pageaccess.Settings, port: int) -> list[str]:
     return [where, langs.term(
         "The page is served over plain HTTP, so on a network the password and the session can be read "
         "in transit. Reach it through an SSH tunnel, a VPN such as Tailscale, or a reverse proxy with "
-        "HTTPS; docs/deploy.md shows how.")]
+        f"HTTPS; {DEPLOY_DOCS}#reaching-the-page-safely shows how.")]
 
 
 def _first_password(home: Path) -> str:
@@ -2211,9 +2269,9 @@ def serve_headless(home: Path) -> int:
         if not sw.env_get(home / ".env", "LLM_API_KEY"):
             print(langs.term("No model key yet: open the page to finish the setup. The character starts once it is saved."))
         print(langs.term(f"Logs are in {desktop}."))
-        notice = updates.line(updates.notice(home), sub="up")
+        notice = updates.start_line(home, "up")
         if notice:
-            print(langs.term(notice))
+            print(notice)
         app = create_app(home, token, gate=pageaccess.gate_for(home, settings), headless=True)
         server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=port, log_level="warning"))
         app.state.shutdown = lambda: setattr(server, "should_exit", True)

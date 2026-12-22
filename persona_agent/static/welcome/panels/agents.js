@@ -496,7 +496,7 @@ PA.strings({
       off.type = "button";
       off.id = "agents-astrbot-remove";
       off.addEventListener("click", async () => {
-        if (!(await PA.ask(PA.t("agents_astrbot_ask_remove", { folder: info.folder }), PA.t("agents_astrbot_remove"))))
+        if (!(await PA.ask(PA.t("agents_astrbot_ask_remove", { folder: info.folder }), PA.t("agents_astrbot_remove"), true)))
           return;
         astrbotNote = "";
         if (await astrbotCall("agents/astrbot/remove", { dataDir: info.folder }, off, "agents_removing",
@@ -586,7 +586,11 @@ PA.strings({
     }
   }
 
-  PA.onShow("platforms", load);
-  PA.onLanguage(() => data && render());
+  // Drawn again before the data comes too: the words and the name of the first drawing may be out of date.
+  PA.onShow("platforms", () => {
+    if (!data) render();
+    return load();
+  });
+  PA.onLanguage(render);
   render();
 })();

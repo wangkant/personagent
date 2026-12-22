@@ -66,7 +66,7 @@ PA.strings({
     practice_learned_none: "Nothing has been learned in practice yet. Reply to one of the character's messages to correct it, then respond to its second attempt.",
     practice_reset: "Reset practice group",
     practice_resetting: "Resetting…",
-    practice_reset_ask: "Reset the practice group? This deletes all practice data: the messages in the practice group, what the character learned in practice, and the memories saved in practice. Your real chats are not affected.",
+    practice_reset_ask: "Reset the practice group? This deletes all practice data: the messages in the practice group, what the character learned in practice, and the memories saved in practice. Chats held in the terminal with personagent chat use the same data and are cleared as well. Your real chats are not affected.",
     practice_reset_yes: "Reset",
     practice_reset_done: "The practice group has been reset.",
     practice_fail_auth: "The model service rejected the key. Check the key under Character & settings.",
@@ -149,7 +149,7 @@ PA.strings({
     practice_learned_none: "演练中尚未学到任何内容。请先回复角色的某条消息以纠正它，再对角色的第二次尝试作出反应。",
     practice_reset: "重置模拟群聊",
     practice_resetting: "正在重置…",
-    practice_reset_ask: "确定重置模拟群聊？此操作将删除全部演练数据：模拟群聊中的消息、角色在演练中学到的内容，以及在演练中保存的记忆。真实聊天不受影响。",
+    practice_reset_ask: "确定重置模拟群聊？此操作将删除全部演练数据：模拟群聊中的消息、角色在演练中学到的内容，以及在演练中保存的记忆。终端中的 personagent chat 使用同一份数据，也会一并清空。真实聊天不受影响。",
     practice_reset_yes: "重置",
     practice_reset_done: "模拟群聊已重置。",
     practice_fail_auth: "模型服务拒绝了该密钥。请在「角色与设置」中检查密钥。",
@@ -238,6 +238,7 @@ PA.strings({
   const groupTab = button("practice-tab", "practice_tab_group", "practice-tab-group");
   for (const tab of [demoTab, groupTab]) tab.setAttribute("role", "tab");
   tabs.append(demoTab, groupTab);
+  PA.tabKeys(tabs);
 
   const demoPart = el("div", "practice-part");
   demoPart.id = "practice-demo";
@@ -307,7 +308,7 @@ PA.strings({
   asLabel.dataset.key = "practice_speaking_as";
   const asPick = el("select");
   asPick.id = "practice-as";
-  const box = el("div", "composer practice-box");
+  const box = el("div", "practice-box");
   const boxLabel = el("label", "sr-only");
   boxLabel.htmlFor = "practice-message";
   boxLabel.dataset.key = "practice_message";
@@ -355,6 +356,8 @@ PA.strings({
     groupTab.classList.toggle("active", next === "group");
     demoTab.setAttribute("aria-selected", String(next === "demo"));
     groupTab.setAttribute("aria-selected", String(next === "group"));
+    demoTab.tabIndex = next === "demo" ? 0 : -1;
+    groupTab.tabIndex = next === "group" ? 0 : -1;
   }
   demoTab.addEventListener("click", () => showPart("demo"));
   groupTab.addEventListener("click", () => showPart("group"));
@@ -624,7 +627,11 @@ PA.strings({
     started = false;
     openGroup();
   });
-  groupSettings.addEventListener("click", () => PA.showView("settings"));
+  // It shows with an error about the key or the model's name: both are in that section.
+  groupSettings.addEventListener("click", () => {
+    PA.showView("settings");
+    PA.showPart("model");
+  });
   PA.onState((state) => {
     // Set up in the meantime: the group the page said was waiting for a model starts.
     if (state.configured && !started && part === "group" && groupErrorText.dataset.key === "practice_needs_key"
@@ -800,7 +807,7 @@ PA.strings({
   });
 
   resetButton.addEventListener("click", async () => {
-    const sure = await PA.ask(PA.t("practice_reset_ask"), PA.t("practice_reset_yes"));
+    const sure = await PA.ask(PA.t("practice_reset_ask"), PA.t("practice_reset_yes"), true);
     if (!sure) return;
     if (focusLost()) resetButton.focus();
     working(resetButton, "practice_resetting");

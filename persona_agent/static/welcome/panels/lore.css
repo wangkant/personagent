@@ -79,7 +79,7 @@
 /* With the default line height some fonts cut off an underscore at the baseline. */
 .lore-field input {
   height: auto;
-  padding: 9px 12px;
+  padding: 7px 12px;
   line-height: 1.6;
 }
 .lore-field textarea {
@@ -95,7 +95,11 @@
 }
 .lore-bad input,
 .lore-bad textarea {
-  box-shadow: inset 0 -2px 0 var(--error);
+  border-color: var(--pa-error);
+}
+.lore-bad input:focus,
+.lore-bad textarea:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pa-error) 17%, transparent);
 }
 .lore-entry-error {
   margin: 4px 0 0;
@@ -113,7 +117,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
-  margin: 12px 0 0 -10px;
+  margin: 12px 0 0;
 }
 .lore-tools + .field-note {
   margin: 6px 0 0;
@@ -128,7 +132,7 @@
 }
 .lore-actions #lore-reset {
   margin-right: auto;
-  margin-left: -9px;
+  margin-left: -10px;
 }
 .lore-unsaved {
   font-size: 12.5px;
@@ -151,15 +155,7 @@
 }
 @media (max-width: 760px) {
   .lore-entry-buttons {
-    margin-left: -9px;
+    margin-left: -10px;
     width: 100%;
   }
-}
-.lore-fold > summary {
-  cursor: pointer;
-  padding: 6px 0;
-  color: var(--muted, inherit);
-}
-.lore-fold > summary:hover {
-  color: inherit;
 }

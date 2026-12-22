@@ -53,8 +53,12 @@
 .approval-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 4px;
-  margin: 6px 0 0 21px;
+  gap: 6px;
+  margin: 6px 0 0 31px;
+}
+/* A button of words alone lines its words up with the text above it. */
+.approval-actions > .quiet:first-child {
+  margin-left: -10px;
 }
 .approval-actions button[aria-busy="true"] {
   cursor: progress;
@@ -75,8 +79,11 @@
   margin: 6px 0 2px;
 }
 .approval-id {
+  padding: 1px 6px;
+  border-radius: var(--pa-r-sm);
+  background: var(--pa-sunken);
   color: var(--muted);
-  font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font: 12px/1.5 var(--pa-font-mono);
   overflow-wrap: anywhere;
 }
 .approval-tag {

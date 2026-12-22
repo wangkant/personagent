@@ -1,8 +1,7 @@
 /* The health panel. */
+/* The first box of the page starts at its top. */
 #health-root .health-card {
   margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
 }
 #app-dot.health-attention {
   background: var(--error);
@@ -17,7 +16,8 @@
 }
 .health-alert {
   background: var(--error-bg);
-  border-radius: var(--radius);
+  border: 1px solid var(--pa-red200);
+  border-radius: var(--pa-r-md);
   padding: 12px 14px;
   margin: 4px 0 12px;
 }
@@ -38,11 +38,11 @@
 .health-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin: 8px 0 0 -10px;
+  gap: var(--pa-s2);
+  margin: 8px 0 0;
 }
 .health-section > .secondary {
-  margin: 6px 0 0 -10px;
+  margin: 6px 0 0;
 }
 .health-list {
   margin: 4px 0 6px;
@@ -51,7 +51,10 @@
   line-height: 1.8;
 }
 .health-code {
-  font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  padding: 1px 6px;
+  border-radius: var(--pa-r-sm);
+  background: var(--pa-sunken);
+  font: 12px/1.5 var(--pa-font-mono);
   color: var(--ink);
   overflow-wrap: anywhere;
 }
@@ -70,9 +73,6 @@
 }
 .health-verdict.is-bad {
   color: var(--error);
-}
-.health-inline {
-  margin-left: -10px;
 }
 .health-when {
   margin: 4px 0 8px;
@@ -97,10 +97,10 @@
   height: 8px;
   margin-top: 6px;
   border-radius: 50%;
-  background: var(--line-strong);
+  background: var(--pa-n400);
 }
 .health-row.is-ok .health-mark {
-  background: var(--ok);
+  background: var(--pa-live);
 }
 .health-row.is-bad .health-mark {
   background: var(--error);
@@ -130,41 +130,41 @@
   font-variant-numeric: tabular-nums;
 }
 .health-detail {
-  margin: 2px 0 0;
-  font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--pa-r-sm);
+  background: var(--pa-sunken);
+  font: 12px/1.5 var(--pa-font-mono);
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+/* On the red of an alert the words lie on white. */
+.health-alert .health-detail {
+  background: var(--pa-surface);
 }
 .health-row .field-note {
   margin: 4px 0 0;
 }
 .health-row .health-tech {
-  border-top: 0;
   margin: 2px 0 0;
   padding: 0;
 }
 .health-row .health-tech > summary {
-  display: inline-block;
   min-height: 24px;
   margin: 0;
   padding: 2px 0;
   font-size: 12px;
-  list-style: none;
-}
-.health-row .health-tech > summary::-webkit-details-marker {
-  display: none;
-}
-.health-row .health-tech > summary::before {
-  content: "▸ ";
-}
-.health-row .health-tech[open] > summary::before {
-  content: "▾ ";
 }
 .health-toggle {
-  margin: 4px 0 0 -9px;
+  margin: 4px 0 0 -10px;
 }
 .health-note {
   margin: 10px 0 0;
+}
+/* On a phone two long labels do not fit one line: the second button goes under the first. */
+.health-card .card-actions {
+  flex-wrap: wrap;
+  gap: 8px 10px;
 }
 .health-finding {
   padding: 6px 0;
@@ -208,10 +208,10 @@
   max-height: 360px;
   overflow: auto;
   padding: 10px 12px;
-  border-radius: 7px;
-  background: var(--deep);
+  border-radius: var(--pa-r-md);
+  background: var(--pa-sunken);
   color: var(--ink);
-  font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font: 12px/1.5 var(--pa-font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -224,6 +224,13 @@
     margin-left: 0;
   }
   .health-log-bar .secondary {
-    margin-left: -10px;
+    margin-left: 0;
+  }
+  /* Tap targets on a phone, as tall as the buttons beside them. */
+  .health-log-bar select {
+    height: 40px;
+  }
+  .health-row .health-tech > summary {
+    min-height: 40px;
   }
 }

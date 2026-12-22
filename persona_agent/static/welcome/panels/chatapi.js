@@ -406,7 +406,11 @@ PA.strings({
     }
   }
 
-  PA.onShow("platforms", load);
-  PA.onLanguage(() => data && render());
+  // Drawn again before the data comes too: the words and the name of the first drawing may be out of date.
+  PA.onShow("platforms", () => {
+    if (!data) render();
+    return load();
+  });
+  PA.onLanguage(render);
   render();
 })();

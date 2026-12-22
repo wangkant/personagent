@@ -1,6 +1,48 @@
 /* The runtime panel. */
-.runtime-card {
-  margin-top: 28px;
+/* Keeping it running takes effect the moment it changes, so it is a switch, not a box to tick and save. It
+   answers the keyboard as the check box it is, and app.css gives it the outline. */
+#runtime-background {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--pa-r-pill);
+  background: var(--pa-n300);
+  transition: background var(--pa-t);
+}
+#runtime-background::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--pa-white);
+  box-shadow: var(--pa-shadow-raise);
+  transition: transform var(--pa-t) var(--pa-ease);
+}
+#runtime-background:hover:not(:disabled) {
+  background: var(--pa-n400);
+}
+#runtime-background:checked {
+  background: var(--pa-accent);
+}
+#runtime-background:checked:hover:not(:disabled) {
+  background: var(--pa-accent-hover);
+}
+#runtime-background:checked::after {
+  transform: translateX(14px);
+}
+/* In forced colours welcome.css hands check boxes back to the system: no pill, no knob. */
+@media (forced-colors: active) {
+  #runtime-background {
+    width: 18px;
+    height: 18px;
+  }
+  #runtime-background::after {
+    content: none;
+  }
 }
 .runtime-line {
   margin: 0 0 4px;
@@ -31,19 +73,21 @@
   display: block;
   margin: 0 0 12px;
   padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--field);
-  font-size: 12.5px;
+  border-radius: var(--pa-r-sm);
+  background: var(--pa-sunken);
+  color: var(--ink);
+  font: 12.5px/1.5 var(--pa-font-mono);
   white-space: pre-wrap;
   word-break: break-all;
 }
 .runtime-done {
   margin: 0 0 16px;
   padding: 12px 14px;
-  border-radius: 8px;
-  background: var(--field);
+  border-radius: var(--pa-r-sm);
+  background: var(--pa-sunken);
 }
 .runtime-done.failed {
+  border: 1px solid var(--pa-red200);
   background: var(--error-bg);
   color: var(--error);
 }
@@ -51,11 +95,15 @@
   margin: 0 0 6px;
   font-size: 13.5px;
 }
+/* The log of an update that failed: white on the notice's red. */
 .runtime-log {
   margin: 10px 0 0;
   max-height: 220px;
   overflow: auto;
-  font-size: 12px;
+  padding: 10px 12px;
+  border-radius: var(--pa-r-md);
+  background: var(--pa-surface);
+  font: 12px/1.5 var(--pa-font-mono);
   white-space: pre-wrap;
   word-break: break-all;
   color: var(--text);

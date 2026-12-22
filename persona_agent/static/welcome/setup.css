@@ -1,0 +1,240 @@
+/* personagent's own copy of the settings page of Mibo, the same author's newer app: derived from Mibo's
+   static/welcome/setup.css at commit ef02e7b2 and kept here, so the two may differ. The page's own
+   class is .settings-page here: #setup-view already carries the name Mibo uses, with other rules.
+   Mibo's buttons, fields and switches are left out: welcome.css draws personagent's own. */
+/* Settings: a sidebar of sections and one section beside it, the app's neutral
+   cards on the canvas, drawn with app.css's tokens. */
+#setup-view {
+  /* The sidebar folds to a row of tabs when the page itself is narrow. */
+  container-type: inline-size;
+  scrollbar-gutter: stable;
+  /* .settings-page sets the page's distances, so the sticky sidebar is measured from the scroller's edge. */
+  padding: 0;
+}
+.settings-page {
+  display: grid;
+  --setup-w: 640px;
+  grid-template-columns: 188px minmax(0, var(--setup-w));
+  justify-content: center;
+  align-items: start;
+  column-gap: var(--pa-s10);
+  padding: var(--pa-s8) var(--pa-s6) 72px;
+  color: var(--pa-text);
+}
+/* Mibo clears the margin of every paragraph and heading in the page. This page also holds personagent's
+   own form and panels, whose paragraphs keep theirs: only the text classes of this sheet are cleared. */
+.setup-title,
+.setup-section-title {
+  margin: 0;
+}
+.settings-page [hidden] {
+  display: none !important;
+}
+
+/* ---- The sidebar: the page's name, then the sections. */
+.setup-nav {
+  position: sticky;
+  top: var(--pa-s6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--pa-s4);
+}
+.setup-title {
+  padding: 0 10px;
+  color: var(--pa-ink);
+  font: 600 var(--pa-fs-2xl) / var(--pa-lh-tight) var(--pa-font-display);
+}
+/* Before the first setup, what the page is for. */
+.setup-nav > .lead {
+  margin: 0;
+  padding: 0 10px;
+  font-size: var(--pa-fs-sm);
+}
+.setup-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.setup-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* A long name (German, Russian) takes a second line instead of leaving the row. */
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--pa-r-sm);
+  background: transparent;
+  color: var(--pa-text);
+  font: inherit;
+  font-size: var(--pa-fs-md);
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background var(--pa-t-fast),
+    color var(--pa-t-fast);
+}
+.setup-nav-item > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.setup-nav-icon {
+  color: var(--pa-muted);
+}
+.setup-nav-item:hover {
+  background: var(--pa-side-hover);
+  color: var(--pa-ink);
+}
+.setup-nav-item.active {
+  background: var(--pa-surface);
+  box-shadow:
+    var(--pa-shadow-raise),
+    0 0 0 1px var(--pa-line);
+  color: var(--pa-ink);
+  font-weight: var(--pa-fw-label);
+}
+.setup-nav-item.active .setup-nav-icon {
+  color: var(--pa-accent);
+}
+.setup-nav-item:focus-visible {
+  outline: var(--pa-focus);
+  outline-offset: -2px;
+}
+
+/* ---- The section shown: its heading, then its cards. */
+.setup-pane {
+  min-width: 0;
+}
+.setup-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pa-s4);
+}
+/* The gap keeps its boxes apart, so a box brings no margin of its own. */
+.setup-section > :is(.card, .side-card) {
+  margin-top: 0;
+}
+/* From the heading to the first box: as far as from the opening sentence of the other pages to theirs. */
+.setup-section > .setup-section-title {
+  margin-bottom: var(--pa-s3);
+}
+/* A section of one box names it already; the box's own title says the same words. */
+.setup-section:is([data-part="features"], [data-part="tools"], [data-part="advanced"]) .side-card h2 {
+  display: none;
+}
+.setup-section-title {
+  color: var(--pa-ink);
+  font: 600 var(--pa-fs-3xl) / var(--pa-lh-tight) var(--pa-font-display);
+}
+.setup-section-title:focus {
+  outline: none;
+}
+/* The box itself, .setup-card, is drawn by welcome.css with the other boxed cards: its fields keep the
+   distances they have in every form of this page. */
+/* The field a link opened Settings at: ringed a moment. */
+.setup-spot {
+  outline: 2px solid var(--pa-accent);
+  outline-offset: 4px;
+  border-radius: var(--pa-r-lg);
+  transition: outline-color 0.6s;
+}
+
+/* ---- A narrow page: the sidebar becomes a row of tabs above the section. */
+@container (max-width: 759.98px) {
+  /* Not a grid any more: in one, the tabs could only stick within their own row. */
+  .settings-page {
+    display: block;
+    padding: 0 var(--pa-s4) var(--pa-s12);
+  }
+  .setup-nav {
+    top: 0;
+    z-index: 1;
+    margin: 0 calc(var(--pa-s4) * -1) var(--pa-s4);
+    padding: var(--pa-s3) var(--pa-s4);
+    background: var(--pa-canvas);
+    border-bottom: 1px solid var(--pa-line);
+  }
+  .setup-nav > .setup-title,
+  .setup-nav > .lead {
+    display: none;
+  }
+  /* The room around the row is for the open tab's edge, which the scroller would cut. */
+  .setup-nav-list {
+    flex-direction: row;
+    gap: var(--pa-s1);
+    margin: -2px;
+    padding: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .setup-nav-item {
+    flex: none;
+    min-height: 32px;
+    padding: 0 var(--pa-s3);
+    white-space: nowrap;
+  }
+  .setup-nav-icon {
+    display: none;
+  }
+  .setup-section-title {
+    font-size: var(--pa-fs-2xl);
+  }
+  .setup-section > :is(.card, .side-card) {
+    padding: var(--pa-s4);
+  }
+  /* What scrolls into view stops below the row of tabs. */
+  .setup-pane * {
+    scroll-margin-top: 52px;
+  }
+}
+/* An engine without container queries (older WebKit and Qt) gets the same row of tabs from the
+   window's width: the first block above again, rule for rule. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 820px) {
+    .settings-page {
+      display: block;
+      padding: 0 var(--pa-s4) var(--pa-s12);
+    }
+    .setup-nav {
+      top: 0;
+      z-index: 1;
+      margin: 0 calc(var(--pa-s4) * -1) var(--pa-s4);
+      padding: var(--pa-s3) var(--pa-s4);
+      background: var(--pa-canvas);
+      border-bottom: 1px solid var(--pa-line);
+    }
+    .setup-nav > .setup-title,
+    .setup-nav > .lead {
+      display: none;
+    }
+    /* The room around the row is for the open tab's edge, which the scroller would cut. */
+    .setup-nav-list {
+      flex-direction: row;
+      gap: var(--pa-s1);
+      margin: -2px;
+      padding: 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .setup-nav-item {
+      flex: none;
+      min-height: 32px;
+      padding: 0 var(--pa-s3);
+      white-space: nowrap;
+    }
+    .setup-nav-icon {
+      display: none;
+    }
+    .setup-section-title {
+      font-size: var(--pa-fs-2xl);
+    }
+    .setup-section > :is(.card, .side-card) {
+      padding: var(--pa-s4);
+    }
+    /* What scrolls into view stops below the row of tabs. */
+    .setup-pane * {
+      scroll-margin-top: 52px;
+    }
+  }
+}

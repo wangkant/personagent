@@ -17,12 +17,15 @@ const translations = {
     practiceLead: "无需连接平台，即可查看角色在群聊中如何发言、如何学习。",
     app: "应用",
     appLead: "运行检查、后台运行、版本更新，以及数据的存放位置。",
+    helpGuide: "使用指南 ↗",
+    helpReport: "反馈问题或提出建议 ↗",
+    helpDiscussions: "讨论区 ↗",
     activityLead: "角色所在的群聊和私聊、近期的发言，以及学到的内容。",
     activityConnect: "连接平台",
     activityStart: "启动角色",
     activityStarting: "正在启动…",
-    activityNotRunning: "角色尚未运行。启动角色后，即可在此查看它在各个聊天中记住的内容；在「开始聊天」中发送消息或连接平台也会启动角色。",
-    activityNone: "暂无聊天记录。本页面的聊天在角色记下内容后会显示在此处。连接平台后，将角色添加到群聊或向它发送私信，相应记录也会显示在此处。",
+    activityNotRunning: "角色尚未运行。启动角色后，即可在此查看它在各个聊天中记住的内容；点击侧边栏顶部的角色并发送消息，或连接平台，也会启动角色。在终端中进行的聊天（personagent chat）属于演练，与真实聊天分开保存，不会显示在此处。",
+    activityNone: "暂无聊天记录。本页面的聊天在角色记下内容后会显示在此处。连接平台后，将角色添加到群聊或向它发送私信，相应记录也会显示在此处。在终端中进行的聊天（personagent chat）属于演练，与真实聊天分开保存，不会显示在此处。",
     activityOff: "动态已关闭（.env 中 DASHBOARD_ENABLED=false）。",
     activity_unavailable: "暂时无法读取角色的动态，页面稍后将自动重试。",
     activity_changed: "该项已被处理，列表已刷新。",
@@ -149,7 +152,7 @@ const translations = {
     local: "运行在你的电脑上",
     localRemote: "运行在另一台电脑上",
     welcome: "欢迎使用 personagent",
-    localReady: "本地应用已就绪",
+    localReady: "未运行",
     running: "正在运行",
     runningNoModel: "正在运行，无法连接模型",
     modelUnreachable: "角色无法连接模型，暂时不会回复。请在「应用」中执行运行检查以查看原因。",
@@ -181,11 +184,10 @@ const translations = {
     keyHint: "API 密钥是模型服务商发给你的一串字符，在其网站注册后即可创建；「获取密钥」会打开所选服务的相应页面。",
     keyNote: "密钥保存在本机；聊天内容会发送至你选择的模型服务。",
     advanced: "模型名称与服务地址",
-    characterOptions: "更改角色名称、性格或语言",
     name: "角色名称",
     character: "性格",
     customKeepsText: "选择其他性格并保存后，你编写的人设将被替换；选择立绘只更换头像。",
-    templateNote: "设置完成后，可在「角色与设置」页下方的「人设」中编写角色。",
+    templateNote: "设置完成后，可在「角色与设置」→「角色」的「人设」中编写角色。",
     personaReplaceAsk:
       "确定用所选性格替换你编写的人设吗？原人设将另存为 personagent 文件夹中的 persona.txt.bak。",
     personaReplaceYes: "替换",
@@ -242,7 +244,7 @@ const translations = {
     previewText: "性格决定角色说话的语气。",
     sample: "今天过得怎么样？有什么想聊的吗？",
     changeLater: "名称和性格可随时更改。",
-    trioLabel: "也可以选择 GPT 娘、DeepSeek 鲸鱼娘或 Claude 娘",
+    trioLabel: "可以选择 GPT 娘、DeepSeek 鲸鱼娘或 Claude 娘，也可以在下方选择性格",
     previewCustom: "使用你自己编写的人设。",
     ownAvatarPick: "使用自己的图片",
     ownAvatarRemove: "移除图片",
@@ -259,7 +261,7 @@ const translations = {
     chatHintRemote: "本页面与角色的对话，你在此处的身份是管理员。",
     newChat: "新对话",
     newChatDone: "已开始新的对话，角色记住的内容仍然保留。",
-    chatWait: "上一条消息的回复尚未完成，请稍候再发送。",
+    chatWait: "上一条消息的回复尚未完成，请稍候再试。",
     forgetChat: "清除本页面的聊天记忆",
     forgetChatAsk: "角色将忘记在本页面各次对话中记住的全部内容，包括事实、事件、摘要、聊天记录和可恢复的已删除内容，随后开始新的对话。在已连接平台的聊天中记住的内容予以保留；角色在本页面学到的内容不再使用，列于「角色学到的内容」的「已搁置」中。此操作无法撤销。",
     forget_needs_activity: "清除记忆需要先开启动态数据，可在「角色与设置」的高级设置中开启。",
@@ -465,6 +467,8 @@ const translations = {
     forbidden: "页面授权已失效，请重新打开启动窗口中的本地链接。",
     generic: "操作未能完成，请重试。",
     vision_unsupported: "此模型无法读取图片。请选择支持视觉的模型，或关闭图片识别。",
+    vision_model_required: "请填写图像模型的名称，或关闭「识别图片」。",
+    vision_key_required: "请填写图像服务的 API 密钥，或勾选「使用与聊天相同的服务和密钥」。",
     stopped: "聊天平台已暂停。",
     retryChat: "重新发送",
     chatUnanswered: "未获回复",
@@ -473,6 +477,19 @@ const translations = {
     chatPictureGone: "该图片已不存在。",
     chatViaCoding: "经由编程助手",
     closing: "正在关闭…",
+    sideOpen: "打开侧边栏",
+    sideClose: "收起侧边栏",
+    chatMore: "更多操作",
+    setupNav: "设置分区",
+    partModel: "模型",
+    partCharacter: "角色",
+    stepLanguage: "语言",
+    onboardBack: "上一步",
+    onboardNext: "下一步",
+    onboardAll: "全部设置",
+    onboardSayLanguage: "这个页面用哪种语言显示？",
+    onboardSayCharacter: "我该是谁？选一个形象和性格。",
+    onboardSayModel: "最后一步：连接一个模型，我才能回复。",
   },
   en: {
     chat: "Chat",
@@ -483,12 +500,15 @@ const translations = {
     practiceLead: "Without connecting an app, see how the character speaks in a group and how it learns.",
     app: "App",
     appLead: "The health check, running in the background, updates, and where the data is stored.",
+    helpGuide: "Guide ↗",
+    helpReport: "Report a problem or suggest something ↗",
+    helpDiscussions: "Discussions ↗",
     activityLead: "Where it is, what it said lately, and what it learned.",
     activityConnect: "Connect an app",
     activityStart: "Start the character",
     activityStarting: "Starting…",
-    activityNotRunning: "The character is not running. Start it to see here what it remembers in each chat; sending a message in Chat or connecting an app also starts it.",
-    activityNone: "There are no chats yet. Chats on this page appear here once the character has noted something from them. Connect an app, then add the character to a group or send it a direct message, and those chats appear here as well.",
+    activityNotRunning: "The character is not running. Start it to see here what it remembers in each chat; selecting it at the top of the sidebar and sending it a message, or connecting an app, also starts it. Chats held in the terminal (personagent chat) are practice: they are kept apart from real chats and do not appear here.",
+    activityNone: "There are no chats yet. Chats on this page appear here once the character has noted something from them. Connect an app, then add the character to a group or send it a direct message, and those chats appear here as well. Chats held in the terminal (personagent chat) are practice: they are kept apart from real chats and do not appear here.",
     activityOff: "Activity is turned off (DASHBOARD_ENABLED=false in .env).",
     activity_unavailable: "The character's activity could not be read. The page will try again shortly.",
     activity_changed: "This item has already been handled. The list has been refreshed.",
@@ -618,7 +638,7 @@ const translations = {
     local: "Running on your computer",
     localRemote: "Running on another computer",
     welcome: "Welcome to personagent",
-    localReady: "Local app ready",
+    localReady: "Not running",
     running: "Running",
     runningNoModel: "Running, model unreachable",
     modelUnreachable: "The character cannot reach its model and will not reply for now. Run the health check under App to see the cause.",
@@ -654,13 +674,12 @@ const translations = {
     keyNote:
       "Your key stays on this computer. Chats go to the model service you choose.",
     advanced: "Model name and address",
-    characterOptions: "Choose a name, personality or language",
     name: "Character name",
     character: "Personality",
     customKeepsText:
       "Choosing another personality and saving replaces the character you wrote. Choosing a portrait changes only the picture.",
     templateNote:
-      "After setup, write the character under Persona at the bottom of Character & settings.",
+      "After setup, write the character under Persona in Character & settings > Character.",
     personaReplaceAsk:
       "Replace the character you wrote with the chosen personality? Your text is kept as persona.txt.bak in the personagent folder.",
     personaReplaceYes: "Replace",
@@ -719,7 +738,7 @@ const translations = {
     previewText: "The personality sets how it talks.",
     sample: "How was your day? Anything you want to talk about?",
     changeLater: "You can change the name and personality anytime.",
-    trioLabel: "Or pick the GPT dragon girl, the DeepSeek whale girl or the Claude lady",
+    trioLabel: "Pick the GPT dragon girl, the DeepSeek whale girl or the Claude lady, or a personality below",
     previewCustom: "Uses the persona you wrote.",
     ownAvatarPick: "Use my own picture",
     ownAvatarRemove: "Remove picture",
@@ -738,7 +757,7 @@ const translations = {
     chatHintRemote: "This page's own chat with the character. Here you are the admin.",
     newChat: "New chat",
     newChatDone: "A new chat has started. What the character remembers is kept.",
-    chatWait: "The reply to your last message is still coming. Send this one when it is done.",
+    chatWait: "The reply to your last message is still coming. Try again when it has arrived.",
     forgetChat: "Forget this page's chats",
     forgetChatAsk: "The character will forget everything it remembers from the chats on this page, including facts, events, summaries, the chat record and removed items that could still be restored, and a new chat starts. What it remembers from chats on connected apps is kept; what it learned on this page is no longer used and is listed under Set aside in What the character has learned. This cannot be undone.",
     forget_needs_activity: "Forgetting a chat needs activity data, which is switched off. Turn it on in the advanced settings under Character & settings.",
@@ -961,6 +980,8 @@ const translations = {
       "The authorization for this page has expired. Reopen the local link shown in the launch window.",
     generic: "The operation did not complete. Try again.",
     vision_unsupported: "This model cannot read images. Choose a vision model or turn image reading off.",
+    vision_model_required: "Enter the name of a vision model, or turn Understand images off.",
+    vision_key_required: "Enter the API key for the vision service, or tick Use the chat service and key.",
     stopped: "Chat platform paused.",
     retryChat: "Send again",
     chatUnanswered: "Not answered",
@@ -969,6 +990,19 @@ const translations = {
     chatPictureGone: "This picture is no longer available.",
     chatViaCoding: "via a coding assistant",
     closing: "Closing…",
+    sideOpen: "Open sidebar",
+    sideClose: "Close sidebar",
+    chatMore: "More",
+    setupNav: "Settings sections",
+    partModel: "Model",
+    partCharacter: "Character",
+    stepLanguage: "Language",
+    onboardBack: "Back",
+    onboardNext: "Next",
+    onboardAll: "All settings",
+    onboardSayLanguage: "Which language should this page use?",
+    onboardSayCharacter: "Who should I be? Pick a look and a personality.",
+    onboardSayModel: "Last step: connect a model so I can answer.",
   },
 };
 // The page's languages and their BCP 47 tags. English and Chinese live above;
@@ -1010,6 +1044,13 @@ function storedLang() {
   }
 }
 let lang = storedLang() || browserLang() || "en";
+function keepLang() {
+  try {
+    localStorage.setItem(LANG_KEY, lang);
+  } catch {
+    // Private windows may refuse; the choice then lasts until the page closes.
+  }
+}
 const DEFAULT_NAMES = {
   zh: "小夏",
   "zh-TW": "小夏",
@@ -1018,11 +1059,21 @@ const DEFAULT_NAMES = {
   ru: "Нова",
 };
 const defaultName = () => DEFAULT_NAMES[lang] || "Nova";
+// A request that got no answer at all: personagent has stopped, or cannot be reached from here. The
+// browser words that in its own way and language; the page has a sentence for it.
+async function request(path, options) {
+  try {
+    return await fetch(path, options);
+  } catch {
+    throw new Error("offline");
+  }
+}
 async function loadLang(code) {
   if (translations[code]) return;
-  const response = await fetch(`/assets/i18n/${code}.json`, {
+  const response = await request(`/assets/i18n/${code}.json`, {
     credentials: "omit",
   });
+  if (!response.ok) throw new Error("generic");
   const data = await response.json();
   translations[code] = data.strings;
   catalogText[code] = data.catalog;
@@ -1096,18 +1147,22 @@ function toast(text, undo, after = null) {
     });
     box.append(" ", button);
   }
-  // Clear of the message box, wherever the open command list has pushed it.
+  // Clear of the message box in its dock and of what stands above it. In a chat still empty the box is
+  // in the middle of the page, and the message goes below everything.
   const chatShown = !$("chat-view").hidden;
-  box.style.bottom = chatShown
-    ? `${Math.max(24, innerHeight - $("chat-form").getBoundingClientRect().top + 12)}px`
-    : "";
+  const docked = chatShown && $("chat-empty").hidden;
+  box.style.bottom = docked
+    ? `${Math.max(24, innerHeight - $("chat-compose").getBoundingClientRect().top + 12)}px`
+    : chatShown
+      ? "24px"
+      : "";
   box.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(close, undo ? 10000 : 5000);
   return button;
 }
 async function api(path, payload) {
-  const response = await fetch(`/api/${path}`, {
+  const response = await request(`/api/${path}`, {
     method: payload === undefined ? "GET" : "POST",
     headers: {
       "Content-Type": "application/json",
@@ -1143,8 +1198,15 @@ function renderText() {
   for (const node of document.querySelectorAll("[data-t-aria]"))
     node.setAttribute("aria-label", t(node.dataset.tAria));
   for (const node of document.querySelectorAll("[data-t-title]")) node.title = t(node.dataset.tTitle);
+  // Each language has its own guide: guide.md, guide.zh-CN.md, guide.ja.md and so on.
+  $("help-guide").href =
+    `https://github.com/wangkant/personagent/blob/main/docs/guide${lang === "en" ? "" : `.${LANGS[lang]}`}.md`;
+  // Folded, a row of the sidebar shows its label beside its icon.
+  for (const row of document.querySelectorAll(".side-item"))
+    row.dataset.tip = row.querySelector("span[data-t]").textContent;
+  renderSideState();
   $("message").placeholder = t("message");
-  for (const image of document.querySelectorAll("#messages .picture img")) image.alt = pictureAlt();
+  for (const image of document.querySelectorAll("#messages .pic img")) image.alt = pictureAlt();
 }
 function renderLanguage() {
   renderText();
@@ -1160,10 +1222,17 @@ function renderLanguage() {
   updateNames();
   renderStatus();
   renderActivity();
-  if (!saving)
-    $("save").textContent = t(state.configured ? "saveAgain" : "saveStart");
-  $("api-key").placeholder = state.configured ? t("keySaved") : "sk-…";
+  labelSaves();
+  // Before a key is saved the box shows an example, or what the chosen service needs: not words to translate.
+  if (state.configured) $("api-key").placeholder = t("keySaved");
   for (const retold of panelHooks.language) retold();
+}
+// The form's two buttons, under the model and under the character: either saves all of it.
+function labelSaves() {
+  for (const id of ["save", "save-character"]) {
+    $(id).disabled = saving;
+    $(id).textContent = t(saving ? "saving" : state.configured ? "saveAgain" : "saveStart");
+  }
 }
 const characterSpec = (id) => catalog.characters.find((c) => c.id === id);
 const OWN_AVATAR = "own";
@@ -1236,6 +1305,10 @@ function characterLine(id) {
   const line = label.split(/[:：]/).slice(1).join(":").trim();
   return line ? line[0].toUpperCase() + line.slice(1) : t("previewText");
 }
+// The figures app.css has a colour for.
+const FIGURES = new Set(["chatgpt", "claude", "deepseek"]);
+// The name the chat and the sidebar go by: the saved one, before that the form's.
+const shownName = () => state.name || $("character-name").value.trim() || defaultName();
 function updateNames() {
   const name =
     $("character-name").value.trim() || state.name || defaultName();
@@ -1243,13 +1316,21 @@ function updateNames() {
   $("preview-name").textContent = name;
   $("preview-text").textContent = characterLine(id);
   $("template-note").hidden = id !== "template";
-  $("chat-name").textContent = state.name || name;
   paintAvatarOf($("preview-avatar"), avatarChoice, name);
-  for (const node of [$("chat-avatar"), $("empty-avatar")])
-    paintAvatarOf(node, state.avatar, state.name || name);
-  $("chat-greeting").textContent = t("greeting", { name: state.name || name });
+  paintAvatarOf($("onboard-face"), avatarChoice, name);
+  // The sidebar's card, the empty chat and every run of the thread show the character as it is now.
+  $("side-name").textContent = shownName();
+  for (const node of document.querySelectorAll("#messages .ai-name")) node.textContent = shownName();
+  for (const node of document.querySelectorAll("#side-avatar, #empty-avatar, #messages .ai-face"))
+    paintAvatarOf(node, state.avatar, shownName());
+  // The page's own touches of colour are the shown figure's (app.css); in the first run, the picked one's.
+  const figure = state.configured ? state.avatar : avatarChoice;
+  if (FIGURES.has(figure)) document.documentElement.dataset.figure = figure;
+  else delete document.documentElement.dataset.figure;
+  $("chat-greeting").textContent = t("greeting", { name: shownName() });
+  $("chat-title").textContent = shownName();
   $("platforms-title").textContent = t("platformsTitle", {
-    name: state.name || name,
+    name: shownName(),
   });
   syncTrio();
   syncOwnAvatar();
@@ -1279,8 +1360,6 @@ function buildTrio() {
       $("character").value = item.id;
       $("character").dispatchEvent(new Event("change"));
       avatarChoice = item.id;
-      // The personality changed too; the fold that shows it opens.
-      $("character-details").open = true;
       updateNames();
     });
     row.append(button);
@@ -1397,11 +1476,138 @@ function providerChanged(reset = true) {
   $("key-hint").hidden = local || Boolean(state.configured);
   $("base-url").placeholder = provider.id === "other" ? "https://…/v1" : "";
 }
-function showView(next) {
-  if (chatting && next !== "chat") {
-    toast(t("working"));
-    return;
+// Each page scrolls by itself; the window does not.
+const scroller = () => document.querySelector(".stage > .page:not([hidden])");
+// Page Down, Home, End and the arrows move what holds the focus, so an opened page takes it.
+// The chat has its message box for that, and a field already in use keeps it.
+function holdPage() {
+  const page = scroller();
+  if (!page || page.id === "chat-view" || page.contains(document.activeElement)) return;
+  page.tabIndex = -1;
+  page.focus({ preventScroll: true });
+}
+// Settings shows one section at a time: the last one asked for, or the model until that is set up
+// and the character from then on.
+let setupPart = "",
+  setupPartReady = false;
+// Before there is a model, the other sections have nothing to show.
+const FIRST_PARTS = ["model", "character"];
+// A section chosen before the first setup, or before everything was reset, is not the one to open after it.
+function forgetPart() {
+  const ready = Boolean(state.configured);
+  if (setupPartReady !== ready) setupPart = "";
+  setupPartReady = ready;
+}
+function renderParts() {
+  forgetPart();
+  const ready = setupPartReady;
+  const shown = setupPart || (ready ? "character" : "model");
+  for (const section of document.querySelectorAll(".setup-section")) {
+    const open = section.dataset.part === shown;
+    const opened = open && section.hidden;
+    // Another section than the last time starts at its top, not where that one was scrolled to.
+    if (open && section.hidden) $("setup-view").scrollTop = 0;
+    section.hidden = !open;
+    // In the first-run card the section itself scrolls, and only while it shows.
+    if (opened) section.scrollTop = 0;
   }
+  // The card has its own way from step to step; the row of sections is not on screen.
+  if (onboarding) return renderStep();
+  for (const item of document.querySelectorAll(".setup-nav-item")) {
+    const active = item.dataset.part === shown;
+    item.hidden = !ready && !FIRST_PARTS.includes(item.dataset.part);
+    item.classList.toggle("active", active);
+    if (active) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  }
+  // On a narrow page the sections are a row that scrolls sideways: the open one is brought to its middle.
+  const item = document.querySelector(".setup-nav-item.active");
+  const row = item.parentElement;
+  row.scrollLeft = item.offsetLeft - row.offsetLeft - (row.clientWidth - item.offsetWidth) / 2;
+}
+// Opens a section of the settings by its data-part; it does not open the settings themselves.
+function showPart(key) {
+  if (!state) return;
+  forgetPart();
+  setupPart = setupPartReady || (onboarding ? ONBOARD_STEPS : FIRST_PARTS).includes(key) ? key : "model";
+  renderParts();
+  $("setup-view").scrollTop = 0;
+}
+// ---- the first run: the settings before there is a model, as a card without the sidebar that shows one
+// section at a time. setupPart is the step.
+const ONBOARD_STEPS = ["language", "character", "model"];
+const ONBOARD_SAYS = {
+  language: "onboardSayLanguage",
+  character: "onboardSayCharacter",
+  model: "onboardSayModel",
+};
+// Set for this tab once the card is left for the whole settings, until a model is set up.
+const ONBOARD_SKIPPED = "personagent-onboard-skipped";
+let onboarding = false;
+// Puts the card up or takes it away; true when it has just come up, at its first step.
+function setOnboarding(on) {
+  if (on === onboarding) return false;
+  onboarding = on;
+  document.body.classList.toggle("onboarding", on);
+  $("setup-view").classList.toggle("onboard-root", on);
+  for (const node of document.querySelectorAll(".onboard-top, .onboard-talk, .onboard-foot")) node.hidden = !on;
+  // Next is the way on from the character here; the button that saves is on the last step.
+  $("save-character").hidden = on;
+  // A section goes by its number and name in the card, which is read out when the focus enters it.
+  for (const part of ONBOARD_STEPS)
+    document
+      .querySelector(`.setup-section[data-part="${part}"]`)
+      .setAttribute("aria-labelledby", `${on ? "onboard-step" : "setup-title"}-${part}`);
+  forgetPart();
+  if (on) setupPart = ONBOARD_STEPS[0];
+  // Outside the card the page's language is chosen in the strip.
+  else if (setupPart === "language") setupPart = "";
+  return on;
+}
+function renderStep() {
+  const at = ONBOARD_STEPS.indexOf(setupPart);
+  for (const [index, part] of ONBOARD_STEPS.entries()) {
+    const dot = $(`onboard-step-${part}`);
+    dot.classList.toggle("onboard-dot-done", index < at);
+    dot.classList.toggle("onboard-dot-now", index === at);
+    if (index === at) dot.setAttribute("aria-current", "step");
+    else dot.removeAttribute("aria-current");
+  }
+  for (const button of $("onboard-langs").children)
+    button.setAttribute("aria-pressed", String(button.dataset.code === lang));
+  $("onboard-back").hidden = at === 0;
+  $("onboard-next").hidden = at === ONBOARD_STEPS.length - 1;
+  const say = $("onboard-say");
+  if (say.dataset.t === ONBOARD_SAYS[setupPart]) return;
+  say.dataset.t = ONBOARD_SAYS[setupPart];
+  label(say, t(say.dataset.t));
+  say.classList.remove("onboard-bubble-in");
+  // Read once, so the class coming back starts the animation again.
+  void say.offsetWidth;
+  say.classList.add("onboard-bubble-in");
+}
+// The step's first control, or the one of a row of choices that is on. With no portrait on, that is the
+// character's name: Enter goes on from there, and on a portrait it would choose another character.
+function focusStep() {
+  const step = document.querySelector(`.setup-section[data-part="${setupPart}"]`);
+  const controls = [...step.querySelectorAll("button, select, input, a[href]")].filter(
+    (node) => !node.disabled && node.getClientRects().length,
+  );
+  const on = controls.find((node) => node.getAttribute("aria-pressed") === "true");
+  (on || (setupPart === "character" ? $("character-name") : controls[0])).focus();
+}
+function goStep(by) {
+  // The language is kept as its step is left, picked or as guessed.
+  if (by > 0 && setupPart === "language") keepLang();
+  showPart(ONBOARD_STEPS[ONBOARD_STEPS.indexOf(setupPart) + by]);
+  focusStep();
+}
+function showView(next) {
+  const held = document.activeElement;
+  closeDrawer();
+  closeChatMenu();
+  // Nothing has loaded: there is no view to open yet, and the message on the page says why.
+  if (!state) return;
   if (["platforms", "activity"].includes(next) && !state.configured) {
     toast(t("firstConfigure"));
     next = "settings";
@@ -1413,22 +1619,34 @@ function showView(next) {
     else button.removeAttribute("aria-current");
   }
   const setup = next === "settings" || (next === "chat" && !state.configured);
+  if (state.configured) sessionStorage.removeItem(ONBOARD_SKIPPED);
+  else if (next === "settings") sessionStorage.setItem(ONBOARD_SKIPPED, "1");
+  const cardUp = setOnboarding(
+    next === "chat" && !state.configured && !sessionStorage.getItem(ONBOARD_SKIPPED),
+  );
   $("setup-view").hidden = !setup;
+  // Coming back to the chat shows what is there; it is not news to read out.
+  if (next === "chat" && !setup && $("chat-view").hidden) quietLog();
   $("chat-view").hidden = setup || next !== "chat";
   $("platforms-view").hidden = next !== "platforms";
   $("activity-view").hidden = next !== "activity";
   for (const section of document.querySelectorAll("[data-panel-view]"))
     section.hidden = section.dataset.panelView !== next;
-  $("page-label").textContent = t(
-    setup ? (state.configured ? "settings" : "welcome") : next,
-  );
+  $("chat-more").hidden = !(next === "chat" && state.configured);
+  // The key as well as the words: renderText() writes the strip again from it.
+  $("page-label").dataset.t = setup ? (state.configured ? "settings" : "welcome") : next;
+  label($("page-label"), t($("page-label").dataset.t));
   $("persona-card").hidden = !(setup && state.configured);
   $("features-card").hidden = !(setup && state.configured);
+  if (setup) renderParts();
   if (setup && state.configured) {
     loadPersona();
     if (!featuresDirty) fillFeatures();
   }
   if (next === "chat" && state.configured) $("message").focus();
+  else if (cardUp) focusStep();
+  // The button that led here went away with its page.
+  else if (held?.closest(".page[hidden]")) holdPage();
   if (next === "activity") {
     renderActivity();
     activityLoop();
@@ -1687,7 +1905,7 @@ function openPanel(kind) {
   panelError = "";
   buildFields();
   renderStatus();
-  window.scrollTo(0, 0);
+  scroller()?.scrollTo(0, 0);
   // The list it came from is hidden now: the focus starts at the panel's way back.
   $("panel-back").focus();
 }
@@ -1792,7 +2010,7 @@ function reachLine(kind, working, where = "list") {
   limit.textContent = t(open ? "reachLimit" : "reachChange");
   limit.setAttribute("aria-label", labelled(limit.textContent, platformName(kind)));
   limit.disabled = working;
-  limit.addEventListener("click", openReplySettings);
+  limit.addEventListener("click", () => openReplySettings("tuning-access-groups"));
   line.append(" ", limit);
   return line;
 }
@@ -1814,18 +2032,22 @@ async function switchApproval(kind, approve, focusKey) {
     document.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus();
   }
 }
-// The advanced settings' first group, which holds who the character answers.
-function openReplySettings() {
+// The advanced settings' first group, which holds whether and whom the character answers, at one of its fields.
+function openReplySettings(id) {
   showView("settings");
+  showPart("advanced");
   let tries = 0;
   // The settings panel draws its fields once its values arrive.
   const reveal = () => {
-    const field = $("tuning-access-groups")?.closest(".tuning-field");
+    const field = $(id)?.closest(".tuning-field");
     if (!field && tries++ < 40) return void setTimeout(reveal, 50);
     const group = $("tuning-root").querySelector("details");
     if (group) group.open = true;
     (field || $("tuning-root")).scrollIntoView({ block: "center" });
-    field?.querySelector("input")?.focus({ preventScroll: true });
+    if (!field) return;
+    field.querySelector("input")?.focus({ preventScroll: true });
+    field.classList.add("setup-spot");
+    setTimeout(() => field.classList.remove("setup-spot"), 2400);
   };
   reveal();
 }
@@ -1844,7 +2066,6 @@ function fillFeatures() {
   $("tavily-clear").hidden = features.search !== "tavily";
   $("vision-on").checked = features.vision.enabled;
   $("vision-model").value = features.vision.model;
-  $("vision-model").placeholder = "qwen-vl-max";
   $("vision-same").checked = features.vision.sameAsChat || !features.vision.baseUrl;
   $("vision-base").value = features.vision.baseUrl;
   $("vision-key").value = "";
@@ -1872,6 +2093,9 @@ function fillFeatures() {
 function featureFields() {
   $("vision-fields").hidden = !$("vision-on").checked;
   $("vision-own").hidden = $("vision-same").checked;
+  // An example only where the service in use has that model.
+  $("vision-model").placeholder =
+    $("vision-same").checked && state.provider === "bailian" ? "qwen-vl-max" : "";
   $("proactive-fields").hidden = !$("proactive-on").checked || !state.platforms.length;
 }
 function closedGettingStarted() {
@@ -1917,8 +2141,20 @@ function renderUpdate() {
   set("update-command", update.command);
   $("update-close").setAttribute("aria-label", t("close"));
 }
+// How the character is doing: the line under its name, the dot on its face and, with the sidebar
+// folded, the card's tooltip. `live` is on, warn (running, but not answering) or off.
+function sayStatus(text, live, warn = false) {
+  const line = $("service-status");
+  line.textContent = text;
+  line.title = text;
+  line.classList.toggle("warn", warn);
+  $("side-live").dataset.state = live;
+  $("side-main").dataset.tip = text;
+}
 let agentWasRunning = null;
 function renderStatus() {
+  // Here too: the settings may stay closed from one change to the next.
+  forgetPart();
   for (const changed of panelHooks.state) changed(state);
   // Once set up, the view is the settings, not the first-run invitation.
   $("setup-hero").dataset.t = state.configured ? "settings" : "hero";
@@ -1929,19 +2165,21 @@ function renderStatus() {
   renderUpdate();
   const unreachable = Boolean(state.agentRunning && state.modelUnreachable);
   const repliesOff = Boolean(state.configured && state.repliesOff);
-  const pill = $("service-status");
-  pill.textContent = t(
-    repliesOff
-      ? "repliesOff"
-      : unreachable
-        ? "runningNoModel"
-        : state.agentRunning
-          ? "running"
-          : "localReady",
+  const warn = unreachable || repliesOff;
+  sayStatus(
+    t(
+      repliesOff
+        ? "repliesOff"
+        : unreachable
+          ? "runningNoModel"
+          : state.agentRunning
+            ? "running"
+            : "localReady",
+    ),
+    warn ? "warn" : state.agentRunning ? "on" : "off",
+    warn,
   );
-  pill.classList.toggle("warn", unreachable || repliesOff);
-  // On a narrow window only the dot shows: the title says the rest.
-  pill.title = repliesOff ? t("repliesOffHint") : unreachable ? t("modelUnreachable") : pill.textContent;
+  if (warn) $("service-status").title = t(repliesOff ? "repliesOffHint" : "modelUnreachable");
   $("replies-off").hidden = !repliesOff;
   // Started or stopped since the last look: what was learned reads its own running state again.
   if (agentWasRunning !== null && agentWasRunning !== Boolean(state.agentRunning)) learnedChanged();
@@ -2065,12 +2303,18 @@ async function poll() {
   try {
     state = await api("state");
     renderStatus();
+    // Set up from another page, or by the sign-in: the first-run card is over.
+    if (onboarding && state.configured && !saving) {
+      populate();
+      renderLanguage();
+      showView("chat");
+    }
   } catch (error) {
     if (error.message === "forbidden") {
       toast(t("forbidden"));
       ended = true;
     } else if (!document.hidden) {
-      $("service-status").textContent = t("offline");
+      sayStatus(t("offline"), "off", true);
     }
   }
   if (!ended) setTimeout(poll, state?.job.state === "working" ? 1000 : 4000);
@@ -2149,11 +2393,30 @@ function chatTail(chat) {
   const id = String(chat.id).split(":").pop();
   return id.length > 8 ? `…${id.slice(-6)}` : id;
 }
+// The app's own mark, for a chat on this page: a speech bubble with two eyes.
+function pageMark() {
+  const make = (tag, attributes) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    return node;
+  };
+  const svg = make("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+  svg.append(
+    make("path", {
+      fill: "currentColor",
+      d: "M8.5 3.5h7a5.5 5.5 0 0 1 5.5 5.5v3a5.5 5.5 0 0 1-5.5 5.5h-4.6l-4.2 3.4a.6.6 0 0 1-1-.47v-3.3A5.5 5.5 0 0 1 3 12V9a5.5 5.5 0 0 1 5.5-5.5z",
+    }),
+    ...["8.6", "13.4"].map((x) =>
+      make("rect", { x, y: "8.6", width: "2", height: "3.4", rx: "1", fill: "#fff" }),
+    ),
+  );
+  return svg;
+}
 function chatBadge(chat) {
   if (chat.platform !== "browser") return badge(chat.platform, "small");
   const node = el("span", "badge small");
   node.setAttribute("aria-hidden", "true");
-  node.append(document.querySelector(".brand-mark svg").cloneNode(true));
+  node.append(pageMark());
   return node;
 }
 function reasonText(row) {
@@ -2819,8 +3082,9 @@ async function forgetWholeChat() {
   // An earlier page chat's learned items are already out of use; another chat's stay in use.
   const retired = activityChat?.id === chat && Boolean(activityChat.retired);
   const page = chat.startsWith("private:browser:") && !retired;
+  if (page && chatting) return toast(t("chatWait"));
   const question = page ? "forgetChatAsk" : retired ? "activityForgetOldChatAsk" : "activityForgetChatAsk";
-  if (!(await ask(t(question), t("activityForgetChat")))) return;
+  if (!(await ask(t(question), t("activityForgetChat"), true))) return;
   await memoryCall("activity/forget_chat", { chat }, () => {
     toast(t(page ? "forgetChatDone" : "activityChatForgotten"));
     if (page) {
@@ -2829,23 +3093,114 @@ async function forgetWholeChat() {
     }
   });
 }
+// ---- The thread. A message of the person's is a section of its own, a soft bubble on the right; the
+// character's messages in a row are lines of one section, a run, under one face and name. Every message
+// carries data-msg: its number in the record, or nothing until it has one.
 // As many messages as the server keeps; the history tells the page its number.
 let chatKept = Infinity;
-function dropBubble(node) {
-  if (node.dataset.url) URL.revokeObjectURL(node.dataset.url);
-  node.remove();
+const shownMessages = () => [...$("messages").querySelectorAll("[data-msg]")];
+// What scrolls is the column around the messages. It stays at the end as messages, pictures and the
+// message box grow, until the reader scrolls up; a new message brings it back there.
+const chatScroll = document.querySelector(".chat-scroll");
+const END_PX = 80;
+let atEnd = true,
+  lastTop = 0;
+function toEnd() {
+  atEnd = true;
+  chatScroll.scrollTop = chatScroll.scrollHeight;
 }
-function bubble(text, kind) {
-  const node = document.createElement("div");
-  node.className = `bubble ${kind}`;
-  node.textContent = text;
-  $("messages").append(node);
-  // A window left open for days holds no more than the chat keeps.
-  const shown = $("messages").querySelectorAll(".bubble");
+chatScroll.addEventListener("scroll", () => {
+  // Out of sight it has no height, and says nothing about the reader.
+  if (!chatScroll.clientHeight) return;
+  if (chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight < END_PX) atEnd = true;
+  else if (chatScroll.scrollTop < lastTop) atEnd = false;
+  lastTop = chatScroll.scrollTop;
+});
+// Also when the chat is opened again: a reply that came meanwhile is then in sight.
+const chatSized = new ResizeObserver(() => {
+  if (atEnd) toEnd();
+});
+chatSized.observe(chatScroll);
+chatSized.observe(chatScroll.firstElementChild);
+// The log is read out as messages come. One drawn whole (the first look, a new chat) or opened again is
+// there to be read: it is quiet while it is put up.
+let quietTimer = null;
+function quietLog() {
+  $("messages").setAttribute("aria-live", "off");
+  clearTimeout(quietTimer);
+  quietTimer = setTimeout(() => $("messages").setAttribute("aria-live", "polite"), 500);
+}
+// The composer: in the middle of an empty chat, else in the dock under the thread. It is one node that
+// moves with its text; moving takes the focus out of it, which is given back.
+function showEmpty(empty) {
+  $("chat-empty").hidden = !empty;
+  chatScroll.hidden = empty;
+  $("chat-dock").hidden = empty;
+  const box = $("chat-compose");
+  const place = empty ? $("compose-slot") : $("chat-dock").firstElementChild;
+  if (box.parentNode === place) return;
+  const held = box.contains(document.activeElement) ? document.activeElement : null;
+  place.append(box);
+  held?.focus({ preventScroll: true });
+}
+// Takes one message, or the typing sign, off the page. A run left with nothing in it goes too.
+function dropBubble(node) {
+  const picture = node.querySelector(".pic");
+  if (picture?.dataset.url) URL.revokeObjectURL(picture.dataset.url);
+  const run = node.closest(".ai");
+  node.remove();
+  if (run && !run.querySelector(".line")) run.remove();
+}
+// A message now stands in the thread. A window left open for days holds no more than the chat keeps.
+function counted(node, seq) {
+  node.dataset.msg = seq || "";
+  const shown = shownMessages();
   for (let i = 0; i < shown.length - chatKept; i++) dropBubble(shown[i]);
   if (shown.length > chatKept) showTrimmed(true);
-  $("messages").scrollTop = $("messages").scrollHeight;
+  toEnd();
   return node;
+}
+function userBubble(text, seq) {
+  const node = el("section", "me");
+  // Not read out: the person has just written it.
+  node.setAttribute("aria-live", "off");
+  const box = el("div", "bubble");
+  box.append(el("span", "bubble-text", text));
+  node.append(box);
+  $("messages").append(node);
+  return counted(node, seq);
+}
+// The character's open run: the last thing in the thread, until the person writes or a notice stands there.
+function openRun() {
+  const last = $("messages").lastElementChild;
+  return last?.matches(".ai") ? last : null;
+}
+// A line at the end of the open run, or of a new one.
+function botLine(kind) {
+  let run = openRun();
+  if (!run) {
+    run = el("section", "ai");
+    const face = el("span", "avatar ai-face");
+    face.setAttribute("aria-hidden", "true");
+    paintAvatarOf(face, state.avatar, shownName());
+    const body = el("div", "ai-body");
+    const meta = el("div", "ai-meta");
+    // Only the words are read out as they come, not whose they are each time.
+    meta.setAttribute("aria-live", "off");
+    meta.append(el("span", "ai-name", shownName()));
+    body.append(meta);
+    run.append(face, body);
+    $("messages").append(run);
+  }
+  const line = el("div", kind ? `line ${kind}` : "line");
+  run.lastElementChild.append(line);
+  return line;
+}
+// A small line under a message, in the page's language as it changes.
+function msgMark(key, cls = "msg-mark") {
+  const mark = el("small", cls, t(key));
+  mark.dataset.t = key;
+  return mark;
 }
 // The newest message the chat shows, and which chat it is: a new chat starts over.
 let chatSeen = 0,
@@ -2877,14 +3232,7 @@ async function showPicture(node, name) {
     node.dataset.url = url;
     const image = document.createElement("img");
     image.alt = pictureAlt();
-    image.addEventListener(
-      "load",
-      () => {
-        node.classList.remove("loading");
-        $("messages").scrollTop = $("messages").scrollHeight;
-      },
-      { once: true },
-    );
+    image.addEventListener("load", () => node.classList.remove("loading"), { once: true });
     image.addEventListener("error", () => pictureGone(node), { once: true });
     image.src = url;
     node.replaceChildren(image);
@@ -2893,46 +3241,52 @@ async function showPicture(node, name) {
   }
 }
 function showMessage(item, arrived = false) {
-  const node =
-    item.picture !== undefined
-      ? bubble("", "bot picture loading")
-      : bubble(item.text, item.role === "user" ? "user" : "bot");
-  if (item.picture !== undefined) {
-    if (item.picture) showPicture(node, item.picture);
-    else pictureGone(node);
-  }
-  if (item.via === "coding") {
-    const via = el("small", "bubble-via", t("chatViaCoding"));
-    via.dataset.t = "chatViaCoding";
-    Object.assign(via.style, { display: "block", marginTop: "2px", fontSize: "11.5px", opacity: "0.7" });
-    node.append(via);
-  }
-  if (arrived) node.classList.add("arrived");
+  showEmpty(false);
   chatSeen = Math.max(chatSeen, item.seq || 0);
-  if (item.role === "user" && item.failed) {
-    node.classList.add("unanswered");
-    const mark = el("small", "bubble-via", t("chatUnanswered"));
-    mark.dataset.t = "chatUnanswered";
-    node.append(mark);
-    failedNotice(item.failed, item.text, node, item.seq);
+  let node;
+  if (item.role === "user") {
+    // A message the page could not say was recorded, and was: its own copy and notice go.
+    for (const mine of $("messages").querySelectorAll('.me.unanswered[data-msg=""]'))
+      if (mine.querySelector(".bubble-text").textContent === item.text) {
+        notices.get(mine)?.remove();
+        dropBubble(mine);
+        break;
+      }
+    node = userBubble(item.text, item.seq);
+  } else {
+    node = botLine(arrived ? "arrived" : "");
+    if (item.picture !== undefined) {
+      const picture = el("div", "pic loading");
+      node.append(picture);
+      if (item.picture) showPicture(picture, item.picture);
+      else pictureGone(picture);
+    } else node.append(el("p", "say", item.text));
+    counted(node, item.seq);
   }
-  $("chat-empty").hidden = true;
-  return node;
+  if (item.via === "coding") node.append(msgMark("chatViaCoding", "msg-mark via"));
+  if (item.role === "user" && item.failed) failedNotice(item.failed, item.text, node, item.seq);
 }
 // A reply arrives the way a person sends it: one message at a time, each after
 // about the time it takes to type, with the typing sign in between.
 const TYPING = { perChar: 130, pause: 350, jitter: 450, most: 2600, whole: 9000 };
 // Showing the chat afresh ends a reply that is still arriving.
 let chatEpoch = 0;
-function typingBubble() {
-  const node = bubble("", "bot pending typing");
-  node.setAttribute("role", "status");
-  node.setAttribute("aria-label", t("thinking"));
-  // Relabelled when the language changes.
-  node.dataset.tAria = "thinking";
+// The sign that stands while an answer is awaited; null once it is there.
+let waitSign = null;
+// `between`: the reply has begun, and the sign between its messages is not said again.
+function typingBubble(between = false) {
+  const node = botLine("typing");
+  if (between) node.setAttribute("aria-hidden", "true");
+  else {
+    node.setAttribute("role", "status");
+    node.setAttribute("aria-label", t("thinking"));
+    // Relabelled when the language changes.
+    node.dataset.tAria = "thinking";
+  }
   const dots = el("span", "dots");
   dots.append(el("i"), el("i"), el("i"));
   node.append(dots);
+  toEnd();
   return node;
 }
 function typingTime(item) {
@@ -2954,16 +3308,18 @@ async function reveal(items, spent = 0) {
     const time = item.command ? 0 : Math.min(left, Math.max(0, typingTime(item) - spent));
     spent = 0;
     if (time > 0) {
-      const typing = typingBubble();
+      const typing = typingBubble(true);
       avatarMood("thinking");
       await new Promise((done) => setTimeout(done, time));
-      typing.remove();
       left -= time;
+      // Stopped, which took the sign away as well.
       if (epoch !== chatEpoch) return;
-      // Shown meanwhile by another look at the chat.
-      if (item.seq && item.seq <= chatSeen) continue;
-    }
-    showMessage(item, true);
+      // Shown meanwhile by another look at the chat, or shown now: the message first, so that its run stays.
+      const shown = item.seq && item.seq <= chatSeen;
+      if (!shown) showMessage(item, true);
+      dropBubble(typing);
+      if (shown) continue;
+    } else showMessage(item, true);
     avatarMood("talking", Array.from(item.text || "").length);
   }
 }
@@ -2971,7 +3327,7 @@ async function reveal(items, spent = 0) {
 // not shown yet comes with the next look at the chat.
 function stopReveal() {
   chatEpoch += 1;
-  for (const node of $("messages").querySelectorAll(".bubble.typing")) node.remove();
+  for (const node of $("messages").querySelectorAll(".line.typing")) dropBubble(node);
   avatarMood("");
 }
 // Older messages were dropped: said once, quietly, above the chat.
@@ -2983,23 +3339,53 @@ function showTrimmed(on) {
     line.id = "chat-trimmed";
     line.dataset.t = "chatTrimmed";
   }
-  if (line !== $("messages").querySelector(".chat-trimmed, .bubble")) $("messages").prepend(line);
+  if (line !== $("messages").firstElementChild) $("messages").prepend(line);
 }
+// The chat as recorded. What the page already shows of it stays where it is: only what is new is drawn,
+// and read out.
 function showHistory(history) {
   stopReveal();
-  for (const node of $("messages").querySelectorAll(".bubble")) dropBubble(node);
+  const same = Boolean(history.chat) && history.chat === chatTag;
+  const shown = new Map();
+  if (same)
+    for (const node of shownMessages())
+      if (node.dataset.msg) shown.set(node.dataset.msg, [...(shown.get(node.dataset.msg) || []), node]);
+  const stays = new Set();
+  let known = 0;
+  for (const item of history.messages) {
+    const nodes = shown.get(String(item.seq));
+    // Sent again, or failed since: drawn anew, and everything after it.
+    if (!nodes || nodes.some((node) => (node.dataset.failed || "") !== (item.failed || ""))) break;
+    for (const node of nodes) stays.add(node);
+    known += 1;
+  }
+  // A chat drawn whole is quiet. The first message alone is news: that it failed is to be heard.
+  if (!same || (!known && history.messages.length > 1)) quietLog();
+  for (const node of shownMessages()) if (!stays.has(node)) dropBubble(node);
+  for (const node of $("messages").querySelectorAll(".notice.plain")) node.remove();
   if (history.kept) chatKept = history.kept;
   showTrimmed(Boolean(history.trimmed));
   chatSeen = 0;
   chatTag = history.chat || "";
-  $("chat-empty").hidden = history.messages.length > 0;
-  for (const item of history.messages) showMessage(item);
+  showEmpty(!history.messages.length);
+  for (const item of history.messages.slice(known)) showMessage(item);
   chatSeen = Math.max(chatSeen, history.last || 0);
+  // An answer still awaited keeps its sign, also in a chat that was emptied meanwhile.
+  if (waitSign) {
+    showEmpty(false);
+    waitSign = typingBubble();
+    avatarMood("thinking");
+  }
 }
 async function chatLoop() {
   clearTimeout(chatTimer);
   chatTimer = null;
-  if (ended || view !== "chat" || document.hidden || !state?.configured) return;
+  if (ended || view !== "chat" || document.hidden) return;
+  // Reset from another page: it may be set up again there, and nothing else starts this loop anew.
+  if (!state?.configured) {
+    chatTimer = setTimeout(chatLoop, CHAT_POLL_MS);
+    return;
+  }
   // Opening the chat again soon after does not look sooner than the interval allows.
   const wait = chatPolled + CHAT_POLL_MS - Date.now();
   if (wait > 0) {
@@ -3014,8 +3400,19 @@ async function chatLoop() {
       if (value.kept) chatKept = value.kept;
       // A reply that started meanwhile brings these messages itself.
       if (!chatting) {
-        if (value.chat !== chatTag) showHistory(await api("chat/history"));
-        else await reveal(value.messages.filter((item) => item.seq > chatSeen));
+        if (value.chat !== chatTag) {
+          const history = await api("chat/history");
+          if (!chatting) showHistory(history);
+        } else {
+          await reveal(value.messages.filter((item) => item.seq > chatSeen));
+          // Failed after this page had drawn it, as when the page was opened during the reply.
+          const late = value.unanswered;
+          const drawn = late && shownMessages().find((node) => node.dataset.msg === String(late.seq));
+          if (drawn && (drawn.dataset.failed || "") !== late.code) {
+            const history = await api("chat/history");
+            if (!chatting) showHistory(history);
+          }
+        }
       }
     } catch {
       // The next look tries again; a lasting problem shows when a message is sent.
@@ -3032,35 +3429,73 @@ document.addEventListener("visibilitychange", () => {
   else chatLoop();
 });
 let talkTimer = null;
-// The chat avatar thinks while a reply is on its way, then talks for a
-// while that grows with the reply.
+// The character thinks while a reply is on its way, then talks for a while that grows with the reply:
+// its face in the sidebar, which every view shows, and the one of the run it is writing.
 function avatarMood(mood, length = 0) {
-  const node = $("chat-avatar");
   clearTimeout(talkTimer);
-  node.classList.toggle("thinking", mood === "thinking");
-  node.classList.toggle("talking", mood === "talking");
+  const writing = openRun()?.querySelector(".ai-face");
+  for (const node of document.querySelectorAll("#side-avatar, #messages .ai-face")) {
+    const its = node.id === "side-avatar" || node === writing;
+    node.classList.toggle("thinking", its && mood === "thinking");
+    node.classList.toggle("talking", its && mood === "talking");
+  }
   if (mood === "talking")
     talkTimer = setTimeout(
-      () => node.classList.remove("talking"),
+      () => {
+        for (const node of document.querySelectorAll("#side-avatar, #messages .ai-face")) node.classList.remove("talking");
+      },
       Math.min(3200, Math.max(900, 45 * length)),
     );
 }
+// The notice of an unanswered message, by that message.
+const notices = new WeakMap();
 // Under a message that went unanswered: why, and a way to send it again.
 function failedNotice(code, text, mine, retrySeq = null) {
-  const node = bubble(t(code), "bot failed");
-  const retry = document.createElement("button");
-  retry.className = "quiet";
-  retry.textContent = t("retryChat");
+  mine.classList.add("unanswered");
+  mine.dataset.failed = code;
+  const mark = msgMark("chatUnanswered");
+  mine.append(mark);
+  const node = el("div", "notice");
+  node.dataset.failed = code;
+  const why = el("span", "", t(code));
+  why.dataset.t = code;
+  const actions = el("div", "notice-actions");
+  const retry = el("button", "secondary", t("retryChat"));
+  retry.type = "button";
+  retry.dataset.t = "retryChat";
   retry.addEventListener("click", () => {
-    // send() ignores a call while another reply is on its way.
-    if (chatting) return;
+    if (chatting) return toast(t("chatWait"));
     node.remove();
-    mine.querySelector(".bubble-via")?.remove();
+    mark.remove();
     mine.classList.remove("unanswered");
+    delete mine.dataset.failed;
+    // Sent again it takes a new number, which the answer brings.
+    mine.dataset.msg = "";
     send(text, mine, retrySeq);
   });
-  node.append(document.createElement("br"), retry);
-  return node;
+  actions.append(retry);
+  // The same key fails the same way: the way to it stands beside.
+  if (code === "key_rejected") {
+    const open = el("button", "quiet", t("repliesOffOpen"));
+    open.type = "button";
+    open.dataset.t = "repliesOffOpen";
+    open.addEventListener("click", () => {
+      showView("settings");
+      showPart("model");
+    });
+    actions.append(open);
+  }
+  node.append(why, actions);
+  $("messages").append(node);
+  notices.set(mine, node);
+  counted(node, mine.dataset.msg);
+}
+// The page's own word in the thread, not the character's.
+function plainNotice(key) {
+  const node = el("div", "notice plain", t(key));
+  node.dataset.t = key;
+  $("messages").append(node);
+  toEnd();
 }
 async function send(text, mine = null, retrySeq = null) {
   if (!text.trim()) return;
@@ -3070,13 +3505,15 @@ async function send(text, mine = null, retrySeq = null) {
     return;
   }
   chatting = true;
-  $("chat-empty").hidden = true;
-  $("message").value = "";
+  showEmpty(false);
+  // Sent again, or by an idea's button, it leaves alone what is being written in the box.
+  if ($("message").value === text) $("message").value = "";
+  growMessage();
   syncSend();
   // What the character was sending on its own comes back in order with the answer.
   stopReveal();
-  mine ||= bubble(text, "user");
-  const pending = typingBubble();
+  mine ||= userBubble(text);
+  waitSign = typingBubble();
   const asked = performance.now();
   avatarMood("thinking");
   try {
@@ -3084,8 +3521,9 @@ async function send(text, mine = null, retrySeq = null) {
     if (value.kept) chatKept = value.kept;
     // The chat as recorded, in order: anything the character sent on its own
     // meanwhile, this message and the reply.
-    mine.remove();
-    pending.remove();
+    dropBubble(mine);
+    dropBubble(waitSign);
+    waitSign = null;
     const own = value.messages.filter((item) => item.role === "user").pop();
     const answered = value.messages.some((item) => item.role !== "user" && own && item.seq > own.seq);
     if (value.forgotLines) {
@@ -3097,12 +3535,13 @@ async function send(text, mine = null, retrySeq = null) {
       avatarMood(answered ? "talking" : "", Array.from(value.reply || "").length);
     } else await reveal(value.messages, performance.now() - asked);
     if (!answered) {
-      bubble(t(state.repliesOff ? "noReplyOff" : "noReply"), "bot");
+      plainNotice(state.repliesOff ? "noReplyOff" : "noReply");
       avatarMood("");
     }
   } catch (error) {
+    if (waitSign) dropBubble(waitSign);
+    waitSign = null;
     avatarMood("");
-    pending.remove();
     // The chat keeps an unanswered message: shown as kept, it can be sent again after a reload too.
     let kept = null;
     try {
@@ -3112,42 +3551,209 @@ async function send(text, mine = null, retrySeq = null) {
     }
     const last = kept?.messages.at(-1);
     if (last && last.role === "user" && last.failed && last.text === text) {
-      mine.remove();
+      dropBubble(mine);
       showHistory(kept);
-    } else failedNotice(error.message, text, mine, retrySeq);
+    } else {
+      // A chat emptied meanwhile took the message off the page: it comes back with its notice.
+      showEmpty(false);
+      if (!mine.isConnected) $("messages").append(mine);
+      failedNotice(error.message, text, mine, retrySeq);
+    }
   } finally {
     chatting = false;
     syncSend();
-    $("message").focus();
-    $("messages").scrollTop = $("messages").scrollHeight;
+    // Only on the chat itself: with another view open the reply waits in the thread, and the focus stays
+    // with what the person is doing there. The sidebar and the menus over the page keep it too.
+    if (view === "chat") {
+      const at = document.activeElement;
+      if (!at || at === document.body || $("chat-view").contains(at)) $("message").focus();
+      toEnd();
+    }
     chatLoop();
   }
 }
 for (const button of document.querySelectorAll(".nav"))
-  button.addEventListener("click", () => showView(button.dataset.view));
-// The name at the top left goes home, as a logo does.
-document.querySelector(".brand").addEventListener("click", (event) => {
+  button.addEventListener("click", (event) => {
+    showView(button.dataset.view);
+    // Pressed from the keyboard (no click count), the focus stays in the sidebar.
+    if (event.detail > 0) holdPage();
+  });
+// ---- the sidebar: whole, or a strip of icons. It is the strip below this width, or when folded by
+// hand; opened from the strip in a narrow window, it lies over the page.
+const NARROW = matchMedia("(max-width: 999.98px)");
+const SIDE_KEY = "personagent-side";
+let sideFolded = false;
+try {
+  sideFolded = localStorage.getItem(SIDE_KEY) === "collapsed";
+} catch {
+  // Without storage the sidebar starts whole.
+}
+function foldSide(folded) {
+  sideFolded = folded;
+  try {
+    localStorage.setItem(SIDE_KEY, folded ? "collapsed" : "open");
+  } catch {
+    // The choice then lasts until the page closes.
+  }
+}
+function renderSideState() {
+  const rail = NARROW.matches || sideFolded;
+  const body = document.body.classList;
+  body.toggle("side-rail", rail);
+  if (!rail) body.remove("side-open");
+  const shown = !rail || body.contains("side-open");
+  const toggle = $("side-toggle");
+  toggle.setAttribute("aria-expanded", String(shown));
+  toggle.setAttribute("aria-label", t(shown ? "sideClose" : "sideOpen"));
+  toggle.title = t(shown ? "sideClose" : "sideOpen");
+  // Opened over the page, the sidebar keeps the keyboard: what lies under it cannot be reached. Once the app
+  // is closed, nothing can.
+  document.querySelector(".stage").inert = rail && shown;
+  $("titlebar").inert = (rail && shown) || !$("closed").hidden;
+  // Folded, a row has a tip of its own (app.css): the browser's would come up as a second one beside it.
+  // It takes no label of its own: that would hide the status and the marks in it from a screen reader.
+  for (const row of document.querySelectorAll(".side [data-t-title]"))
+    row.title = shown ? t(row.dataset.tTitle) : "";
+}
+function closeDrawer(focusBack = false) {
+  if (!document.body.classList.contains("side-open")) return;
+  document.body.classList.remove("side-open");
+  renderSideState();
+  if (focusBack) $("side-toggle").focus();
+}
+$("side-toggle").addEventListener("click", () => {
+  if (document.body.classList.contains("side-open")) {
+    // The window was widened under an open drawer: closing it there keeps the sidebar whole.
+    if (!NARROW.matches) foldSide(false);
+    closeDrawer();
+  } else if (NARROW.matches) {
+    document.body.classList.add("side-open");
+    renderSideState();
+    $("side-main").focus();
+  } else {
+    foldSide(!sideFolded);
+    renderSideState();
+  }
+});
+$("side-scrim").addEventListener("click", () => closeDrawer());
+NARROW.addEventListener("change", renderSideState);
+renderSideState();
+// ---- the menu of the chat's own actions, under its button in the top strip
+function closeChatMenu(focusBack = false) {
+  if ($("chat-menu").hidden) return;
+  $("chat-menu").hidden = true;
+  $("chat-more").setAttribute("aria-expanded", "false");
+  if (focusBack) $("chat-more").focus();
+}
+$("chat-more").addEventListener("click", () => {
+  const menu = $("chat-menu");
+  if (!menu.hidden) return closeChatMenu();
+  menu.hidden = false;
+  $("chat-more").setAttribute("aria-expanded", "true");
+  // Its width is its longest line's, known once it shows: right edges level, inside the window.
+  const button = $("chat-more").getBoundingClientRect();
+  menu.style.top = `${button.bottom + 4}px`;
+  menu.style.left = `${Math.max(8, Math.min(button.right, innerWidth - 8) - menu.offsetWidth)}px`;
+  $("reset-chat").focus();
+});
+// Before the item's own handler, so a question it asks hands the focus back to the button.
+$("chat-menu").addEventListener(
+  "click",
+  (event) => {
+    if (event.target.closest("button")) closeChatMenu(true);
+  },
+  true,
+);
+$("chat-menu").addEventListener("keydown", (event) => {
+  // The focus goes back to the button, and Tab moves on from there.
+  if (event.key === "Tab") return closeChatMenu(true);
+  const items = [...$("chat-menu").querySelectorAll("button")];
+  const at = items.indexOf(document.activeElement);
+  const to = {
+    ArrowDown: (at + 1) % items.length,
+    ArrowUp: (at - 1 + items.length) % items.length,
+    Home: 0,
+    End: items.length - 1,
+  }[event.key];
+  if (to === undefined) return;
   event.preventDefault();
-  showView("chat");
+  items[to].focus();
+});
+document.addEventListener("click", (event) => {
+  if (!event.target.closest?.("#chat-menu, #chat-more")) closeChatMenu();
+});
+window.addEventListener("resize", () => closeChatMenu());
+document.addEventListener("keydown", (event) => {
+  // A question over the page, or a box that has used the key, takes it first.
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || $("ask").open) return;
+  if (!$("chat-menu").hidden) closeChatMenu(true);
+  else closeDrawer(true);
 });
 $("language").addEventListener("change", async () => {
   const oldDefault = defaultName();
   const next = $("language").value;
-  await loadLang(next);
+  try {
+    await loadLang(next);
+  } catch (error) {
+    if ($("language").value !== next) return;
+    $("language").value = lang;
+    return toast(t(error.message));
+  }
   // A later choice made while this file loaded wins.
   if ($("language").value !== next) return;
+  const followed = $("character-lang").value === lang;
   lang = next;
-  try {
-    localStorage.setItem(LANG_KEY, lang);
-  } catch {
-    // Private windows may refuse; the choice then lasts until the page closes.
-  }
+  keepLang();
+  if (!state) return renderText();
   if (!state.name && $("character-name").value === oldDefault)
     $("character-name").value = defaultName();
-  // Before the first setup the reader's language is the natural first choice.
-  if (!state.configured) $("character-lang").value = lang;
+  // Before the first setup the reader's language is the natural first choice, until another was made.
+  if (!state.configured && followed) {
+    $("character-lang").value = lang;
+    characterLangChanged();
+  }
   renderLanguage();
+  // The view gives the message box the focus; a reader stepping through the languages keeps the menu.
+  const held = document.activeElement;
   showView(view);
+  if (held === $("language")) held.focus();
+});
+// ---- the first-run card's own controls
+for (const option of $("language").options) {
+  const button = el("button", "onboard-lang");
+  button.type = "button";
+  button.lang = LANGS[option.value];
+  button.dataset.code = option.value;
+  const tick = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  tick.setAttribute("class", "onboard-lang-tick");
+  tick.setAttribute("viewBox", "0 0 16 16");
+  tick.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  line.setAttribute("d", "M3.6 8.4l2.9 2.9 5.9-6.2");
+  tick.append(line);
+  button.append(tick, el("span", "", option.textContent));
+  // The menu in the strip does the work, for both.
+  button.addEventListener("click", () => {
+    if ($("language").value === option.value) return;
+    $("language").value = option.value;
+    $("language").dispatchEvent(new Event("change"));
+  });
+  $("onboard-langs").append(button);
+}
+$("onboard-back").addEventListener("click", () => goStep(-1));
+$("onboard-next").addEventListener("click", () => goStep(1));
+$("onboard-all").addEventListener("click", () => {
+  showView("settings");
+  document.querySelector(".setup-nav-item.active").focus();
+});
+// Enter on the language or the portrait that is already chosen goes on; on another one it chooses that.
+document.querySelector(".setup-pane").addEventListener("keydown", (event) => {
+  if (!onboarding || event.key !== "Enter" || event.isComposing) return;
+  // A key held down goes one step on, not through the control the next step puts the focus on.
+  if (event.repeat) return event.preventDefault();
+  if (!event.target.matches('[aria-pressed="true"]')) return;
+  event.preventDefault();
+  goStep(1);
 });
 $("provider").addEventListener("change", () => providerChanged());
 $("model").addEventListener("input", freeNoteChanged);
@@ -3171,7 +3777,7 @@ $("own-avatar-file").addEventListener("change", async () => {
   button.disabled = true;
   button.textContent = t("ownAvatarUploading");
   try {
-    const response = await fetch("/api/avatar", {
+    const response = await request("/api/avatar", {
       method: "POST",
       headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
       body: file,
@@ -3192,7 +3798,7 @@ $("own-avatar-file").addEventListener("change", async () => {
   }
 });
 $("own-avatar-remove").addEventListener("click", async () => {
-  if (!(await ask(t("ownAvatarRemoveAsk"), t("ownAvatarRemove")))) return;
+  if (!(await ask(t("ownAvatarRemoveAsk"), t("ownAvatarRemove"), true))) return;
   const button = $("own-avatar-remove");
   $("own-avatar-error").hidden = true;
   button.disabled = true;
@@ -3238,6 +3844,14 @@ $("tavily-clear").addEventListener("click", () => {
   $("tavily-clear").hidden = true;
   $("search-state").textContent = t("searchFree");
 });
+// What the server says about the image model, in this card's words and at the field it means.
+const VISION_ERRORS = {
+  model_required: ["vision_model_required", "vision-model"],
+  vision_unsupported: ["vision_unsupported", "vision-model"],
+  key_required: ["vision_key_required", "vision-key"],
+  invalid_url: ["invalid_url", "vision-base"],
+  https_required: ["https_required", "vision-base"],
+};
 $("features-save").addEventListener("click", async () => {
   $("features-error").hidden = true;
   $("features-save").disabled = true;
@@ -3268,20 +3882,19 @@ $("features-save").addEventListener("click", async () => {
     fillFeatures();
     toast(t("featuresSaved"));
   } catch (error) {
-    $("features-error").textContent = t(error.message);
+    const [words, field] = ($("vision-on").checked && VISION_ERRORS[error.message]) || [error.message];
+    $("features-error").textContent = t(words);
     $("features-error").hidden = false;
+    if ($("setup-view").hidden) toast(t(words));
+    if (field) $(field).focus();
   } finally {
     $("features-save").disabled = false;
   }
 });
 $("gs-platform").addEventListener("click", () => showView("platforms"));
-$("replies-off-open").addEventListener("click", () => {
-  showView("settings");
-  // The first group of the advanced settings holds Reply to messages.
-  const group = $("tuning-root").querySelector("details");
-  if (group) group.open = true;
-  $("tuning-root").scrollIntoView({ block: "start" });
-});
+$("replies-off-open").addEventListener("click", () => openReplySettings("tuning-agent-enabled"));
+for (const item of document.querySelectorAll(".setup-nav-item"))
+  item.addEventListener("click", () => showPart(item.dataset.part));
 $("activity-connect").addEventListener("click", () => showView("platforms"));
 $("activity-start").addEventListener("click", async () => {
   if (activityStarting) return;
@@ -3361,6 +3974,8 @@ $("persona-save").addEventListener("click", async () => {
   } catch (error) {
     $("persona-error").textContent = t(error.message);
     $("persona-error").hidden = false;
+    if ($("setup-view").hidden) toast(t(error.message));
+    if (error.message === "invalid_persona") $("persona-text").focus();
   } finally {
     personaSaving = false;
     $("persona-text").readOnly = false;
@@ -3379,8 +3994,40 @@ function formValues() {
     lang: $("character-lang").value || lang,
   };
 }
+// The field a refused save is about. Any other failure is told beside the model.
+const SAVE_FIELDS = {
+  invalid_provider: "provider",
+  key_required: "api-key",
+  key_again: "api-key",
+  key_malformed: "api-key",
+  key_rejected: "api-key",
+  model_required: "model",
+  invalid_url: "base-url",
+  https_required: "base-url",
+  name_required: "character-name",
+  invalid_character: "character-name",
+};
+function saveFailed(code) {
+  const field = $(SAVE_FIELDS[code] || "save");
+  const part = field.closest(".setup-section").dataset.part;
+  const box = $(part === "character" ? "character-error" : "form-error");
+  showPart(part);
+  // The address and the model's name sit in a fold that may be closed.
+  const fold = field.closest("details");
+  if (fold) fold.open = true;
+  box.textContent = t(code);
+  box.hidden = false;
+  field.focus();
+  box.scrollIntoView({ block: "nearest" });
+  // The check of a key takes a while: whoever has gone to another view meanwhile hears of it there.
+  if ($("setup-view").hidden) toast(t(code));
+}
 $("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  // A form that a panel put inside this one (the code from OpenRouter) is not this form's save.
+  if (event.target !== event.currentTarget) return;
+  // In the first-run card, Enter in one of the character's fields goes on to the model.
+  if (onboarding && setupPart !== "model") return goStep(1);
   if (saving) return;
   // A personality or portrait chosen over a character the person wrote replaces their text.
   if (
@@ -3390,9 +4037,9 @@ $("settings-form").addEventListener("submit", async (event) => {
   )
     return;
   saving = true;
-  $("form-error").hidden = true;
-  $("save").disabled = true;
-  $("save").textContent = t("saving");
+  let failure = "";
+  $("form-error").hidden = $("character-error").hidden = true;
+  labelSaves();
   try {
     state = await api("config", {
       provider: $("provider").value,
@@ -3411,22 +4058,40 @@ $("settings-form").addEventListener("submit", async (event) => {
     showView("chat");
     toast(t("saved"));
   } catch (error) {
-    $("form-error").textContent = t(error.message);
-    $("form-error").hidden = false;
-    // The address and model name sit in a fold that may be closed.
-    if (["invalid_url", "model_required"].includes(error.message)) $("advanced").open = true;
+    failure = error.message;
   } finally {
     saving = false;
-    $("save").disabled = false;
-    $("save").textContent = t(state.configured ? "saveAgain" : "saveStart");
+    labelSaves();
   }
+  if (failure) saveFailed(failure);
 });
 // Nothing to send while the box holds only white space.
 function syncSend() {
   $("send").disabled = chatting || !$("message").value.trim();
 }
-$("message").addEventListener("input", syncSend);
+// The message box grows with its text up to this height, then scrolls inside itself.
+const MESSAGE_MAX = 220;
+function growMessage() {
+  const box = $("message");
+  // Measured at its smallest, which moves the thread for a moment: its end stays in sight if it was.
+  const end = atEnd;
+  box.style.height = "auto";
+  const full = box.scrollHeight;
+  box.style.height = `${Math.min(full, MESSAGE_MAX)}px`;
+  box.classList.toggle("scrolls", full > MESSAGE_MAX);
+  if (end) toEnd();
+}
+$("message").addEventListener("input", () => {
+  growMessage();
+  syncSend();
+});
 syncSend();
+// Pressed beside the text, the box still puts the caret in it.
+$("chat-form").addEventListener("mousedown", (event) => {
+  if (!event.target.matches(".chat-composer, .chat-tools")) return;
+  event.preventDefault();
+  $("message").focus();
+});
 $("chat-form").addEventListener("submit", (event) => {
   event.preventDefault();
   send($("message").value);
@@ -3472,7 +4137,7 @@ function closeCommands() {
   $("commands-show").setAttribute("aria-expanded", "false");
   $("commands-show").focus();
 }
-// The list sits above its button: Esc closes it and hands the focus back.
+// Esc closes the list and hands the focus back to its button.
 $("chat-commands").addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     event.preventDefault();
@@ -3498,12 +4163,12 @@ $("commands-show").addEventListener("click", () => {
       return chip;
     }),
   );
-  // It opens above its button, before it in the Tab order: the focus goes into it.
+  // It opens under the message box, past Send in the Tab order: the focus goes into it.
   $("chat-command-list").firstElementChild?.focus();
 });
 $("forget-chat").addEventListener("click", async () => {
-  if (chatting) return toast(t("working"));
-  if (!(await ask(t("forgetChatAsk"), t("forgetChat")))) return;
+  if (chatting) return toast(t("chatWait"));
+  if (!(await ask(t("forgetChatAsk"), t("forgetChat"), true))) return;
   $("forget-chat").disabled = true;
   try {
     const done = await api("chat/forget", {});
@@ -3517,7 +4182,7 @@ $("forget-chat").addEventListener("click", async () => {
   }
 });
 $("reset-chat").addEventListener("click", async () => {
-  if (chatting) return;
+  if (chatting) return toast(t("chatWait"));
   try {
     await api("chat/reset", {});
     showHistory(await api("chat/history"));
@@ -3532,10 +4197,12 @@ async function refresh() {
   renderStatus();
 }
 // The page's own question: a browser's confirm() names 127.0.0.1 in its title.
-function ask(question, yes) {
+// `danger` is for what deletes for good: its button is red.
+function ask(question, yes, danger = false) {
   const box = $("ask");
   $("ask-text").textContent = question;
   $("ask-yes").textContent = yes;
+  $("ask-yes").classList.toggle("danger", danger);
   box.returnValue = "";
   return new Promise((resolve) => {
     box.addEventListener("close", () => resolve(box.returnValue === "yes"), { once: true });
@@ -3628,8 +4295,9 @@ function renderRemote() {
 }
 $("sign-out").addEventListener("click", async () => {
   const button = $("sign-out");
+  const words = button.querySelector("span");
   button.disabled = true;
-  button.textContent = t("signingOut");
+  words.textContent = t("signingOut");
   try {
     const response = await fetch("/auth/signout", {
       method: "POST",
@@ -3642,7 +4310,7 @@ $("sign-out").addEventListener("click", async () => {
   } catch {
     toast(t("signOutFailed"));
     button.disabled = false;
-    button.textContent = t("signOut");
+    words.textContent = t("signOut");
   }
 });
 $("exit").addEventListener("click", async () => {
@@ -3653,26 +4321,27 @@ $("exit").addEventListener("click", async () => {
     !(await ask(t("exitAsk", { platforms: connected.map(platformName).join(t("listSep")) }), t("exit")))
   )
     return;
+  const words = $("exit").querySelector("span");
   try {
     $("exit").disabled = true;
-    $("exit").textContent = t("closing");
+    words.textContent = t("closing");
     await api("exit", {});
     ended = true;
     $("closed").hidden = false;
-    const pill = $("service-status");
-    pill.textContent = t("serviceStopped");
-    pill.classList.remove("warn");
-    pill.classList.add("stopped");
-    pill.title = "";
-    $("exit").textContent = t("exit");
+    // The page behind it is dead: no key reaches it, and the focus on the heading reads that out.
+    $("frame").inert = $("titlebar").inert = true;
+    $("closed").querySelector("h2").focus();
+    sayStatus(t("serviceStopped"), "off");
+    words.textContent = t("exit");
   } catch (error) {
     toast(t(error.message));
+    words.textContent = t("exit");
     $("exit").disabled = false;
   }
 });
-// A window without a title bar of its own: the top bar moves it (app-region
-// in the style sheet, which also gives the top edge its resize border) and
-// holds the buttons a title bar has.
+// A window without a title bar of its own: the strip along the top moves it
+// (app-region in app.css, which also gives the top edge its resize border)
+// and holds the buttons a title bar has.
 let frame = { frameless: false, maximized: false };
 let frameTimer = null;
 function renderFrame() {
@@ -3710,6 +4379,22 @@ window.addEventListener("resize", () => {
   clearTimeout(frameTimer);
   frameTimer = setTimeout(loadFrame, 150);
 });
+// The arrow keys, Home and End move between the tabs of a role=tablist and open the one they reach.
+// The tabs may be rebuilt as one opens, so they are looked up at each key.
+function tabKeys(list) {
+  list.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const tabs = [...list.querySelectorAll('[role="tab"]')];
+    const at = tabs.indexOf(event.target.closest('[role="tab"]'));
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (at < 0 || to === undefined) return;
+    event.preventDefault();
+    const next = tabs[(to + tabs.length) % tabs.length];
+    if (next === tabs[at]) return;
+    next.focus();
+    next.click();
+  });
+}
 // What a panel under /assets/panels builds its part of the page with. Panel
 // scripts run after this file and before the first state arrives.
 window.PA = {
@@ -3722,11 +4407,17 @@ window.PA = {
   ago,
   toast,
   ask,
+  // The keys of a role=tablist; the panel keeps tabIndex 0 on the open tab and -1 on the others.
+  tabKeys,
   // The Activity view's sentences for where an item stands and how it came into use.
   standing: standingText,
   cameIn: cameInText,
   refresh,
   showView,
+  // After showView("settings"): one of its sections, model, character, features, tools or advanced.
+  showPart,
+  // The page that shows, which is what scrolls; null before the first view opens.
+  scroller,
   get state() {
     return state;
   },
@@ -3763,7 +4454,7 @@ window.PA = {
   },
   // A file's bytes to a route that takes them as they are; its JSON answer.
   async upload(path, blob) {
-    const response = await fetch(`/api/${path}`, {
+    const response = await request(`/api/${path}`, {
       method: "POST",
       headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
       body: blob,
@@ -3802,40 +4493,54 @@ window.PA = {
     state = await api("state");
     populate();
     renderLanguage();
-    showHistory(await api("chat/history"));
+    // The same chat may hold other messages now: all of it is drawn again.
+    const history = await api("chat/history");
+    chatTag = "";
+    showHistory(history);
   },
 };
 (async () => {
   // First, and not waited for: a frameless window needs its buttons whatever else loads.
   loadFrame();
-  await loadLang(lang);
+  // Every panel's script has run by then, and brought its own sentences: a label
+  // written before its panel's script came would hold the sentence for a failure.
+  if (document.readyState !== "complete")
+    await new Promise((ready) => document.addEventListener("DOMContentLoaded", ready, { once: true }));
   try {
+    // The page's words before anything that takes time. A language that does not load leaves English.
+    await loadLang(lang).catch(() => (lang = "en"));
+    renderText();
     [state, catalog] = await Promise.all([api("state"), api("catalog")]);
     renderRemote();
     // Loaded once up front, so switching characters never shows an empty circle.
     for (const item of catalog.characters)
       if (item.avatar) new Image().src = item.avatar;
     buildTrio();
-    // With no choice saved, the page speaks the language the character was set up in.
-    if (!storedLang() && state.lang) {
-      lang = state.lang;
-      await loadLang(lang);
-    }
+    // With no choice saved, the page speaks the language the character was set up in. Before that the
+    // home's own (.env.example has one) is nobody's choice, and the browser's stays.
+    if (!storedLang() && state.configured && state.lang)
+      await loadLang(state.lang).then(
+        () => (lang = state.lang),
+        () => {},
+      );
     populate();
     renderLanguage();
+    // The page's words are in place: the sidebar shows.
+    document.body.classList.remove("starting");
     showView("chat");
+    if (document.activeElement === document.body) holdPage();
     showHistory(await api("chat/history"));
     chatLoop();
     poll();
     activityLoop();
   } catch (error) {
-    if (!token && !state) {
-      // Opened here without its link: the token is in the launch window.
-      if (error.message === "signin_required") return;
-      renderText();
-    }
+    // Signed out: the page is loading again as the sign-in page.
+    if (!token && !state && error.message === "signin_required") return;
+    document.body.classList.remove("starting", "onboarding");
     toast(t(!token && error.message === "forbidden" ? "auth" : error.message));
     // Nothing loaded and no view is open: keep the message up.
     if (!state) clearTimeout(toastTimer);
+    // The card needs all of it; the whole settings have the sidebar, with App and its health check.
+    if (onboarding) showView("settings");
   }
 })();

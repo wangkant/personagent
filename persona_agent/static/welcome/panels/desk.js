@@ -600,7 +600,7 @@ PA.strings({
   }
 
   forget.addEventListener("click", async () => {
-    if (!(await PA.ask(t("desk_forget_ask"), t("desk_forget")))) return;
+    if (!(await PA.ask(t("desk_forget_ask"), t("desk_forget"), true))) return;
     showError(overError, "");
     let done;
     try {
@@ -616,7 +616,7 @@ PA.strings({
   });
 
   reset.addEventListener("click", async () => {
-    if (!(await PA.ask(t("desk_reset_ask"), t("desk_reset")))) return;
+    if (!(await PA.ask(t("desk_reset_ask"), t("desk_reset"), true))) return;
     showError(overError, "");
     let done;
     try {
@@ -630,7 +630,7 @@ PA.strings({
     await reloadPage();
     PA.toast(t("desk_reset_done", { path: done.safety }));
     // Nothing is set up any more: the first-run page is where to go next.
-    PA.showView("settings");
+    PA.showView("chat");
   });
 
   renderText();

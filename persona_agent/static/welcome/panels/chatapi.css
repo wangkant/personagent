@@ -37,8 +37,11 @@
 .chatapi-value {
   min-width: 0;
   overflow-wrap: anywhere;
+  padding: 4px 8px;
+  border-radius: var(--pa-r-sm);
+  background: var(--pa-sunken);
   color: var(--ink);
-  font: 12.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font: 12.5px/1.5 var(--pa-font-mono);
   user-select: all;
 }
 .chatapi-actions {

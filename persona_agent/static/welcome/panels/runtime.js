@@ -138,9 +138,7 @@ PA.strings({
     node.addEventListener("click", onClick);
     return node;
   };
-  async function call(name, path, payload) {
-    busy = name;
-    render();
+  async function send(path, payload) {
     try {
       const answer = await PA.api(path, payload);
       if (answer && "version" in answer) info = answer;
@@ -148,37 +146,59 @@ PA.strings({
     } catch (error) {
       PA.toast(say(error.message));
       return null;
-    } finally {
-      busy = "";
-      render();
     }
   }
+  async function call(name, path, payload) {
+    const from = root.contains(document.activeElement) ? document.activeElement.id : "";
+    busy = name;
+    render();
+    const answer = await send(path, payload);
+    busy = "";
+    render();
+    // A button disabled while it worked let the focus go: it takes it back unless it went elsewhere.
+    if (from && (!document.activeElement || document.activeElement === document.body))
+      document.getElementById(from)?.focus();
+    return answer;
+  }
+  // The switch's card stays in place while the others are rebuilt: a switch that is replaced as it is
+  // turned jumps instead of sliding, and drops the keyboard's focus.
+  const bgCard = make("div", "card side-card runtime-card");
+  const bgTitle = make("h2");
+  const bgWhy = make("p", "field-note");
+  const bgLabel = make("label", "check");
+  const bgBox = make("input");
+  bgBox.type = "checkbox";
+  bgBox.id = "runtime-background";
+  const bgText = make("span");
+  bgLabel.append(bgBox, bgText);
+  const bgHint = make("p", "field-note");
+  const bgHide = button("quiet", "", () => call("hide", "runtime/hide", {}), "runtime-hide");
+  const bgActions = make("div", "card-actions runtime-actions");
+  bgActions.append(bgHide);
+  let bgSaving = false;
+  bgBox.addEventListener("change", async () => {
+    if (bgSaving) return;
+    bgSaving = true;
+    let sent, answer;
+    // Turned again while it saves: what it shows at the end is what is kept.
+    do {
+      sent = bgBox.checked;
+      answer = await send("runtime/background", { on: sent });
+    } while (answer && bgBox.checked !== sent);
+    bgSaving = false;
+    render();
+    if (answer) PA.toast(PA.t(answer.background ? "runtime_bgSaved" : "runtime_bgOff"));
+  });
   function background() {
-    const card = make("div", "card side-card runtime-card");
-    card.append(make("h2", "", PA.t("runtime_bgTitle")));
-    if (!info.canHide) {
-      const why = info.remote ? "runtime_bgRemote" : info.headless ? "runtime_bgService" : "runtime_bgOnlyWindow";
-      card.append(make("p", "field-note", PA.t(why)));
-      return card;
-    }
-    const label = make("label", "check");
-    const box = make("input");
-    box.type = "checkbox";
-    box.id = "runtime-background";
-    box.checked = info.background;
-    box.disabled = busy === "background";
-    box.addEventListener("change", async () => {
-      const answer = await call("background", "runtime/background", { on: box.checked });
-      if (answer) PA.toast(PA.t(answer.background ? "runtime_bgSaved" : "runtime_bgOff"));
-    });
-    label.append(box, make("span", "", PA.t("runtime_bgCheck")));
-    card.append(label, make("p", "field-note", PA.t("runtime_bgHint")));
-    const actions = make("div", "card-actions runtime-actions");
-    const hide = button("quiet", PA.t("runtime_bgHide"), () => call("hide", "runtime/hide", {}), "runtime-hide");
-    hide.disabled = busy === "hide";
-    actions.append(hide);
-    card.append(actions);
-    return card;
+    bgTitle.textContent = PA.t("runtime_bgTitle");
+    const parts = info.canHide ? [bgTitle, bgLabel, bgHint, bgActions] : [bgTitle, bgWhy];
+    if (bgCard.lastElementChild !== parts[parts.length - 1]) bgCard.replaceChildren(...parts);
+    bgWhy.textContent = PA.t(info.remote ? "runtime_bgRemote" : info.headless ? "runtime_bgService" : "runtime_bgOnlyWindow");
+    if (!bgSaving) bgBox.checked = info.background;
+    bgText.textContent = PA.t("runtime_bgCheck");
+    bgHint.textContent = PA.t("runtime_bgHint");
+    bgHide.textContent = PA.t("runtime_bgHide");
+    bgHide.disabled = busy === "hide";
   }
   function done() {
     const last = info.lastUpdate;
@@ -316,10 +336,15 @@ PA.strings({
   }
   function render() {
     if (!info) return;
+    // For the text the health check copies: the version and how it was installed.
+    PA.installed = info;
     // The control in use is rebuilt with the rest: give it the focus back.
     const held = root.contains(document.activeElement) ? document.activeElement.id : "";
-    root.replaceChildren(background(), version(), spent());
-    if (held) document.getElementById(held)?.focus();
+    background();
+    if (!bgCard.isConnected) root.append(bgCard);
+    while (bgCard.nextSibling) bgCard.nextSibling.remove();
+    root.append(version(), spent());
+    if (held && document.activeElement?.id !== held) document.getElementById(held)?.focus();
   }
   async function load() {
     try {

@@ -1,9 +1,51 @@
 /* The desk panel. */
+/* Starting at sign-in takes effect the moment it changes, so it is a switch, not a box to tick and save. It
+   answers the keyboard as the check box it is, and app.css gives it the outline. */
+#desk-login {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--pa-r-pill);
+  background: var(--pa-n300);
+  transition: background var(--pa-t);
+}
+#desk-login::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--pa-white);
+  box-shadow: var(--pa-shadow-raise);
+  transition: transform var(--pa-t) var(--pa-ease);
+}
+#desk-login:hover:not(:disabled) {
+  background: var(--pa-n400);
+}
+#desk-login:checked {
+  background: var(--pa-accent);
+}
+#desk-login:checked:hover:not(:disabled) {
+  background: var(--pa-accent-hover);
+}
+#desk-login:checked::after {
+  transform: translateX(14px);
+}
+/* In forced colours welcome.css hands check boxes back to the system: no pill, no knob. */
+@media (forced-colors: active) {
+  #desk-login {
+    width: 18px;
+    height: 18px;
+  }
+  #desk-login::after {
+    content: none;
+  }
+}
 .desk-card h2 {
   margin-bottom: 4px;
-}
-.desk-card .feature > .secondary {
-  margin-left: -10px;
 }
 /* A long state beside the title takes the narrow column, not the title (u38: one character on its own line). */
 .desk-card .feature-head > strong {
@@ -75,7 +117,6 @@
 }
 .desk-danger {
   color: var(--error);
-  text-decoration-color: var(--error);
 }
 .desk-danger:hover {
   color: var(--error);
@@ -92,8 +133,5 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
-  }
-  .desk-row > .secondary {
-    margin-left: -10px;
   }
 }

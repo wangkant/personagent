@@ -1,4 +1,4 @@
-/* The tuning panel: sections on the page, fields with a light fill. */
+/* The tuning panel: folds one under another, a hairline between them. */
 .tuning-card h2 {
   margin-bottom: 4px;
 }
@@ -14,11 +14,14 @@
 .tuning-section {
   margin-top: 8px;
 }
+.tuning-section + .tuning-section {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
 .tuning-section > summary {
   font-size: 14px;
   color: var(--ink);
   font-weight: 500;
-  padding: 4px 0;
 }
 .tuning-body {
   max-width: 620px;
@@ -38,7 +41,11 @@
 }
 .tuning-field.tuning-bad input:not([type="checkbox"]),
 .tuning-field.tuning-bad select {
-  box-shadow: inset 0 -2px 0 var(--error);
+  border-color: var(--pa-error);
+}
+.tuning-field.tuning-bad input:not([type="checkbox"]):focus,
+.tuning-field.tuning-bad select:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pa-error) 17%, transparent);
 }
 .tuning-field.tuning-bad > .field-note:first-of-type {
   color: var(--error);
@@ -60,9 +67,6 @@
 }
 .tuning-pick {
   margin: 4px 0 8px;
-}
-.tuning-pick > .secondary {
-  margin-left: -10px;
 }
 .tuning-pick-title {
   margin: 12px 0 4px;
@@ -91,9 +95,6 @@
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
-}
-.tuning-fresh .secondary {
-  margin-left: -10px;
 }
 .tuning-fresh .field-note {
   overflow-wrap: anywhere;

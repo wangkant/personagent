@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from package_smoke import FakeModel  # noqa: E402
 
 BUSY = "<<page is busy>>"
-VIEWS = ("[...document.querySelectorAll('section')].filter(s => !s.hidden && s.getClientRects().length)"
+VIEWS = ("[...document.querySelectorAll('section.page')].filter(s => !s.hidden && s.getClientRects().length)"
          ".map(s => s.id)")
 
 
@@ -221,6 +221,8 @@ class Driver:
 
     def configure(self) -> bool:
         """First run: point the page at the stand-in model and wait for the chat."""
+        if self.shown("#onboard-all"):  # the first-run card has no sidebar; this leaves it
+            self.click("#onboard-all")
         self.click(".nav[data-view=settings]")
         self.choose("#provider", "other")
         self.type_into("#base-url", self.model_url)
@@ -277,6 +279,8 @@ def run(home: Path, steps, *, out: Path | None = None, offscreen: bool = True, l
             time.sleep(0.2)
         time.sleep(3)
         try:
+            if lang:  # until it is set up the page speaks the browser's language, not the home's
+                driver.choose("#language", lang)
             steps(driver)
         except Exception as error:
             import traceback

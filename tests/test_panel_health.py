@@ -350,6 +350,12 @@ def _table(lang: str) -> dict[str, str]:
     return dict(re.findall(r'^    (\w+): "(.*)",$', block, re.M))
 
 
+def test_an_empty_balance_is_a_limit_as_in_doctor():
+    assert health._reason("HTTPError: HTTP Error 402: Payment Required") == "limit"
+    assert health._reason("HTTPError: HTTP Error 429: Too Many Requests") == "limit"
+    assert health._reason("HTTPError: HTTP Error 401: Unauthorized") == "key"
+
+
 def test_every_probe_row_has_its_name_in_every_page_language():
     """A row the page has no name for shows the service's English name."""
     ids = set(health.PROBES.values())
@@ -373,3 +379,78 @@ def test_the_wording_is_formal_and_uses_the_pages_names():
     # The confirmation names exactly what it renames.
     assert "{names}" in en["health_fix_ask"] and ".env.bak" in zh["health_fix_ask"]
     assert "quota" in en["health_hint"] and "服务地址" in zh["health_verdict_unreachable"]
+
+
+def test_the_result_can_be_copied_for_a_report_without_the_accounts_name():
+    js = (ASSETS / "health.js").read_text(encoding="utf-8")
+    assert 'button("quiet", "health-copy")' in js and "copyButton.hidden = busy || !result;" in js
+    # Everything copied goes through it.
+    assert 'return withoutHome(lines.join("\\n"));' in js and "writeText(text)" in js
+    homes = js[js.index("const HOMES = ["):js.index("const ACCOUNT = ")]
+    rules = [(re.compile(pattern, re.I if "i" in flags else 0), short.replace("$1", r"\1"))
+             for pattern, flags, short in re.findall(r'^    \[/(.+)/(\w+), "([^"]+)"\],$', homes, re.M)]
+    assert len(rules) == 2
+
+    def short(text):
+        for pattern, by in rules:
+            text = pattern.sub(by, text)
+        return text
+    for text, shown in (
+            (r"C:\Users\Kim\personagent\.env", r"~\personagent\.env"),
+            (r"c:\users\Kim Lee\pa\data", r"~\pa\data"),
+            (r"OSError: 'C:\\Users\\Kim\\pa\\x.json'", r"OSError: '~\\pa\\x.json'"),
+            ("C:/Users/Kim/pa", "~/pa"),
+            (r"no such folder: C:\Users\Kim", "no such folder: ~"),
+            ("/home/kim/pa/memory.json: bad", "~/pa/memory.json: bad"),
+            ("'/Users/Kim Lee/pa' /var/home/kim/pa", "'~/pa' ~/pa"),
+            ("/mnt/c/Users/kim/pa/x.json", "~/pa/x.json"),
+            # An address is not a home folder.
+            ("https://api.example.com/v1/users/abc", "https://api.example.com/v1/users/abc"),
+            ("https://example.com/home/page", "https://example.com/home/page")):
+        assert short(text) == shown, text
+
+
+def test_a_copied_result_hides_an_account_name_with_a_space_at_the_end_of_a_path():
+    """The rules stop at a space; the account's folder is known from the data card's path."""
+    js = (ASSETS / "health.js").read_text(encoding="utf-8")
+    body = js[js.index("function withoutHome("):js.index("function system()")]
+    # First, before a rule leaves half of the name behind.
+    assert body.index("text.replace(accountIn(account)") < body.index("of HOMES")
+    account = re.compile(re.search(r"const ACCOUNT = /(.+)/i;", js).group(1), re.I)
+    built = re.search(r"new RegExp\(`(.+)\$\{parts\.join\(\"(.+)\"\)\}(.+)`, \"gi\"\)", js)
+    before, between, after = (part.replace("\\\\", "\\") for part in built.groups())
+
+    def short(own, text):
+        folder = account.match(own).group()
+        parts = [re.escape(part) for part in re.split(r"[\\/]", folder)]
+        return re.sub(before + between.join(parts) + after, r"\1~", text, flags=re.I)
+    kim_lee = r"C:\Users\Kim Lee\personagent"
+    for own, text, shown in (
+            (kim_lee, r"'C:\Users\Kim Lee'", "'~'"),
+            (kim_lee, r"C:\Users\Kim Lee: denied", "~: denied"),
+            (kim_lee, r"'C:\\Users\\Kim Lee'", "'~'"),
+            (kim_lee, "c:/users/kim lee/pa", "~/pa"),
+            ("/Users/Kim Lee/pa", "open /Users/Kim Lee: denied", "open ~: denied"),
+            ("/mnt/c/Users/Kim Lee/pa", "/mnt/c/Users/Kim Lee: denied", "~: denied"),
+            # The start of another name is not this account.
+            ("/home/kim/pa", "/home/kimberly/x /home/kim.lee/x", "/home/kimberly/x /home/kim.lee/x"),
+            ("/home/kim/pa", "https://example.com/home/kim", "https://example.com/home/kim")):
+        assert short(own, text) == shown, text
+    assert account.match("/data") is None and account.match(r"D:\pa") is None
+
+
+def test_a_copied_result_does_not_call_wsl_windows():
+    """The page's browser runs on Windows there, personagent does not: the data folder's path tells."""
+    js = (ASSETS / "health.js").read_text(encoding="utf-8")
+    body = js[js.index("function system()"):js.index("function report()")]
+    found = re.search(r'if \(home && /\^Win/i\.test\(name\) !== /(.+)/\.test\(home\)\) return "";', body)
+    windows = re.compile(found.group(1))
+    assert windows.match(r"C:\Users\kim\pa") and windows.match(r"\\server\share\pa")
+    assert not windows.match("/home/kim/pa") and not windows.match("/Users/kim/pa")
+
+
+def test_the_copy_button_is_named_in_every_page_language():
+    for lang in ("en", "zh"):
+        assert _table(lang)["health_copy"].strip()
+    for path in sorted((ASSETS.parent / "i18n").glob("*.json")):
+        assert json.loads(path.read_text(encoding="utf-8"))["strings"]["health_copy"].strip(), path.name

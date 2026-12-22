@@ -10,8 +10,9 @@
   align-items: center;
   gap: 12px;
   padding: 10px 10px 10px 14px;
-  border-radius: 10px;
-  background: var(--side);
+  border: 1px solid var(--pa-line);
+  border-radius: var(--pa-r-sm);
+  background: var(--pa-sunken);
   font-size: 13px;
   line-height: 1.6;
 }

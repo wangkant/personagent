@@ -27,7 +27,7 @@
   outline: none;
 }
 .cards-subtitle:focus-visible {
-  outline: 2px solid var(--ink);
+  outline: var(--pa-focus);
   outline-offset: 2px;
 }
 .cards-preview {
@@ -55,6 +55,8 @@
   height: 72px;
   object-fit: cover;
   border-radius: 50%;
+  /* A pale picture keeps its edge on the white card. */
+  box-shadow: 0 0 0 1px var(--pa-line);
   flex: none;
 }
 .cards-preview textarea {
@@ -65,9 +67,11 @@
   line-height: 1.6;
   resize: vertical;
 }
-.cards-preview input:disabled,
+/* The check boxes have a disabled look of their own. */
+.cards-preview input:not([type="checkbox"]):disabled,
 .cards-preview textarea:disabled {
-  opacity: 0.55;
+  background-color: var(--pa-sunken);
+  color: var(--pa-n400);
   cursor: not-allowed;
 }
 .cards-count.over,
@@ -86,6 +90,10 @@
 .cards-target {
   max-width: 320px;
 }
+.cards-target ~ .cards-tools,
+.cards-card .cards-tools + .field-note {
+  margin-top: 8px;
+}
 .cards-saved {
   margin-top: 8px;
 }
@@ -93,7 +101,7 @@
   margin: 4px 0 14px;
 }
 .cards-draft > label {
-  margin-top: 4px;
+  margin: 4px 0 6px;
 }
 .cards-draft .cards-tools {
   margin-top: 8px;

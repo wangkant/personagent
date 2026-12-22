@@ -12,7 +12,8 @@ from .access import ADMIN_MODE, API_PLATFORM, PAGE_PLATFORM
 from . import channels
 from . import decision_log
 from . import transport
-from .llm import purpose
+from .endpoints import model_problem
+from .llm import ProviderError, _error_text, _status_of, purpose
 from .connector import current_sink
 from .messages import message_time
 # An emoji-only draft the sanitizer eats would come back identical from an
@@ -52,6 +53,31 @@ _DECLINED_RETRY_READERS = 4096
 _DM_HISTORY_MAX = 60
 _DM_HISTORY_KEEP = 40
 _UNANSWERED_KEEP_CHARS = 1500
+
+
+def _failure_cause(error: BaseException, kind: str) -> str:
+    """What the page can tell its owner about a failed model call, beyond that
+    it failed: "limited" (too many requests, or the quota or balance is used
+    up), "key" (the key was refused), or "". `kind` is `_classify_api_error`'s
+    answer, which is also a guess from the words of any other error: only what
+    the provider itself answered counts."""
+    if not isinstance(error, ProviderError) and getattr(error, "response", None) is None:
+        return ""
+    status = _status_of(error)
+    text = _error_text(error, status)
+    if kind == "rate_limit":
+        # An overloaded provider is waited out the same way, but is no limit of the owner's.
+        return "limited" if (status or 0) < 500 and "overloaded" not in text else ""
+    if kind != "fatal_auth":
+        return ""
+    problem = model_problem(status, text)
+    if status == 429 or problem == "no_balance":
+        return "limited"
+    # A 403 is also moderation, a region or a plan: about the key only where the words say so. And a
+    # backup's own key is not the one the page's sentence would be read as.
+    if problem != "key" or getattr(error, "on_fallback", False):
+        return ""
+    return "key" if status != 403 or model_problem(None, text) == "key" else ""
 
 
 def _kept_unanswered(said: list[str]) -> list[str]:
@@ -358,9 +384,14 @@ class DirectMessages:
                     finally:
                         if not page:
                             self._excuse_end(pkey, delivered)
+                    # The page's owner is also told what to fix; a chat platform's items stay as documented.
+                    cause = (_failure_cause(e, self._classify_api_error(e))
+                             if channels.platform_of(pkey) == PAGE_PLATFORM else "")
                     # Marked, so a connector can tell the excuse from a reply.
                     for item in sink.items[start:] if sink is not None else ():
                         item["reason"] = "excuse"
+                        if cause:
+                            item["cause"] = cause
                 silent("model failed")
                 return False
             if not reply:

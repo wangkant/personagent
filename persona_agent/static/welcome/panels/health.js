@@ -4,6 +4,7 @@ PA.strings({
     health_title: "Health check",
     health_hint: "Checks whether each service the character relies on is responding. Each check sends a few short requests and uses a small amount of your model service's quota.",
     health_check: "Run check",
+    health_copy: "Copy result",
     health_checking: "Checking…",
     health_checking_note: "Checking each service. This usually takes a few seconds and at most about 90 seconds.",
     health_never: "No check has been run yet.",
@@ -112,6 +113,7 @@ PA.strings({
     health_title: "运行检查",
     health_hint: "逐项检查角色所依赖的服务当前能否正常响应。每次检查会发送几条简短的请求，消耗少量模型服务额度。",
     health_check: "开始检查",
+    health_copy: "复制结果",
     health_checking: "正在检查…",
     health_checking_note: "正在逐项检查，通常需要几秒钟，最长约 90 秒。",
     health_never: "尚未进行检查。",
@@ -318,9 +320,16 @@ PA.strings({
   checkErr.setAttribute("role", "alert");
   const actions = el("div", "card-actions");
   const checkButton = button("primary", "health-check");
-  actions.append(checkButton);
+  const copyButton = button("quiet", "health-copy");
+  actions.append(copyButton, checkButton);
+  // The copied text itself, only where the browser refuses the clipboard.
+  const copyText = el("pre", "health-log");
+  copyText.id = "health-copy-text";
+  copyText.tabIndex = 0;
+  copyText.setAttribute("aria-labelledby", "health-copy");
+  copyText.hidden = true;
   results.append(verdict, verdictAction, when, rows, toggle);
-  card.append(title, hint, alerts, results, checkNote, checkErr, actions);
+  card.append(title, hint, alerts, results, checkNote, checkErr, actions, copyText);
 
   const logCard = el("div", "card side-card health-logs");
   logCard.id = "health-logs";
@@ -361,6 +370,12 @@ PA.strings({
     );
   }
 
+  // The key, the address and the model's name are in the settings' first section.
+  function openModel() {
+    PA.showView("settings");
+    PA.showPart("model");
+  }
+
   function verdictOf(r) {
     const chat = r.services.filter((s) => s.id === "dm" || s.id === "chat");
     if (chat.length && chat.every((s) => s.ok === null)) return { key: "health_verdict_nokey", settings: true };
@@ -380,6 +395,79 @@ PA.strings({
     return { key: "health_verdict_ok" };
   }
 
+  const stateWord = (s) => {
+    const word = PA.t(s.ok === true ? "health_ok" : s.ok === false ? "health_bad" : "health_skipped");
+    return s.critical ? `${word} · ${PA.t("health_needed")}` : word;
+  };
+  const shownRows = () => result.services.filter((s) => s.ok !== null || showSkipped);
+
+  // A home folder carries the account's name: it is written ~ in a text meant for a public report.
+  // Up to four backslashes in a row: a Python message doubles them.
+  const HOMES = [
+    [/[A-Za-z]:[\\/]{1,4}Users[\\/]{1,4}(?:[^\\/:*?"<>|\r\n]+(?=[\\/])|[^\\/:*?"<>|\s']+)/gi, "~"],
+    [/(^|[^\w.-])(?:\/var|\/usr|\/mnt\/[a-z])?\/(?:Users|home)\/(?:[^\\/:*?"<>|\r\n]+(?=\/)|[^\\/:*?"<>|\s',;)]+)/g, "$1~"],
+  ];
+  // The account's folder, taken from a path inside it.
+  const ACCOUNT = /^.*?[\\/](?:Users|home)[\\/][^\\/]+/i;
+  // That folder wherever a text names it, with either separator, doubled or not. The rules above
+  // must guess where a name with a space ends; this one knows. "kim" is not the start of "kimberly".
+  function accountIn(folder) {
+    const parts = folder.split(/[\\/]/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return new RegExp(`(^|[^\\w.-])${parts.join("[\\\\/]{1,4}")}(?![\\w-]|\\.\\w)`, "gi");
+  }
+  function withoutHome(text) {
+    // The personagent folder, as the data card shows it. In a container it is /data, which names nobody.
+    const own = PA.state?.container ? "" : (PA.$("desk-home")?.textContent || "").trim();
+    const account = own.match(ACCOUNT)?.[0];
+    if (account) text = text.replace(accountIn(account), "$1~");
+    for (const [path, short] of HOMES) text = text.replace(path, short);
+    // It may also lie outside the account's own folder.
+    if (own.length > 3)
+      for (const form of [own, own.replaceAll("\\", "\\\\"), own.replaceAll("\\", "/")]) text = text.replaceAll(form, "~");
+    return text;
+  }
+  // The system this page's browser runs on: personagent's own too, unless it is reached from another
+  // device or runs in a container.
+  function system() {
+    if (PA.state?.remote || PA.state?.container) return "";
+    const name = navigator.userAgentData?.platform || navigator.platform || "";
+    // In WSL the page is opened from Windows: a data folder that is not a Windows path tells them apart.
+    const home = PA.$("desk-home")?.textContent || "";
+    if (home && /^Win/i.test(name) !== /^(?:[A-Za-z]:|\\\\)/.test(home)) return "";
+    return /^Win/i.test(name) ? "Windows" : /^mac/i.test(name) ? "macOS" : /^Linux/i.test(name) ? "Linux" : name;
+  }
+  // The result as plain text for a bug report, in the words the page shows.
+  function report() {
+    const lines = [
+      [`personagent ${PA.installed?.version || PA.state?.version || ""}`.trim(), system(), PA.installed?.updateKind]
+        .filter(Boolean).join(" · "),
+      when.textContent,
+      verdict.textContent,
+      "",
+    ];
+    for (const s of shownRows()) {
+      const ms = s.ok === null ? "" : ` (${PA.t("health_ms", { ms: s.ms })})`;
+      lines.push(`- ${probeName(s)}: ${stateWord(s)}${ms}`);
+      if (s.detail) lines.push(...s.detail.split("\n").map((line) => `  ${line}`));
+    }
+    return withoutHome(lines.join("\n"));
+  }
+  async function copyResult() {
+    const text = report();
+    copyText.hidden = true;
+    try {
+      await navigator.clipboard.writeText(text);
+      PA.toast(PA.t("copied"));
+    } catch (error) {
+      // The window's own browser may refuse the clipboard: show the text, selected.
+      copyText.textContent = text;
+      copyText.hidden = false;
+      copyText.focus();
+      getSelection().selectAllChildren(copyText);
+      PA.toast(PA.t("chatapi_copy_failed"));
+    }
+  }
+
   function renderResults() {
     // A check started before this page loaded also counts.
     const busy = checking || Boolean(data && data.checking);
@@ -390,6 +478,9 @@ PA.strings({
     checkErr.textContent = checkError ? PA.t(checkError) : "";
     checkErr.hidden = !checkError;
     rows.replaceChildren();
+    copyButton.textContent = PA.t("health_copy");
+    copyButton.hidden = busy || !result;
+    if (copyButton.hidden) copyText.hidden = true;
     if (!result) {
       verdict.hidden = verdictAction.hidden = toggle.hidden = true;
       when.textContent = PA.t("health_never");
@@ -408,8 +499,7 @@ PA.strings({
         via: PA.t(result.via === "agent" ? "health_via_agent" : "health_via_doctor"),
       }) + (reused ? " " + PA.t("health_reused") : "");
     const skipped = result.services.filter((s) => s.ok === null);
-    for (const s of result.services) {
-      if (s.ok === null && !showSkipped) continue;
+    for (const s of shownRows()) {
       const state = s.ok === true ? "is-ok" : s.ok === false ? "is-bad" : "is-off";
       const row = el("div", `health-row ${state}`);
       row.dataset.probe = s.id;
@@ -417,8 +507,7 @@ PA.strings({
       const main = el("div", "health-row-main");
       const head = el("div", "health-row-head");
       head.append(el("strong", "", probeName(s)));
-      const word = PA.t(s.ok === true ? "health_ok" : s.ok === false ? "health_bad" : "health_skipped");
-      head.append(el("span", "feature-state", s.critical ? `${word} · ${PA.t("health_needed")}` : word));
+      head.append(el("span", "feature-state", stateWord(s)));
       if (s.ok !== null) head.append(el("span", "health-ms", PA.t("health_ms", { ms: s.ms })));
       main.append(head);
       // The service's own English diagnostic, kept out of the row's translated text.
@@ -483,7 +572,7 @@ PA.strings({
         logName = f.service;
         logLines = LOG_STEP;
         loadLog();
-        logCard.scrollIntoView({ block: "start", behavior: "smooth" });
+        logCard.scrollIntoView({ block: "start" });
       });
       bar.append(show);
       if (!envRetired.length && f.service !== "install" && job.state !== "working" && !waiting) {
@@ -572,7 +661,7 @@ PA.strings({
       if (needsKey) {
         const go = button("secondary", "health-finding-settings");
         go.textContent = PA.t("health_open_settings");
-        go.addEventListener("click", () => PA.showView("settings"));
+        go.addEventListener("click", openModel);
         bar.append(go);
       }
       const open = button("secondary", "health-open-home");
@@ -769,7 +858,8 @@ PA.strings({
   }
 
   checkButton.addEventListener("click", check);
-  verdictAction.addEventListener("click", () => PA.showView("settings"));
+  copyButton.addEventListener("click", copyResult);
+  verdictAction.addEventListener("click", openModel);
   toggle.addEventListener("click", () => {
     showSkipped = !showSkipped;
     renderResults();

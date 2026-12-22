@@ -49,8 +49,7 @@
   margin-top: 16px;
 }
 /* Text buttons line their words up with the text above, as .feature > .quiet does. */
-.agents-actions > .quiet:first-child,
-.agents-actions > .secondary:first-child {
+.agents-actions > .quiet:first-child {
   margin-left: -10px;
 }
 .agents-allow {
