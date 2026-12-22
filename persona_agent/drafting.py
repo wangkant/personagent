@@ -7,7 +7,8 @@ from pathlib import Path
 
 from . import langs
 from . import setup_wizard as sw
-from .llm import ModelCalls, _status_of, purpose
+from .endpoints import model_problem
+from .llm import ModelCalls, _error_text, _status_of, purpose
 from .usage import PAGE_USAGE_FILE, UsageBook
 
 MAX_IDEA = 500
@@ -97,8 +98,10 @@ async def draft(home: Path, values: dict, idea: str) -> str:
     except Exception as error:
         status = _status_of(error)
         kind = ModelCalls._classify_api_error(error)
-        raise ValueError("key_rejected" if status in (401, 403) or kind == "fatal_auth"
-                         else "model_limited" if kind == "rate_limit"
+        # An empty balance is fatal_auth too, but the key is fine.
+        spent = model_problem(status, _error_text(error, status)) == "no_balance"
+        raise ValueError("model_limited" if spent or kind == "rate_limit"
+                         else "key_rejected" if status in (401, 403) or kind == "fatal_auth"
                          else "model_unreachable") from None
     finally:
         await client.close()

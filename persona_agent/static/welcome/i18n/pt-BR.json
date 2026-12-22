@@ -923,7 +923,7 @@
     "tuning_key_needed": "O modelo reserva está em outro serviço de modelo e precisa de uma chave própria. Informe a chave desse serviço.",
     "tuning_https": "O endereço do serviço do modelo reserva deve começar com https:// (http:// é aceito apenas para este computador).",
     "tuning_fallback_rejected": "O serviço do modelo reserva recusou a chave. Verifique a chave e o endereço do serviço.",
-    "tuning_fallback_limited": "O serviço do modelo reserva está sobrecarregado. Tente salvar novamente em um minuto.",
+    "tuning_fallback_limited": "O serviço do modelo reserva informa excesso de solicitações ou cota esgotada. Tente mais tarde.",
     "tuning_fallback_unreachable": "Não foi possível acessar o modelo reserva. Verifique o nome do modelo e o endereço do serviço.",
     "tuning_card_broken": "O arquivo de estilo de resposta (persona.card.json) não pode ser lido. Corrija-o ou exclua-o e salve novamente.",
     "tuning_card_outside": "O arquivo de estilo de resposta deve estar dentro da pasta do personagent. Corrija PERSONA_CARD_FILE no .env.",

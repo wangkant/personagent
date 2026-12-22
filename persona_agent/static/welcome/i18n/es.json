@@ -923,7 +923,7 @@
     "tuning_key_needed": "El modelo de respaldo está en otro servicio de modelos y necesita su propia clave. Introduzca la clave de ese servicio.",
     "tuning_https": "La dirección del servicio del modelo de respaldo debe comenzar por https:// (http:// solo se acepta para este equipo).",
     "tuning_fallback_rejected": "El servicio del modelo de respaldo ha rechazado la clave. Revise la clave y la dirección del servicio.",
-    "tuning_fallback_limited": "El servicio del modelo de respaldo está ocupado. Vuelva a guardar dentro de un minuto.",
+    "tuning_fallback_limited": "El servicio del modelo de respaldo informa de demasiadas solicitudes o de una cuota agotada. Inténtelo más tarde.",
     "tuning_fallback_unreachable": "No se pudo conectar con el modelo de respaldo. Revise el nombre del modelo y la dirección del servicio.",
     "tuning_card_broken": "No se puede leer el archivo de estilo de respuesta (persona.card.json). Corríjalo o elimínelo y vuelva a guardar.",
     "tuning_card_outside": "El archivo de estilo de respuesta debe estar dentro de la carpeta de personagent. Corrija PERSONA_CARD_FILE en .env.",

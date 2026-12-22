@@ -923,7 +923,7 @@
     "tuning_key_needed": "Le modèle de secours se trouve sur un autre service de modèle et nécessite sa propre clé. Saisissez la clé de ce service.",
     "tuning_https": "L'adresse du service du modèle de secours doit commencer par https:// (http:// n'est accepté que pour cet ordinateur).",
     "tuning_fallback_rejected": "Le service du modèle de secours a refusé la clé. Vérifiez la clé et l'adresse du service.",
-    "tuning_fallback_limited": "Le service du modèle de secours est saturé. Réessayez d'enregistrer dans une minute.",
+    "tuning_fallback_limited": "Le service du modèle de secours signale un trop grand nombre de requêtes ou un quota épuisé. Réessayez plus tard.",
     "tuning_fallback_unreachable": "Le modèle de secours est injoignable. Vérifiez le nom du modèle et l'adresse du service.",
     "tuning_card_broken": "Le fichier de style des réponses (persona.card.json) est illisible. Corrigez-le ou supprimez-le, puis enregistrez à nouveau.",
     "tuning_card_outside": "Le fichier de style des réponses doit se trouver dans le dossier personagent. Corrigez PERSONA_CARD_FILE dans .env.",

@@ -923,7 +923,7 @@
     "tuning_key_needed": "Das Ersatzmodell nutzt einen anderen Modelldienst und benötigt einen eigenen Schlüssel. Geben Sie den Schlüssel für diesen Dienst ein.",
     "tuning_https": "Die Dienstadresse des Ersatzmodells muss mit https:// beginnen (http:// ist nur für diesen Computer zulässig).",
     "tuning_fallback_rejected": "Der Dienst des Ersatzmodells hat den Schlüssel abgelehnt. Prüfen Sie den Schlüssel und die Dienstadresse.",
-    "tuning_fallback_limited": "Der Dienst des Ersatzmodells ist ausgelastet. Speichern Sie in einer Minute erneut.",
+    "tuning_fallback_limited": "Der Dienst des Ersatzmodells meldet zu viele Anfragen oder ein erschöpftes Kontingent. Versuchen Sie es später erneut.",
     "tuning_fallback_unreachable": "Das Ersatzmodell war nicht erreichbar. Prüfen Sie den Modellnamen und die Dienstadresse.",
     "tuning_card_broken": "Die Antwortstil-Datei (persona.card.json) kann nicht gelesen werden. Korrigieren oder löschen Sie sie und speichern Sie erneut.",
     "tuning_card_outside": "Die Antwortstil-Datei muss sich im personagent-Ordner befinden. Korrigieren Sie PERSONA_CARD_FILE in .env.",

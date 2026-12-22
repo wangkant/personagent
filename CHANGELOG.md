@@ -6,7 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-The checks on a reply let through what people ordinarily write; until now many short or everyday answers were never sent.
+The checks on a reply let through what people ordinarily write; until now many short or everyday answers were never sent. When something is wrong, the message names the cause: an empty account, a file that cannot be read.
 
 ### Changed
 
@@ -23,6 +23,8 @@ The checks on a reply let through what people ordinarily write; until now many s
 - **A reply says what the model wrote.** `25℃` is sent as `25°C`, `①` as `(1)`, and an arrow between words as a comma; all three used to vanish. `5 * 3 and 2 * 4` keeps its asterisks, and `;)` and a link with a semicolon arrive as written.
 - **A tool that timed out or reported an error is no longer described as having done nothing.** The character is told that the outcome is not known, so it does not invite a second booking or note.
 - **Portuguese notes with `resenha` or `desenha` are kept.** They were taken for a password because both words contain `senha`.
+- **An account without balance is no longer reported as a network problem or a wrong key.** Verify & start chatting, the backup model and drafting a character all say that the service reports an exhausted quota, and a wrong Gemini key is named as the key.
+- **The page waits for a slow model.** It gave up after 2 minutes, although a reply may take longer, and the finished reply was never shown there. It now waits 7 minutes, as the other platforms do, and so does the `talk` tool in a coding assistant; reconnect Codex or DSH for the new limit.
 
 ## [1.6.0] — 2026-12-21
 

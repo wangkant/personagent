@@ -17,6 +17,7 @@ from fastapi import Request
 from .. import access, channels, langs
 from .. import setup_wizard as sw
 from ..config_env import TZ_OFFSET_RANGE, parse_tz_offset
+from ..endpoints import model_problem
 from ..storage import atomic_write_text
 
 # Reply length bounds and charsets, as textproc.ReplyStyle clamps them.
@@ -366,8 +367,10 @@ class Tuning:
             raise ValueError("tuning_fallback_unreachable") from None
         if not probe.ok:
             # Never return an upstream body: it may echo a key.
-            raise ValueError("tuning_fallback_rejected" if probe.status in (401, 403)
-                             else "tuning_fallback_limited" if probe.status == 429
+            problem = model_problem(probe.status, probe.detail)
+            refused, limited = problem == "key", problem in ("no_balance", "limited")
+            raise ValueError("tuning_fallback_rejected" if refused
+                             else "tuning_fallback_limited" if limited
                              else "tuning_fallback_unreachable")
 
     def _persona_for_admin(self, old: dict, changes: dict) -> bool:

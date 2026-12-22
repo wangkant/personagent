@@ -935,7 +935,7 @@
     "tuning_key_needed": "백업 모델이 다른 모델 서비스에 있으므로 별도의 키가 필요합니다. 해당 서비스의 키를 입력하십시오.",
     "tuning_https": "백업 모델의 서비스 주소는 https://로 시작해야 합니다(http://는 이 컴퓨터의 주소에만 허용됨).",
     "tuning_fallback_rejected": "백업 모델의 서비스가 키를 거부했습니다. 키와 서비스 주소를 확인하십시오.",
-    "tuning_fallback_limited": "백업 모델의 서비스가 사용량이 많습니다. 잠시 후 다시 저장하십시오.",
+    "tuning_fallback_limited": "백업 모델의 서비스에서 요청이 너무 많거나 할당량이 소진되었다고 응답했습니다. 나중에 다시 시도하십시오.",
     "tuning_fallback_unreachable": "백업 모델에 연결할 수 없습니다. 모델 이름과 서비스 주소를 확인하십시오.",
     "tuning_card_broken": "답장 스타일 파일(persona.card.json)을 읽을 수 없습니다. 파일을 수정하거나 삭제한 후 다시 저장하십시오.",
     "tuning_card_outside": "답장 스타일 파일은 personagent 폴더 안에 있어야 합니다. .env의 PERSONA_CARD_FILE을 수정하십시오.",

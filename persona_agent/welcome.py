@@ -44,6 +44,7 @@ from . import updates
 from . import window as appwindow
 from .astrbot_install import STALL_S, AstrBotInstallation, DownloadStalled, install_astrbot, progress_marker
 from .config_env import env_bool
+from .endpoints import model_problem
 from .service import DOCS as DEPLOY_DOCS
 from .services import Services, no_display_hint, stop_leftovers
 from .storage import FileLock, LockUnavailable, atomic_write_text
@@ -121,7 +122,7 @@ def _connector_type():
 
 
 async def send_chat_items(url: str, token: str, conversation: str, text: str, *,
-                          connector_id: str = PAGE_CONNECTOR, timeout_s: float = 120,
+                          connector_id: str = PAGE_CONNECTOR, timeout_s: float = 420,
                           **fields) -> list:
     """One message in the owner's one-to-one chat; the reply items that come back."""
     async with httpx.AsyncClient(trust_env=False) as client:
@@ -462,8 +463,10 @@ class Workspace:
                 raise ValueError("model_unreachable") from None
             if not probe.ok:
                 # Never return an upstream response body: it may echo a key.
-                raise ValueError("key_rejected" if probe.status in (401, 403)
-                                 else "model_limited" if probe.status == 429 else "model_unreachable")
+                problem = model_problem(probe.status, probe.detail)
+                refused, limited = problem == "key", problem in ("no_balance", "limited")
+                raise ValueError("key_rejected" if refused
+                                 else "model_limited" if limited else "model_unreachable")
             sw.copy_env_template(self.home)
             values = {"LLM_BASE_URL": base, "LLM_MODEL": model, "LLM_API_KEY": key,
                       "PERSONA_NAME": name, "AGENT_LANG": lang,
@@ -2008,6 +2011,7 @@ def _serve_in_window(app: FastAPI, server, sockets: list, url: str, desktop: Pat
     app.state.window = window
 
     def stop() -> None:
+        services.stop("agent")  # or a reply still under way holds the server open
         server.should_exit = True
         window.close()
 

@@ -935,7 +935,7 @@
     "tuning_key_needed": "予備モデルは別のモデルサービス上にあるため、専用のキーが必要です。そのサービスのキーを入力してください。",
     "tuning_https": "予備モデルのサービスアドレスは https:// で始まる必要があります（http:// はこのコンピューターのアドレスに限り使用できます）。",
     "tuning_fallback_rejected": "予備モデルのサービスがキーを拒否しました。キーとサービスアドレスを確認してください。",
-    "tuning_fallback_limited": "予備モデルのサービスが混雑しています。1 分ほど待ってから再度保存してください。",
+    "tuning_fallback_limited": "リクエストが多すぎるか、利用枠の上限に達したと予備モデルのサービスから通知されました。時間をおいて再試行してください。",
     "tuning_fallback_unreachable": "予備モデルに接続できませんでした。モデル名とサービスアドレスを確認してください。",
     "tuning_card_broken": "返信スタイルのファイル（persona.card.json）を読み込めません。修正または削除してから、再度保存してください。",
     "tuning_card_outside": "返信スタイルのファイルは personagent フォルダー内に配置する必要があります。.env の PERSONA_CARD_FILE を修正してください。",

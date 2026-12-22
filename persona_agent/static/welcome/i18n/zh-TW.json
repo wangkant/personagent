@@ -935,7 +935,7 @@
     "tuning_key_needed": "備用模型位於另一個模型服務，需要該服務的金鑰。請填寫該服務的金鑰。",
     "tuning_https": "備用模型的服務位址須以 https:// 開頭（http:// 僅限本機位址）。",
     "tuning_fallback_rejected": "備用模型的服務拒絕了該金鑰，請檢查金鑰與服務位址。",
-    "tuning_fallback_limited": "備用模型的服務目前忙碌中，請稍後重新儲存。",
+    "tuning_fallback_limited": "備用模型的服務商表示請求過多或額度已用完，請稍後重試。",
     "tuning_fallback_unreachable": "無法連線至備用模型，請檢查模型名稱與服務位址。",
     "tuning_card_broken": "回覆風格檔案（persona.card.json）無法讀取。請修正或刪除該檔案後重新儲存。",
     "tuning_card_outside": "回覆風格檔案必須位於 personagent 資料夾內。請修改 .env 中的 PERSONA_CARD_FILE。",
