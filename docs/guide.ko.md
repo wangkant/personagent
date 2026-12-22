@@ -4,7 +4,7 @@
 
 이 가이드는 personagent를 설정하고, 채팅에 넣고, 가르치고, 관리하는 방법을 설명합니다. [README](readme/README.ko.md)는 짧은 소개이고, [시작하기](start.ko.md)는 로컬 페이지를 화면별로 안내합니다.
 
-1. [설치와 personagent 폴더](#설치와-personagent-폴더)
+1. [설치와 personagent 폴더](#설치와-personagent-폴더): [설치 방법별 업데이트와 제거](#설치-방법별-업데이트와-제거)
 2. [로컬 페이지](#로컬-페이지): [고급 설정](#고급-설정) · [앱 보기](#앱-보기)
 3. [먼저 보기: 데모](#먼저-보기-데모)
 4. [터미널 명령](#터미널-명령): [설정](#터미널에서-설정하기) · [플랫폼 연결](#터미널에서-플랫폼-연결하기) · [채팅](#터미널에서-채팅하기) · [서비스 실행](#서비스-실행하기)
@@ -34,6 +34,7 @@ personagent
 
 | 방법 | 명령 |
 |---|---|
+| Python이 필요 없는 한 줄 설치 프로그램 | Windows의 PowerShell에서는 `irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 \| iex`, macOS와 Linux에서는 `curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh \| sh`. uv를 받아 온 뒤 `uv tool install`로 personagent를 설치합니다. [시작하기](start.ko.md#열기)에 설명이 있습니다 |
 | 설치 없이 실행 | `uvx personagent`([uv](https://docs.astral.sh/uv/)의 기능으로, Python도 대신 받아 줍니다) |
 | 영구적인 `personagent` 명령 | `uv tool install personagent` 또는 `pipx install personagent` |
 | Windows, 소스 ZIP에서 | 압축을 풀고 `start.bat`을 더블클릭 |
@@ -44,36 +45,63 @@ personagent는 Python 3.10–3.14에서 실행됩니다. `start.bat`은 `.venv`�
 **personagent 폴더**에는 설정(`.env`), 캐릭터(`persona.txt`), 학습 내용(`runtime/`), 채팅 플랫폼(`platforms/`)이 들어 있습니다. `platforms/`에는 관리형 AstrBot과, personagent가 직접 연결하는 플랫폼의 자격 증명을 저장하는 `direct.json`이 있습니다. personagent는 다음 중 처음 해당하는 폴더를 사용합니다.
 
 1. `--home DIR` 또는 `AGENT_HOME`으로 지정한 폴더. `--home`은 `personagent chat --home D:\bot`처럼 명령 앞뒤 어디에나 올 수 있습니다.
-2. 클론에서 실행할 때는 그 클론.
+2. 클론이나 압축을 푼 소스 ZIP에서 실행할 때는 그 폴더.
 3. `.env`와 `persona.txt`가 모두 있으면 현재 폴더.
-4. 첫 설정 때 만들어지는 `~/personagent`.
+4. 첫 설정 때 만들어지는 `~/personagent`. 사용자 폴더 안의 `personagent` 폴더로, Windows에서는 `C:\Users\<name>\personagent`, macOS에서는 `/Users/<name>/personagent`, Linux에서는 `/home/<name>/personagent`입니다.
+
+어느 폴더를 쓰고 있는지는 로컬 페이지의 **앱**에서 확인할 수 있습니다. **데이터**에 경로가 표시되고, 거기서 폴더를 열 수 있습니다. 터미널에서는 `personagent doctor`가 출력 맨 위에 이 폴더를 표시하며, 사용자 폴더는 `~`로 적습니다. `personagent run`은 시작할 때 이 폴더를 출력하고, `personagent chat`은 그 안에 있는 `runtime/trial/`의 경로를 출력합니다.
 
 한 번의 설치로 캐릭터 여러 개를 실행하려면 각각에 별도의 홈을 주십시오.
 
 이 가이드는 명령을 `personagent ...`로 적습니다. 설치하지 않았다면 앞에 `uvx`를 붙이십시오. 클론에서는 `.venv/bin/python -m persona_agent ...`가 같은 일을 합니다(Windows에서는 `.venv\Scripts\python.exe -m persona_agent ...`).
 
+### 설치 방법별 업데이트와 제거
+
+PyPI에 새 버전이 있으면 페이지, `personagent up`, `personagent doctor`가 사용 중인 설치에 맞는 업데이트 명령을 알려 줍니다. 1.5.0보다 새로운 버전에서는 `personagent chat`도 알려 줍니다. 업데이트하기 전에 personagent를 종료하십시오. 업데이트하거나 제거해도 personagent 폴더는 그대로 남습니다. 다만 소스 ZIP과 클론에서는 프로그램 폴더가 곧 personagent 폴더입니다.
+
+| 설치 방법 | 업데이트 | 프로그램 제거 | personagent 폴더(따로 지정하지 않은 경우) |
+|---|---|---|---|
+| 한 줄 설치 프로그램 또는 `uv tool install` | 설치 프로그램 줄을 다시 실행하거나 `uv tool upgrade personagent` | `uv tool uninstall personagent` | `~/personagent` |
+| `pipx install` | `pipx upgrade personagent` | `pipx uninstall personagent` | `~/personagent` |
+| `python -m pip install` | `python -m pip install -U personagent` | `python -m pip uninstall personagent` | `~/personagent` |
+| `uvx`(아무것도 설치하지 않습니다) | `uvx personagent@latest` | 제거할 것이 없습니다 | `~/personagent` |
+| 소스 ZIP | [릴리스 페이지](https://github.com/wangkant/personagent/releases)에서 새 소스를 받아, 폴더 안의 자기 파일은 남겨 두고 프로그램 파일을 직접 교체합니다 | 폴더를 삭제합니다. personagent 폴더도 함께 지워집니다 | 압축을 푼 폴더 |
+| 클론 | `git pull`을 실행한 뒤 `.venv/bin/python -m pip install -e .`를 다시 실행 | 폴더를 삭제합니다. personagent 폴더도 함께 지워집니다 | 클론 |
+| [Docker](deploy.ko.md#docker) | `docker compose pull && docker compose up -d` | `docker compose down` | `personagent-data` 볼륨(컨테이너 안에서는 `/data`) |
+
+uvx에서는 `uvx personagent`만 입력하면 uv가 이전에 받아 둔 버전이 계속 시작됩니다. 최신 버전을 받으려면 `uvx personagent@latest chat`처럼 `@latest`를 붙이십시오. `uv tool install personagent`를 실행하면 영구적인 명령이 생기며, 같은 personagent 폴더를 사용합니다.
+
+대부분의 설치에서는 앱 보기에서 업데이트를 직접 설치할 수 있습니다. [버전 및 업데이트](#버전-및-업데이트)를 참고하십시오. 그 밖에 제거할 것은 [personagent 제거하기](#personagent-제거하기)에 정리되어 있습니다.
+
 ## 로컬 페이지
 
-`personagent`(또는 `personagent start`)는 이 컴퓨터에서만 접속할 수 있는 페이지를 제공합니다. Windows에서는 전용 창에서 열립니다. macOS와 Linux에서는 브라우저에서 열리고, `pip install "personagent[app]"`으로 [pywebview](https://pywebview.flowrl.com/)를 설치하면 창으로도 열 수 있습니다(Linux에서는 Qt도 함께 설치됩니다). 페이지에는 보기가 여섯 개 있으며, 사이드바에 다음 순서로 표시됩니다.
+`personagent`(또는 `personagent start`)는 이 컴퓨터에서만 접속할 수 있는 페이지를 제공합니다. Windows에서는 전용 창에서 열립니다. macOS와 Linux에서는 브라우저에서 열리고, 추가 기능 `app`으로 [pywebview](https://pywebview.flowrl.com/)를 설치하면 창으로도 열 수 있습니다(Linux에서는 Qt도 함께 설치됩니다). 추가 기능을 설치하는 명령은 personagent를 설치한 방법에 따라 다릅니다.
 
-- **채팅**은 페이지에서 캐릭터와 일대일로 나누는 채팅입니다. 채팅 플랫폼을 담당하는 것과 같은 에이전트가 답합니다. 이 채팅에서는 사용자가 관리자입니다. 캐릭터가 보낸 스티커와 이미지는 채팅에 표시되며, 더 이상 저장되어 있지 않은 이미지 자리에는 짧은 안내가 표시됩니다. 캐릭터가 답장 후에 보내는 메시지(답장 중에 보낸 기억 명령에 대한 답, 캐릭터가 먼저 시작하는 메시지 등)는 채팅 보기가 열려 있는 동안 몇 초 안에 표시됩니다. 두 가지 모두 채팅 기록에 남습니다. 모델이 답하지 않으면 페이지는 답장 대신 그 사실을 알리고 **다시 보내기**를 제공합니다. 메시지 입력란 아래의 **기억 명령**은 [기억 명령](#기억-명령)을 나열하며, 하나를 선택하면 메시지 입력란에 삽입됩니다. **이 페이지의 채팅 기억 삭제**는 캐릭터가 이 채팅과 이 페이지의 이전 채팅에서 기억하는 모든 것을 삭제하고 새 채팅을 시작합니다. 연결된 앱의 채팅에서 기억하는 내용은 유지되며, 이 삭제는 되돌릴 수 없습니다. 이 기능에는 [활동](#활동) 보기의 데이터가 필요합니다. **새 채팅**은 캐릭터가 기억하는 내용을 유지한 채 새 채팅을 시작합니다.
+- 한 줄 설치 프로그램 또는 `uv tool install`: `uv tool install --python 3.12 "personagent[app]"`. 설치 프로그램 줄은 추가 기능 없이 personagent를 설치하므로, 그 줄을 다시 실행한 뒤에는 이 명령을 다시 실행하십시오.
+- pipx: `pipx inject personagent pywebview`. Linux에서는 `pipx inject personagent "pywebview[qt]"`.
+- pip: `python -m pip install "personagent[app]"`.
+- uvx: `uvx --from "personagent[app]" personagent`로 시작하십시오.
+
+페이지에는 보기가 여섯 개 있으며, 사이드바에서 엽니다. 맨 위에 캐릭터가 있고 이름 아래에 상태가 표시되며, 선택하면 **채팅**이 열립니다. **앱**, **캐릭터 및 설정**, **종료**와 버전 번호는 맨 아래에 있습니다. 창이 좁거나 위쪽 버튼으로 사이드바를 닫으면 사이드바에 아이콘만 표시됩니다. 각 보기는 다음과 같습니다.
+
+- **채팅**은 페이지에서 캐릭터와 일대일로 나누는 채팅입니다. 채팅 플랫폼을 담당하는 것과 같은 에이전트가 답합니다. 이 채팅에서는 사용자가 관리자입니다. 캐릭터가 보낸 스티커와 이미지는 채팅에 표시되며, 더 이상 저장되어 있지 않은 이미지 자리에는 짧은 안내가 표시됩니다. 캐릭터가 답장 후에 보내는 메시지(답장 중에 보낸 기억 명령에 대한 답, 캐릭터가 먼저 시작하는 메시지 등)는 채팅 보기가 열려 있는 동안 몇 초 안에 표시됩니다. 두 가지 모두 채팅 기록에 남습니다. 모델이 답하지 않으면 페이지는 답장 대신 그 사실을 알리고, 키가 거부되었거나 한도에 도달한 경우에는 원인도 표시하며, **다시 보내기**를 제공합니다. 메시지 입력란 안의 **기억 명령**은 [기억 명령](#기억-명령)을 나열하며, 하나를 선택하면 메시지 입력란에 삽입됩니다. 오른쪽 위 **⋯** 메뉴의 **이 페이지의 채팅 기억 삭제**는 캐릭터가 이 채팅과 이 페이지의 이전 채팅에서 기억하는 모든 것을 삭제하고 새 채팅을 시작합니다. 연결된 앱의 채팅에서 기억하는 내용은 유지되며, 이 삭제는 되돌릴 수 없습니다. 이 기능에는 [활동](#활동) 보기의 데이터가 필요합니다. 같은 메뉴의 **새 채팅**은 캐릭터가 기억하는 내용을 유지한 채 새 채팅을 시작합니다.
 - **활동**은 캐릭터가 있는 채팅, 최근에 한 말, 기억하는 것, 배운 것을 보여 줍니다. [활동](#활동)을 참고하십시오.
 - **플랫폼 연결**은 캐릭터를 QQ, WeChat, Telegram, Discord와 다른 플랫폼에 넣습니다. [채팅에 넣기](#채팅에-넣기)를 참고하십시오. 맨 아래의 **코딩 어시스턴트**는 캐릭터를 이 컴퓨터의 [코딩 어시스턴트](#코딩-어시스턴트)에 연결합니다.
-- **캐릭터 및 설정**에서는 모델 서비스(OpenRouter, DeepSeek, SiliconFlow, Alibaba Bailian, Zhipu GLM, Moonshot, Volcengine Ark, OpenAI, Google Gemini, Ollama, 그 밖의 OpenAI 호환 서비스)를 고르고, API 키를 붙여 넣고, 이름과 준비된 성격을 고릅니다. **확인 후 채팅 시작**은 작은 요청 한 번으로 키를 시험하고 성공할 때만 저장합니다. OpenRouter를 선택한 경우 **OpenRouter로 로그인**으로 대신 키를 받을 수 있습니다. 브라우저에 OpenRouter의 승인 화면이 표시되고, OpenRouter가 브라우저를 이 컴퓨터에 있는 페이지 자체의 주소(`http://localhost:<port>/signin/openrouter`)로 돌려보내면, personagent가 일회용 코드를 키로 교환하고 같은 방법으로 시험한 뒤 양식의 나머지 내용과 함께 저장합니다. 키는 페이지 자체를 거치지 않습니다. 키가 작동하면 모델 이름 항목에 그 서비스가 제공하는 모델이 표시됩니다(저장된 키로 `<API 주소>/models`에서 읽으며 5분 동안 보관). 목록을 제공하지 않는 서비스에서는 항목이 그대로입니다. 설정 후에는 **페르소나** 칸에 `persona.txt`가 표시됩니다. **페르소나 저장**은 새 내용으로 에이전트를 다시 시작하고 배운 것은 유지합니다. **추가 기능**은 Tavily 웹 검색(무료 기본값은 DuckDuckGo), 이미지 이해, 선택한 플랫폼에서 가끔 먼저 발언하는 기능을 켭니다. 그 아래의 **도구**는 [MCP 서버의 도구](#도구)를 추가합니다. 그 아래에는 [고급 설정](#고급-설정)이 이어집니다.
 - **연습**에서는 스크립트 데모를 재생하고 연습용 그룹 채팅을 진행할 수 있습니다. [먼저 보기: 데모](#먼저-보기-데모)를 참고하십시오.
 - **앱**에서는 캐릭터가 사용하는 서비스를 점검하고, 로그, 백그라운드 실행, 업데이트, 데이터를 관리합니다. [앱 보기](#앱-보기)를 참고하십시오.
+- **캐릭터 및 설정**에서는 모델 서비스(OpenRouter, DeepSeek, SiliconFlow, Alibaba Bailian, Zhipu GLM, Moonshot, Volcengine Ark, OpenAI, Google Gemini, Ollama, 그 밖의 OpenAI 호환 서비스)를 고르고, API 키를 붙여 넣고, 이름과 준비된 성격을 고릅니다. **확인 후 채팅 시작**은 작은 요청 한 번으로 키를 시험하고 성공할 때만 저장합니다. OpenRouter를 선택한 경우 **OpenRouter로 로그인**으로 대신 키를 받을 수 있습니다. 브라우저에 OpenRouter의 승인 화면이 표시되고, OpenRouter가 브라우저를 이 컴퓨터에 있는 페이지 자체의 주소(`http://localhost:<port>/signin/openrouter`)로 돌려보내면, personagent가 일회용 코드를 키로 교환하고 같은 방법으로 시험한 뒤 양식의 나머지 내용과 함께 저장합니다. 키는 페이지 자체를 거치지 않습니다. 키가 작동하면 모델 이름 항목에 그 서비스가 제공하는 모델이 표시됩니다(저장된 키로 `<API 주소>/models`에서 읽으며 5분 동안 보관). 목록을 제공하지 않는 서비스에서는 항목이 그대로입니다. 설정 후에는 **모델**, **캐릭터**, **추가 기능**, **도구**, **고급 설정**의 다섯 섹션으로 나뉘며 한 번에 하나씩 표시됩니다. **캐릭터** 섹션의 **페르소나** 칸에 `persona.txt`가 표시됩니다. **페르소나 저장**은 새 내용으로 에이전트를 다시 시작하고 배운 것은 유지합니다. **추가 기능**은 Tavily 웹 검색(무료 기본값은 DuckDuckGo), 이미지 이해, 선택한 플랫폼에서 가끔 먼저 발언하는 기능을 켭니다. **도구**는 [MCP 서버의 도구](#도구)를 추가합니다. 마지막 섹션은 [고급 설정](#고급-설정)입니다.
 
-**연습**과 **앱**은 모델을 설정하기 전에도 열 수 있습니다. 플랫폼을 연결하기 전까지 채팅 보기에는 짧은 **시작하기** 막대가 표시됩니다.
+처음에는 아직 사이드바가 없으며, 페이지의 표시 언어, 캐릭터, 모델 세 가지를 차례로 묻습니다. **모든 설정**을 선택하면 이 단계를 벗어나 전체 페이지가 열리고, 여기에서는 모델을 설정하기 전에도 **연습**과 **앱**을 열 수 있습니다. 플랫폼을 연결하기 전까지 채팅 보기에는 짧은 **시작하기** 막대가 표시됩니다.
 
 `personagent`를 다시 실행하면 이미 열려 있는 페이지가 다시 앞으로 나옵니다. `--browser`는 창 대신 브라우저에서 페이지를 열고, `--no-browser`는 링크만 출력하고 아무것도 열지 않습니다. Windows에서는 `personagent shortcut`이 바탕 화면과 시작 메뉴에 아이콘을 만들어 주고, 그 아이콘으로 터미널 없이 창을 열 수 있습니다. `personagent shortcut --remove`로 아이콘을 없앨 수 있습니다. 앱 보기에서도 같은 작업을 할 수 있습니다.
 
-PyPI에 새 personagent가 있으면 채팅 보기에 pip, uvx, uv tool, pipx, Git 클론 중 설치 방식에 맞는 업데이트 명령을 담은 알림이 표시됩니다. 압축을 푼 소스 ZIP이라면 알림은 릴리스 페이지로 연결됩니다. 터미널에도 같은 명령이 출력됩니다. 알림을 닫으면 그 버전에서는 숨겨지고, 버전 번호 아래의 **N 사용 가능**으로 다시 볼 수 있습니다. `personagent up`과 `personagent doctor`도 새 버전을 알려 줍니다. 페이지와 `up`은 하루에 많아야 한 번 백그라운드에서 pypi.org에 묻습니다. `doctor`는 마지막 응답이 하루를 넘었으면 바로 묻습니다. 확인을 끄려면 `UPDATE_CHECK_ENABLED=false`를 설정하십시오. 앱 보기에서 업데이트를 직접 설치할 수도 있습니다. [버전 및 업데이트](#버전-및-업데이트)를 참고하십시오.
+PyPI에 새 personagent가 있으면 채팅 보기에 한 줄 설치 프로그램, pip, uvx, uv tool, pipx, Git 클론 중 설치 방식에 맞는 업데이트 명령을 담은 알림이 표시됩니다. 압축을 푼 소스 ZIP이라면 알림은 릴리스 페이지로 연결됩니다. 터미널에도 같은 명령이 출력됩니다. 명령 목록은 [설치 방법별 업데이트와 제거](#설치-방법별-업데이트와-제거)에 있습니다. 알림을 닫으면 그 버전에서는 숨겨지고, 버전 번호 아래의 **N 사용 가능**으로 다시 볼 수 있습니다. `personagent up`, `personagent chat`, `personagent doctor`도 새 버전을 알려 줍니다. 페이지, `up`, `chat`은 하루에 많아야 한 번 백그라운드에서 pypi.org에 묻습니다. `doctor`는 마지막 응답이 하루를 넘었으면 바로 묻습니다. 확인을 끄려면 `UPDATE_CHECK_ENABLED=false`를 설정하십시오. 앱 보기에서 업데이트를 직접 설치할 수도 있습니다. [버전 및 업데이트](#버전-및-업데이트)를 참고하십시오.
 
 페이지는 에이전트와 연결된 플랫폼을 백그라운드에서 시작하므로, 사용하는 동안 창을 열어 두십시오. **종료**를 클릭하든, Ctrl+C를 누르든, 창을 닫든 시작한 것은 모두 함께 멈춥니다. 플랫폼이 연결되어 있는 동안에는 창을 닫기 전에 먼저 묻습니다. Windows에서는 창을 닫아도 personagent가 계속 실행되도록 설정할 수도 있습니다. [백그라운드 실행](#백그라운드-실행)을 참고하십시오. 이전 실행이 충돌해 프로세스가 남았다면 다음 시작 때 먼저 멈춥니다.
 
 ### 고급 설정
 
-모델을 설정하고 나면 **캐릭터 및 설정**의 맨 아래에 **고급 설정**이 표시됩니다. 이전에는 `.env`에서만 변경할 수 있던 설정을 여섯 개 섹션으로 나누어 제공합니다. 모든 설정은 선택 사항이며 기본값이 있고, 비워 둔 칸에는 기본값이 적용됩니다.
+모델을 설정하고 나면 **캐릭터 및 설정**의 마지막 섹션이 **고급 설정**입니다. 이전에는 `.env`에서만 변경할 수 있던 설정을 여섯 개 섹션으로 나누어 제공합니다. 모든 설정은 선택 사항이며 기본값이 있고, 비워 둔 칸에는 기본값이 적용됩니다.
 
 | 섹션 | 설정 |
 |---|---|
@@ -88,9 +116,9 @@ PyPI에 새 personagent가 있으면 채팅 보기에 pip, uvx, uv tool, pipx, G
 
 ### 앱 보기
 
-**앱**에는 확인이 필요한 사항이 있을 때 빨간 점이 표시됩니다. 서비스가 시작되지 않았거나, 설정에 이전 이름이나 오류가 있거나, 플랫폼 연결이 실패했거나, 마지막 점검이 실패한 경우입니다.
+**앱**에는 확인이 필요한 사항이 있을 때 빨간 점이 표시됩니다. 서비스가 시작되지 않았거나, 설정에 이전 이름이나 오류가 있거나, 플랫폼 연결이 실패했거나, 마지막 점검이 실패한 경우입니다. 보기 위쪽에는 링크가 세 개 있습니다. **가이드**는 이 가이드를, **문제 신고 또는 의견 제안**은 GitHub의 이슈 양식을, **토론**은 GitHub의 토론을 엽니다.
 
-**상태 점검.** **점검 시작**은 캐릭터가 사용하는 모든 서비스를 시험합니다. 대상은 그룹 및 개인 답장에 사용하는 채팅 모델, 웹 검색 여부 판단, 반응 판단, 학습 판단, 자체 답변 검토, 이미지 이해, 자체 검토 모델, 기억 검색, 웹 검색, QQ 브리지(NapCat), 학습 기록입니다. 페이지에서는 개인 메시지 답장과 그룹 채팅 답장이 각각 한 행을 차지하고, 로어북, 예시 대화, 단어 필터 파일도 별도의 행(**로어북, 예시 대화 및 단어 필터**)으로 표시되며, 설정되지 않은 서비스는 **설정되지 않은 서비스 N개 표시** 아래에 접혀 있습니다. 모델 행은 각각 그 작업을 맡는 모델을 시험합니다. **웹 검색 여부 판단**은 판단 모델(`LLM_JUDGE_MODEL`, 없으면 대체 모델, 그것도 없으면 주 모델)을 시험하며, 그 모델이 검색 도구를 호출하지 않으면 실패로 표시됩니다. 그 경우 웹 검색이 실행될 수 없기 때문입니다. **반응 판단**은 `REACT_MODEL`, 없으면 판단 모델을 시험하며, `REACT_LEARN_ENABLED`가 꺼져 있으면 건너뜁니다. **학습 판단**은 반응만으로 결정되지 않는 항목을 캐릭터가 판단할 때 사용하는 모델(`PROMOTE_JUDGE_MODEL`, 없으면 반응 판단에 쓰는 모델)을 시험하며, `PROMOTE_JUDGE_ENABLED` 또는 `PROMOTE_AUTO_ENABLED`가 꺼져 있으면 건너뜁니다. **자체 답변 검토**는 `EVOLVE_MODEL`(없으면 `EVAL_MODEL`, 그다음 대체 모델, 그것도 없으면 주 모델)을 시험하며, `EVOLVE_AUTO_ENABLED`가 꺼져 있으면 건너뜁니다. 이 두 행이 시험할 모델을 앞의 행에서 이미 시험한 경우에는 그 모델에 다시 요청하지 않고 해당 행의 결과를 그대로 표시합니다. **자체 검토 모델**은 `EVAL_ENABLED`가 꺼져 있으면 건너뜁니다. 각 서비스는 한 행에 **정상**, **작동 안 함**, **설정 안 됨** 중 하나로 표시되며, 행 위의 판정에서 무엇을 고쳐야 하는지 알려 줍니다. 캐릭터가 실행 중이면 점검은 캐릭터를 통해 이루어집니다. 그렇지 않으면 별도의 테스트 실행이 `personagent doctor`와 같은 점검을 수행합니다. 점검은 짧은 요청을 몇 개 보내므로 모델 서비스의 할당량을 조금 사용합니다. 설정이 바뀌지 않았다면 1분이 지나지 않은 결과를 다시 사용합니다. 같은 영역에는 다음 항목도 표시됩니다.
+**상태 점검.** **점검 시작**은 캐릭터가 사용하는 모든 서비스를 시험합니다. 대상은 그룹 및 개인 답장에 사용하는 채팅 모델, 웹 검색 여부 판단, 반응 판단, 학습 판단, 자체 답변 검토, 이미지 이해, 자체 검토 모델, 기억 검색, 웹 검색, QQ 브리지(NapCat), 학습 기록입니다. 페이지에서는 개인 메시지 답장과 그룹 채팅 답장이 각각 한 행을 차지하고, 로어북, 예시 대화, 단어 필터 파일도 별도의 행(**로어북, 예시 대화 및 단어 필터**)으로 표시되며, 설정되지 않은 서비스는 **설정되지 않은 서비스 N개 표시** 아래에 접혀 있습니다. 모델 행은 각각 그 작업을 맡는 모델을 시험합니다. **웹 검색 여부 판단**은 판단 모델(`LLM_JUDGE_MODEL`, 없으면 대체 모델, 그것도 없으면 주 모델)을 시험하며, 그 모델이 검색 도구를 호출하지 않으면 실패로 표시됩니다. 그 경우 웹 검색이 실행될 수 없기 때문입니다. **반응 판단**은 `REACT_MODEL`, 없으면 판단 모델을 시험하며, `REACT_LEARN_ENABLED`가 꺼져 있으면 건너뜁니다. **학습 판단**은 반응만으로 결정되지 않는 항목을 캐릭터가 판단할 때 사용하는 모델(`PROMOTE_JUDGE_MODEL`, 없으면 반응 판단에 쓰는 모델)을 시험하며, `PROMOTE_JUDGE_ENABLED` 또는 `PROMOTE_AUTO_ENABLED`가 꺼져 있으면 건너뜁니다. **자체 답변 검토**는 `EVOLVE_MODEL`(없으면 `EVAL_MODEL`, 그다음 대체 모델, 그것도 없으면 주 모델)을 시험하며, `EVOLVE_AUTO_ENABLED`가 꺼져 있으면 건너뜁니다. 이 두 행이 시험할 모델을 앞의 행에서 이미 시험한 경우에는 그 모델에 다시 요청하지 않고 해당 행의 결과를 그대로 표시합니다. **자체 검토 모델**은 `EVAL_ENABLED`가 꺼져 있으면 건너뜁니다. 각 서비스는 한 행에 **정상**, **작동 안 함**, **설정 안 됨** 중 하나로 표시되며, 행 위의 판정에서 무엇을 고쳐야 하는지 알려 줍니다. 캐릭터가 실행 중이면 점검은 캐릭터를 통해 이루어집니다. 그렇지 않으면 별도의 테스트 실행이 `personagent doctor`와 같은 점검을 수행합니다. 점검은 짧은 요청을 몇 개 보내므로 모델 서비스의 할당량을 조금 사용합니다. 설정이 바뀌지 않았다면 1분이 지나지 않은 결과를 다시 사용합니다. **결과 복사**는 신고에 붙여 넣을 수 있도록 결과를 텍스트로 복사하며, 사용자 폴더는 `~`로 표시합니다. 같은 영역에는 다음 항목도 표시됩니다.
 
 - 캐릭터, AstrBot 또는 플랫폼 연결이 시작되지 않은 이유와 관련 로그 줄, **로그 보기**, **다시 시작**
 - **이전 이름을 사용하는 설정**: 1.0에서 이름이 바뀐 설정입니다. **설정 이름 변경**은 `personagent doctor --fix`와 같은 작업을 합니다. 먼저 확인을 요청하고, 이전 파일을 `.env.bak`으로 보관하며, 캐릭터가 시작을 거부했던 경우에는 캐릭터를 다시 시작합니다.
@@ -98,7 +126,7 @@ PyPI에 새 personagent가 있으면 채팅 보기에 pip, uvx, uv tool, pipx, G
 - **확인이 필요한 설정**: `.env`에서 발견된 문제입니다. 모델 키 누락, personagent가 읽지 않는 설정, 빈 값, 바이트 순서 표시(BOM) 등이 해당합니다.
 - **로그**: `runtime/desktop/`에 있는 각 로그(캐릭터, AstrBot, 플랫폼 연결, 내려받기 및 설치, 앱, 연습, 마지막 업데이트)의 마지막 몇 줄입니다. 식별 가능한 키와 토큰은 가려지지만 채팅 내용은 표시될 수 있습니다. **더 많은 줄 표시**는 최대 200줄까지 표시하고, **로그 폴더 열기**는 로그 폴더를 엽니다.
 
-**모델 사용량.** personagent는 자신이 보내는 모든 모델 요청을 모델 서비스가 보고하는 사용량에 따라 모델별, 날짜별로 집계합니다. 집계 대상은 요청 수, 토큰 수, 그리고 OpenRouter처럼 서비스가 비용을 보고하는 경우 그 비용입니다. 앱 보기에는 오늘과 최근 7일의 수치가 표시되며, 오늘의 요청은 답장, 학습, 기억 정리, 시작 시 모델 확인 등 용도별로도 나뉘어 표시됩니다. `personagent doctor`는 합계를 출력하며, `doctor --json`은 이를 `model_use`로 추가합니다. 집계는 `runtime/model_usage.json`에 8일 동안 보관됩니다. personagent는 이 파일을 백그라운드에서 많아야 1분에 한 번, 그리고 종료할 때 한 번 더 기록하므로, 집계 때문에 답장이 늦어지지 않습니다. 요청은 모델 서비스에 대한 호출 한 번이며, 메시지 하나는 보통 여러 요청으로 이어집니다. 답장 자체 외에도 때때로 웹 검색 여부 판단, 그룹에서는 때때로 말할지 여부 판단이 있고, 이후 답장에 대한 반응 판단이 이어집니다. 캐릭터가 시작될 때마다(저장 후 다시 시작하는 경우 포함) 모델 확인이 한 번 추가됩니다. 파일은 많아야 1분에 한 번 기록되므로, 강제로 종료하면 마지막 1분 동안의 집계를 잃을 수 있습니다.
+**모델 사용량.** personagent는 자신이 보내는 모든 모델 요청을 모델 서비스가 보고하는 사용량에 따라 모델별, 날짜별로 집계합니다. 집계 대상은 요청 수, 토큰 수, 그리고 OpenRouter처럼 서비스가 비용을 보고하는 경우 그 비용입니다. 앱 보기에는 오늘과 최근 7일의 수치가 표시되며, 오늘의 요청은 답장, 학습, 기억 정리, 시작 시 모델 확인 등 용도별로도 나뉘어 표시됩니다. `personagent doctor`는 합계를 출력하며, `doctor --json`은 이를 `model_use`로 추가합니다. 집계는 `runtime/model_usage.json`에 8일 동안 보관됩니다. personagent는 이 파일을 백그라운드에서 많아야 1분에 한 번, 그리고 종료할 때 한 번 더 기록하므로, 집계 때문에 답장이 늦어지지 않습니다. 요청은 모델 서비스에 대한 호출 한 번이며, 메시지 하나는 보통 여러 요청으로 이어집니다. 답장 자체 외에도 때때로 웹 검색 여부 판단, 그룹에서는 때때로 말할지 여부 판단이 있고, 이후 답장에 대한 반응 판단이 이어집니다. 캐릭터가 시작될 때마다(저장 후 다시 시작하는 경우 포함) 모델 확인이 한 번 추가됩니다. 파일은 많아야 1분에 한 번 기록되므로, 강제로 종료하면 마지막 1분 동안의 집계를 잃을 수 있습니다. `personagent chat`과 연습 그룹은 이 집계에 포함되지 않습니다. 둘은 `runtime/trial/`에 따로 집계하며, 이 집계는 앱 보기에도 `doctor`에도 표시되지 않습니다. `personagent doctor`가 보내는 테스트 요청도 집계되지 않습니다.
 
 #### 백그라운드 실행
 
@@ -188,7 +216,7 @@ PyPI에 새 personagent가 있으면 채팅 보기에 pip, uvx, uv tool, pipx, G
 
 `personagent init --terminal`은 페이지와 같은 질문을 처음 고른 언어로 묻고, 각 용어를 한 줄로 설명합니다.
 
-- **AI 서비스.** 프리셋은 페이지와 같습니다. 기본값은 OpenRouter의 `openrouter/free`로, 각 요청을 무료 모델 중 하나에 넘깁니다. 키는 무료입니다. **OpenRouter로 로그인**(또는 터미널의 코드 로그인)으로 받은 키는 `personagent`라는 라벨이 붙은 일반 OpenRouter 키입니다. 붙여 넣은 키처럼 `.env`에 저장되며, [openrouter.ai/keys](https://openrouter.ai/keys)에서 삭제하기 전까지 그 계정의 크레딧을 사용할 수 있습니다. 다만 무료 모델에는 크레딧이 필요 없습니다. 한도는 분당 20회, 하루 50회이고, 크레딧을 10개 이상 구매하면 하루 1000회입니다. 답장뿐 아니라 모든 모델 호출이 계산되고, 하루는 UTC 자정에 초기화됩니다. 한도를 다 쓰면 캐릭터가 지금은 답할 수 없다고 말하고, `runtime/desktop/agent.log`에 OpenRouter의 이유가 남습니다. 요청마다 모델이 바뀌므로 하나를 골랐을 때보다 캐릭터의 말투가 더 흔들리고, 일부 무료 제공업체는 받은 내용을 보관합니다. 캐릭터의 말투를 더 안정적으로 유지하려면 같은 키로 유료 모델을 쓰십시오. 사용자의 지역에서 OpenRouter에 접속하기 어렵다면 Zhipu의 `glm-4.7-flash`도 무료입니다. Ollama는 이미 받아 둔 모델 이름을 적으십시오. Ollama에는 키가 필요 없습니다.
+- **AI 서비스.** 프리셋은 페이지와 같습니다. 기본값은 OpenRouter의 `openrouter/free`로, 각 요청을 무료 모델 중 하나에 넘깁니다. 키는 무료입니다. **OpenRouter로 로그인**(또는 터미널의 코드 로그인)으로 받은 키는 `personagent`라는 라벨이 붙은 일반 OpenRouter 키입니다. 붙여 넣은 키처럼 `.env`에 저장되며, [openrouter.ai/keys](https://openrouter.ai/keys)에서 삭제하기 전까지 그 계정의 크레딧을 사용할 수 있습니다. 다만 무료 모델에는 크레딧이 필요 없습니다. 한도는 분당 20회, 하루 50회이고, 크레딧을 10개 이상 구매하면 하루 1000회입니다. 답장뿐 아니라 모든 모델 호출이 계산되고, 하루는 UTC 자정에 초기화됩니다. 한도를 다 쓰면 캐릭터가 지금은 답할 수 없다고 말하고, `runtime/desktop/agent.log`에 OpenRouter의 이유가 남습니다. 이 경우를 포함해 모델 호출이 실패했을 때의 대처는 [문제 해결](#문제-해결)에 있습니다. 요청마다 모델이 바뀌므로 하나를 골랐을 때보다 캐릭터의 말투가 더 흔들리고, 일부 무료 제공업체는 받은 내용을 보관합니다. 캐릭터의 말투를 더 안정적으로 유지하려면 같은 키로 유료 모델을 쓰십시오. 사용자의 지역에서 OpenRouter에 접속하기 어렵다면 Zhipu의 `glm-4.7-flash`도 무료입니다. Ollama는 이미 받아 둔 모델 이름을 적으십시오. Ollama에는 키가 필요 없습니다.
 - **키.** 입력은 기본적으로 가려집니다. 보이게 선택할 수 있으며, 그러면 재설정할 때 저장된 키도 표시됩니다. 마법사는 작은 요청 한 번으로 키를 시험합니다. 실패하면 호출한 주소, HTTP 상태, 가능한 해결책을 보여 줍니다.
 - **캐릭터.** 이름과, 준비된 캐릭터 일곱(재치 있는 친구, 따뜻한 경청자, 게이머, 애서가, 그리고 커뮤니티에서 이미 그리고 있는 셋인 고래 소녀 DeepSeek쨩, 드래곤 소녀 GPT쨩, 아가씨 Claude쨩) 중 하나 또는 직접 쓰는 기본 캐릭터. 마지막 셋 중 하나를 고르고 이름을 정하지 않으면 캐릭터가 의인화된 이름(GPT쨩, DeepSeek쨩, Claude쨩)을 씁니다. 로컬 페이지에는 움직이는 초상화가 나옵니다. 페르소나를 직접 쓴 뒤에는 **캐릭터 및 설정**에서 초상화를 눌러도 그림만 바뀝니다. 같은 곳의 **내 그림 사용**으로 2 MB 이하의 PNG, JPEG, WebP 파일을 고를 수 있으며, 홈의 `avatar.png`(또는 `.jpg`, `.webp`)에 저장되고 로컬 페이지에만 표시됩니다.
 - **채팅 플랫폼.** 선택 사항이며 처음에는 이 단계를 건너뛸 수 있습니다. 설정 과정에서 personagent가 직접 연결하는 플랫폼 열 개를 안내하며, 이 플랫폼들은 설정을 마친 뒤 [`personagent connect <platform>`](#터미널에서-플랫폼-연결하기)으로 연결합니다. 그 밖의 플랫폼을 위해서는 이 단계에서 AstrBot을 연결할 수 있으며, AstrBot이 없으면 먼저 내려받아 설치합니다. [직접 실행하는 브리지](#직접-실행하는-브리지)를 참고하십시오.
@@ -270,7 +298,7 @@ If you have not seen a film, say so instead of inventing an opinion.
 
 `AGENT_LANG`은 `en`, `zh`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR`, `ru` 중 하나입니다. 시작 페르소나, 터미널 설정, 체험과 데모, `--help`와 `doctor`, 기억 명령, 고정 답장을 정합니다. 함께 제공되는 로어북, 예시, 필터, 점검은 중국어판과 영어판만 있으며, `zh`와 `zh-TW`는 중국어 파일을, 그 밖의 모든 언어는 영어 파일을 사용합니다. 함께 제공되는 중국어 로어북 항목의 본문은 모델에 주는 지시로서 영어로 쓰여 있고, 키워드만 중국어입니다. 사용자의 페르소나는 번역하지 않습니다. [.env.example](../.env.example)이 모든 설정을 설명합니다.
 
-로컬 페이지 오른쪽 위의 언어 메뉴에는 English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, Português (Brasil), Русский가 있습니다. 이 메뉴는 페이지의 표시만 바꾸며, 선택한 언어는 브라우저에 저장됩니다. 캐릭터 자신의 언어는 **캐릭터 및 설정**의 **이름, 성격 또는 언어 선택** 아래에 있는 **캐릭터가 사용하는 언어**에서 선택하며, 이 값은 `AGENT_LANG`으로 저장됩니다. 캐릭터는 채팅에서 쓰는 언어로 답합니다. 프롬프트는 영어와 중국어입니다. 모델을 거치지 않는 [기억 명령](#기억-명령)과 몇 가지 고정 답장은 10개 언어 모두에서 동작합니다.
+로컬 페이지 오른쪽 위의 언어 메뉴에는 English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, Português (Brasil), Русский가 있습니다. 이 메뉴는 페이지의 표시만 바꾸며, 선택한 언어는 브라우저에 저장됩니다. 캐릭터 자신의 언어는 **캐릭터 및 설정**의 **캐릭터** 섹션에 있는 **캐릭터가 사용하는 언어**에서 선택하며, 이 값은 `AGENT_LANG`으로 저장됩니다. 캐릭터는 채팅에서 쓰는 언어로 답합니다. 프롬프트는 영어와 중국어입니다. 모델을 거치지 않는 [기억 명령](#기억-명령)과 몇 가지 고정 답장은 10개 언어 모두에서 동작합니다.
 
 제공된 파일을 덮어쓰려면 같은 이름의 파일을 personagent 폴더의 `data/`에 넣으십시오. 덮어쓰지 않은 파일은 personagent에 포함된 사본을 씁니다.
 
@@ -292,7 +320,7 @@ If you have not seen a film, say so instead of inventing an opinion.
   ]}
   ```
 
-  '캐릭터 및 설정'의 '로어북'에서 사용 중인 항목을 확인하고 추가, 편집, 삭제할 수 있습니다. '파일 가져오기'는 이 형식의 파일과 SillyTavern의 World Info 내보내기 파일을 읽으며, 비활성화된 항목과 키워드나 본문이 없는 항목은 건너뜁니다. 처음 변경 사항을 저장하면 기본 제공 로어북이 `data/lorebook.<lang>.json`에 복사되고, '기본 제공 로어북으로 되돌리기'는 그 파일의 이름을 `.bak`으로 바꾸고, 옆에 날짜가 붙은 사본(예: `lorebook.en.json.20261115-123456.bak`)을 남깁니다. 이 사본은 나중에 다시 되돌려도 덮어쓰이지 않습니다. 같은 곳에는 사용자 단어 필터와 예시 대화 파일이 사용 중인지, 또는 어떤 파일을 읽을 수 없는지 표시됩니다. `personagent doctor`는 세 가지 파일을 모두 읽을 수 있으면 각각을 보여 주고, 그렇지 않으면 읽을 수 없는 파일만 알려 줍니다.
+  '캐릭터 및 설정'의 '캐릭터' 섹션에 있는 '로어북'에서 사용 중인 항목을 확인하고 추가, 편집, 삭제할 수 있습니다. '파일 가져오기'는 이 형식의 파일과 SillyTavern의 World Info 내보내기 파일을 읽으며, 비활성화된 항목과 키워드나 본문이 없는 항목은 건너뜁니다. 처음 변경 사항을 저장하면 기본 제공 로어북이 `data/lorebook.<lang>.json`에 복사되고, '기본 제공 로어북으로 되돌리기'는 그 파일의 이름을 `.bak`으로 바꾸고, 옆에 날짜가 붙은 사본(예: `lorebook.en.json.20261115-123456.bak`)을 남깁니다. 이 사본은 나중에 다시 되돌려도 덮어쓰이지 않습니다. 같은 곳에는 사용자 단어 필터와 예시 대화 파일이 사용 중인지, 또는 어떤 파일을 읽을 수 없는지 표시됩니다. `personagent doctor`는 세 가지 파일을 모두 읽을 수 있으면 각각을 보여 주고, 그렇지 않으면 읽을 수 없는 파일만 알려 줍니다.
 - 단어 필터(`output_filter.<lang>.json`): 각 `pattern`은 Python 정규식이며 대소문자를 구분하지 않고 비교합니다. `"action": "reject"`는 답장 전체를 버리므로 아무것도 보내지 않고, `"replace"`는 일치한 부분을 `replacement`로 바꾼 뒤 나머지를 보냅니다.
 
   ```json
@@ -449,7 +477,7 @@ personagent는 `127.0.0.1:8080`에서 수신하며, 빈 `SERVER_HOST`도 같은 
 
 웹 검색 외에도 캐릭터는 사용자가 추가한 MCP 서버의 도구를 쓸 수 있습니다. 현재 시각, 웹 페이지 본문, 메모, 캘린더 등 MCP 서버가 제공하는 것이라면 무엇이든 됩니다. 캐릭터는 여전히 모든 답장을 자기 말투로 씁니다. 도구는 웹 검색처럼 답장하는 도중에 참고하는 것입니다. 메시지가 어떤 도구가 제공하는 것을 요구하면 캐릭터는 그 도구 하나를 호출하고, 결과를 읽은 뒤, 자기 자신으로서 답장합니다.
 
-**서버 추가하기.** **캐릭터 및 설정**의 **추가 기능** 아래에 있는 **도구**에는 서버 안내에 있는 설정을 그대로 붙여 넣을 수 있습니다. Claude Desktop이나 Cursor용으로 작성된 `{"mcpServers": {...}}` 블록 전체, 서버 하나의 항목, 또는 서버 하나의 객체입니다. **대신 프로그램이나 주소 입력**에서는 명령과 그 인수 및 환경 변수, 또는 원격 서버(Streamable HTTP)의 주소와 그 요청 헤더를 입력할 수 있습니다. `uvx`가 있으면(설치 프로그램이 uv를 제공합니다) 공식 참조 구현의 서버 두 개를 바로 추가할 수 있게 보여 줍니다. **시간**(`uvx mcp-server-time`)과 **가져오기**(`uvx mcp-server-fetch`)입니다. 터미널에서는 다음과 같습니다.
+**서버 추가하기.** **캐릭터 및 설정**의 **도구** 섹션에는 서버 안내에 있는 설정을 그대로 붙여 넣을 수 있습니다. Claude Desktop이나 Cursor용으로 작성된 `{"mcpServers": {...}}` 블록 전체, 서버 하나의 항목, 또는 서버 하나의 객체입니다. **대신 프로그램이나 주소 입력**에서는 명령과 그 인수 및 환경 변수, 또는 원격 서버(Streamable HTTP)의 주소와 그 요청 헤더를 입력할 수 있습니다. `uvx`가 있으면(설치 프로그램이 uv를 제공합니다) 공식 참조 구현의 서버 두 개를 바로 추가할 수 있게 보여 줍니다. **시간**(`uvx mcp-server-time`)과 **가져오기**(`uvx mcp-server-fetch`)입니다. 터미널에서는 다음과 같습니다.
 
 ```
 personagent tools add '{"mcpServers": {"time": {"command": "uvx", "args": ["mcp-server-time"]}}}'
@@ -547,7 +575,7 @@ personagent connect api --remove   # 끕니다. 키는 유지됩니다
 | API 키 | `CHAT_API_KEY`, `Authorization: Bearer <key>`로 전송됩니다 |
 | 모델 | `personagent`. 어떤 모델 이름이든 받아들이며, `/v1/models`에는 이것만 표시됩니다. |
 
-**자주 쓰는 앱에서.** Open WebUI에서는 관리자가 Settings > Connections를 열고 **Manage OpenAI API Connections**에서 **Add Connection**을 선택한 후 **URL**에 주소를, **API Key**에 키를 입력하고 **Save**를 선택합니다([Open WebUI 가이드](https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-openai-compatible)). SillyTavern에서는 API Connections를 열고 API 유형을 **Chat Completion**으로, **Chat Completion Source**를 **Custom (OpenAI-compatible)**으로 설정한 후 엔드포인트 URL에 주소를, API 키에 키를 입력하고 `personagent`를 선택한 다음 **Test Message**를 선택합니다([SillyTavern 가이드](https://docs.sillytavern.app/usage/api-connections/openai/)).
+**자주 쓰는 앱에서.** Open WebUI에서는 관리자가 Settings > Connections를 열고 **Manage OpenAI API Connections**에서 **Add Connection**을 선택한 후 **URL**에 주소를, **API Key**에 키를 입력하고 **Save**를 선택합니다([Open WebUI 가이드](https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-openai-compatible)). SillyTavern에서는 API Connections를 열고 API 유형을 **Chat Completion**으로, **Chat Completion Source**를 **Custom (OpenAI-compatible)** 항목으로 설정한 후 엔드포인트 URL에 주소를, API 키에 키를 입력하고 `personagent`를 선택한 다음 **Test Message**를 선택합니다([SillyTavern 가이드](https://docs.sillytavern.app/usage/api-connections/openai/)).
 
 **하는 일과 하지 않는 일.**
 
@@ -796,7 +824,7 @@ personagent memory restore <id>               # bring a removed item back
 
 ## 활동
 
-로컬 페이지의 **활동**은 캐릭터가 어디에 있고 무엇을 해 왔는지 보여 줍니다. 사이드바의 **채팅**과 **플랫폼 연결** 사이에 있습니다. 여기에 점이 표시되면 사용자가 마지막으로 활동을 연 이후 캐릭터가 새로운 항목을 사용하기 시작했다는 뜻입니다. 아직 관찰 중인 항목으로는 점이 표시되지 않습니다.
+로컬 페이지의 **활동**은 캐릭터가 어디에 있고 무엇을 해 왔는지 보여 줍니다. 사이드바에서 캐릭터 바로 아래에 있습니다. 여기에 점이 표시되면 사용자가 마지막으로 활동을 연 이후 캐릭터가 새로운 항목을 사용하기 시작했다는 뜻입니다. 아직 관찰 중인 항목으로는 점이 표시되지 않습니다.
 
 이 보기는 캐릭터가 아는 모든 채팅을 플랫폼, 그룹인지 개인 메시지인지, 채팅 ID 끝부분, 마지막 활동 시간과 함께 나열합니다. 페이지 자체의 채팅은 **이 페이지**로 표시됩니다. 채팅을 고르면 네 부분이 보입니다.
 
@@ -873,7 +901,7 @@ personagent가 저장하는 모든 것은 사용자 컴퓨터의 personagent 폴
 
 [활동](#활동) 보기는 127.0.0.1에서만 수신하는 로컬 페이지의 일부입니다. 그 뒤의 서비스 API는 파일 `runtime/dashboard.token`의 토큰(이 파일은 사용자 본인의 계정만 읽을 수 있도록 만들어지지만, Windows에서는 다른 사람이 읽을 수 있는지가 personagent 폴더의 권한에 따라 달라집니다)을 가진 요청에만 답합니다. `CONNECTOR_TOKEN`으로는 열 수 없습니다. 보기는 API 키나 토큰을 절대 보여 주지 않습니다. `DASHBOARD_ENABLED=false`로 끕니다.
 
-하루에 많아야 한 번, 로컬 페이지, `personagent up`, `personagent doctor`는 pypi.org에 최신 버전 번호를 묻습니다. 요청에는 personagent 자체 버전만 담깁니다. `UPDATE_CHECK_ENABLED=false`로 멈춥니다.
+하루에 많아야 한 번, 로컬 페이지, `personagent up`, `personagent chat`, `personagent doctor`는 pypi.org에 최신 버전 번호를 묻습니다. 요청에는 personagent 자체 버전만 담깁니다. `UPDATE_CHECK_ENABLED=false`로 멈춥니다.
 
 모델 제공업체는 대화를 볼 수 있습니다.
 
@@ -927,6 +955,15 @@ personagent 폴더의 주요 파일과 폴더에 담긴 내용은 다음과 같�
 
 **터미널에서는 `personagent doctor`를 실행하십시오.** 설정을 확인하고 철자가 틀렸거나 이름이 바뀐 설정을 알려 줍니다. 그다음 personagent가 의존하는 각 서비스를 점검합니다. 점검은 아주 작은 요청을 보내며 크레딧이 조금 들 수 있습니다. `--json`은 같은 결과를 JSON으로 출력합니다. `--fix`는 1.0에서 폐지된 설정 이름을 바꾸고 이전 파일을 `.env.bak`으로 저장합니다.
 
+**캐릭터가 답하지 않거나, `personagent chat`이 `[오류: ...]`를 출력합니다.** 모델 호출이 실패한 것입니다. 페이지에는 답장 대신 그 사실이 표시되고, 앱 보기의 **로그**에 모델 서비스가 알려 준 이유가 남습니다. `personagent chat`은 원인과 HTTP 상태를 한 줄로 출력합니다. 흔한 원인은 다음과 같습니다.
+
+1. 키 또는 계정이 거부되었습니다(HTTP 401 또는 403). personagent 폴더의 `.env`에 있는 `LLM_API_KEY`를 확인하거나, **캐릭터 및 설정**에서 또는 `personagent init`으로 키를 다시 입력하십시오. HTTP 402는 계정 잔액이 바닥났다는 뜻입니다. 모델 서비스에서 충전하십시오.
+2. 서비스의 한도에 도달했습니다(HTTP 429). OpenRouter의 무료 모델은 한도가 분당 20회, 하루 50회이고, 모든 모델 호출이 계산되며, 하루는 UTC 자정에 초기화됩니다. 자세한 내용은 [터미널에서 설정하기](#터미널에서-설정하기)에 있습니다. 한도가 초기화될 때까지 기다리거나 유료 모델을 고르십시오. 잔액이 바닥났을 때도 429로 답하는 서비스가 있습니다.
+3. 모델 서비스에 연결하지 못했습니다. `LLM_BASE_URL`과 네트워크를 확인하십시오. 프록시를 거쳐야 한다면 셸이나 personagent 폴더의 `.env`에 `HTTPS_PROXY=http://host:port`를 설정한 뒤 personagent를 다시 시작하십시오. 주소가 잘못되었거나 네트워크의 로그인 페이지가 끼어들어 웹 페이지가 응답으로 오는 경우도 여기에 해당합니다.
+4. 모델이 제시간에 답하지 않았거나 쓸 수 있는 내용을 돌려보내지 않았습니다. 다시 시도하십시오. 느린 모델이나 로컬 모델이라면 `.env`의 `LLM_TIMEOUT_S`를 늘리십시오. 빈 응답이 계속되면 다른 `LLM_MODEL`을 고르십시오.
+
+`personagent doctor`는 같은 키, 주소, 모델을 테스트합니다. 앱 보기의 **모델 사용량**은 실제 캐릭터의 요청만 집계하며, `personagent chat`의 요청은 포함하지 않습니다.
+
 **플랫폼이 연결되지 않습니다.** 플랫폼이 자격 증명을 거부하면 페이지가 이유를 알려 주며, 터미널의 `personagent connect <platform>`도 마찬가지로 이유를 알려 줍니다. 플랫폼 콘솔에서 확인하고, Discord는 Message Content Intent가 켜져 있는지 확인하십시오. QR 코드가 만료되면 새로 요청할 수 있고, 실패한 AstrBot 내려받기는 다시 시도할 수 있습니다. 약 2분 동안 연결할 수 없는 플랫폼은 이유와 함께 **다시 시도하는 중**으로 표시되며, 복구되면 자동으로 연결됨 상태로 돌아옵니다. 중국 본토에서는 Telegram과 Discord에 HTTP 프록시가 필요하므로, 시스템 설정이나 `HTTPS_PROXY`에 설정한 후 다시 시작하십시오. 봇의 요청을 계속 거부하는 플랫폼도 같은 방식으로 이유가 표시됩니다. 연결된 각 플랫폼 아래에는 그곳에서 캐릭터가 누구에게 답장하는지가 표시되며, 이를 제한하는 답장 설정으로 가는 링크가 있습니다. 앱 보기의 **플랫폼 연결 상태**에는 personagent가 직접 연결하는 각 플랫폼의 상태가 표시됩니다. 페이지나 `personagent up`이 시작한 모든 것의 로그는 personagent 폴더의 `runtime/desktop/`에 있으며, 앱 보기의 **로그**에서도 확인할 수 있습니다.
 
 **실행되는데 답하지 않습니다.** 가장 흔한 원인 세 가지입니다.
@@ -943,15 +980,21 @@ personagent 폴더의 주요 파일과 폴더에 담긴 내용은 다음과 같�
 
 **설정이 적용되지 않습니다.** 그것을 읽는 프로세스를 재시작하고, 철자를 확인하고, `.env`를 BOM 없는 UTF-8로 저장하십시오. 셸 환경 변수는 `.env`보다 우선합니다. 불리언은 `true`나 `false`입니다. `PERSONA_TZ_OFFSET_HOURS`는 캐릭터의 시간대를 정합니다. 야간 시간대와 기억하는 내용의 날짜가 이를 따릅니다. 비어 있으면(기본값) personagent는 `AGENT_LANG=zh` 또는 `zh-TW`일 때 UTC+8, 그 외에는 이 컴퓨터의 시간대를 씁니다. 다른 오프셋을 고르려면 숫자를 설정하십시오.
 
+**어느 것도 도움이 되지 않았습니다.** [새 이슈](https://github.com/wangkant/personagent/issues/new/choose)를 열고 맞는 양식을 고르십시오. 무엇이 문제인지 또는 어떻게 하는지 잘 모르겠다면 **Question**, 무언가 실패한다면 **Bug report**, 답장이 캐릭터답지 않다면 **Persona report**, personagent가 아직 하지 못하는 일을 요청하려면 **Feature request**입니다. **Bug report** 양식은 버전, 설치 방법, `personagent doctor`의 출력을 묻습니다. `doctor`는 키를 가리지만, 붙여 넣기 전에 출력을 확인하십시오.
+
 ## personagent 제거하기
 
 1. 캐릭터를 코딩 어시스턴트에 연결했다면 먼저 **플랫폼 연결** → **코딩 어시스턴트**에서 제거하거나 `personagent connect claude-code --remove`를 실행하십시오(`codex`와 `dsh`도 마찬가지입니다).
-2. Windows에서는 앱 보기의 **바탕 화면 및 시작 메뉴 아이콘**에서 **아이콘 제거**를 클릭하고, **Windows 로그인 후 personagent 시작**을 끄십시오.
-3. 페이지에서 **종료**를 클릭하십시오.
-4. `python -m pip uninstall personagent`로 패키지를 제거하십시오. uv로 설치했다면 `uv tool uninstall personagent`입니다. 소스 ZIP에서 압축을 푼 사본은 그 폴더를 삭제하면 됩니다.
-5. personagent 폴더를 삭제하십시오. 기본값은 사용자 폴더 안의 `personagent` 폴더이며, `--home`으로 지정했다면 그 폴더입니다. 키, 기억, 플랫폼 로그인 정보, `backups/`가 들어 있습니다.
-6. 바탕 화면이나 문서 폴더에 저장한 백업을 삭제하십시오.
-7. 모델 서비스의 키 페이지에서 API 키를 폐기하고, 각 플랫폼에서 봇을 그룹에서 내보내십시오.
+2. Linux나 macOS에서 `personagent service install`을 실행했다면, 프로그램이 아직 설치되어 있는 지금 `personagent service remove`를 실행하십시오. 서비스를 멈추고 그 파일을 삭제합니다. Linux에서는 `~/.config/systemd/user/personagent.service`, macOS에서는 `~/Library/LaunchAgents/com.github.wangkant.personagent.plist`입니다. 다른 personagent 폴더용으로 설치한 서비스는 같은 폴더를 지정해 `personagent service remove --home DIR`을 실행하십시오. 그 파일 이름에는 `personagent-1a2b3c4d.service`처럼 `personagent` 뒤에 하이픈과 여덟 글자가 붙습니다. Linux에서는 `install`이 `loginctl enable-linger`도 실행했는데, `remove`는 이를 켜진 채로 둡니다. 끄려면 `loginctl disable-linger`를 실행하십시오.
+3. Windows에서는 앱 보기의 **바탕 화면 및 시작 메뉴 아이콘**에서 **아이콘 제거**를 클릭하고, **Windows 로그인 후 personagent 시작**을 끄십시오.
+4. 페이지에서 **종료**를 클릭하거나, `personagent up` 또는 `personagent run`이 실행 중인 터미널에서 Ctrl+C를 누르십시오. Docker에서는 `docker compose down`을 실행하십시오.
+5. [설치 방법별 업데이트와 제거](#설치-방법별-업데이트와-제거)에서 사용 중인 설치에 맞는 명령으로 프로그램을 제거하십시오. 한 줄 설치 프로그램이나 `uv tool install`로 설치했다면 `uv tool uninstall personagent`, pipx는 `pipx uninstall personagent`, pip는 `python -m pip uninstall personagent`입니다. uvx는 아무것도 설치하지 않았습니다. 소스 ZIP에서 압축을 푼 사본은 그 폴더를 삭제하면 됩니다.
+6. 한 줄 설치 프로그램이 만든 실행 항목을 삭제하십시오. macOS에서는 바탕 화면의 `personagent.command`, Linux에서는 `~/.local/share/applications/personagent.desktop`입니다(`XDG_DATA_HOME`이 설정되어 있으면 `$XDG_DATA_HOME/applications` 안에 있습니다).
+7. personagent 폴더를 삭제하십시오. 기본값은 사용자 폴더 안의 `personagent` 폴더이며, `--home`으로 지정했다면 그 폴더입니다. 키, 기억, 플랫폼 로그인 정보, `backups/`가 들어 있습니다. Docker에서는 personagent 폴더가 볼륨입니다. `docker compose down -v`로 삭제할 수 있고, `docker run`으로 컨테이너를 시작했다면 `docker rm -f personagent`를 실행한 뒤 `docker volume rm personagent-data`를 실행하십시오.
+8. 바탕 화면이나 문서 폴더에 저장한 백업을 삭제하십시오.
+9. 모델 서비스의 키 페이지에서 API 키를 폐기하고, 각 플랫폼에서 봇을 그룹에서 내보내십시오.
+
+한 줄 설치 프로그램은 personagent의 일부가 아닌 것도 추가했습니다. uv 0.8 이상을 찾지 못했다면 `uv`를 `~/.local/bin`에 두었습니다. 그곳에 더 오래된 uv가 이미 있었다면 그대로 두고, 자체 사본을 `~/.local/share/personagent/uv`(Windows에서는 `%LOCALAPPDATA%\personagent\uv`)에 두었습니다. 컴퓨터에서 Python 3.12를 찾지 못했다면 uv가 내려받았고, `personagent` 명령이 있는 폴더가 `PATH`에 추가되었습니다. uv를 쓰는 다른 것이 없을 때에만 이것들을 제거하십시오. 절차는 [uv 문서](https://docs.astral.sh/uv/getting-started/installation/#uninstallation)에 있습니다.
 
 ## 0.x에서 업그레이드
 
@@ -965,4 +1008,4 @@ personagent 1.5.0은 PyPI에 있습니다. CI는 Linux의 Python 3.10–3.14와 
 
 - [시작하기](start.ko.md) · [배포 가이드](deploy.ko.md) · [중국어 단계별 가이드(QQ 스캔 연결과 문제 해결)](deploy.zh-CN.md)
 - 커넥터: [AstrBot 플러그인](../integrations/astrbot/astrbot_plugin_personagent/README.ko.md) · [Satori](../integrations/satori/README.ko.md) · [Matrix](../integrations/matrix/README.ko.md) · [프로토콜](connectors.ko.md)
-- [모든 설정](../.env.example) · [변경 기록](../CHANGELOG.md) · [기여](../.github/CONTRIBUTING.md) · [보안 정책](../.github/SECURITY.md)
+- [모든 설정](../.env.example) · [변경 기록](../CHANGELOG.md) · [기여](../.github/CONTRIBUTING.md) · [보안 정책](../.github/SECURITY.md) · [질문하기 또는 문제 신고하기](https://github.com/wangkant/personagent/issues/new/choose)

@@ -271,10 +271,10 @@ While it runs, `personagent --home "<home>" start --no-browser` prints the same 
 
 Give the user the link and tell them:
 
-1. Open it in a browser on this computer. With no key saved yet, it opens on **Character & settings** [角色与设置]. The service, language, name and personality from step 4 are already filled in.
+1. Open it in a browser on this computer. With no key saved yet, it opens on three short steps: the page's language, the character and the model. Pick the page's language and click **Next** [下一步]. The character's name and personality and the model service from step 4 are already filled in. Check **Language the character speaks** [角色使用的语言], which can follow the page's language, and click **Next** again.
 2. Get an API key from the service's key page in the table in step 1, paste it into the key field and click **Verify & start chatting** [验证并开始聊天]. One small request checks it, and nothing is saved if the service refuses it.
-3. Say hello in **Chat** [开始聊天] to check the character. Rewrite the character any time in the **Persona** box [人设] under **Character & settings**.
-4. Click **Quit** [退出] to stop it.
+3. The chat opens. Say hello to check the character. Rewrite the character any time in the **Persona** box [人设] under **Character & settings** > **Character** [角色与设置 → 角色].
+4. Click **Quit** [退出] at the foot of the sidebar to stop it.
 
 **If your background processes do not survive.** Some agent environments end them when a command or the session finishes. Then ask the user to run `personagent --home "<home>" start` in their own terminal. It opens the page in a window of its own, or in their browser on macOS and Linux; they keep it open while they use it.
 

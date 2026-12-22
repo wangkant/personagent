@@ -70,7 +70,7 @@ Tavern キャラクターカードを 1 つのファイルとして取り込む�
 <td width="220" valign="top"><strong>すべてのプラットフォームと連携します。</strong></td>
 <td valign="top">
 22 のチャットプラットフォームを 1 つのページから、スマートフォンでのスキャンかいくつかの値を貼り付けるだけで連携できます。その多くはグループチャットにも DM にも対応します。<br>
-連携したプラットフォームでは、あなたが承認したチャットにだけ返信します。知らない人には短いコードが届き、あなたはそれをページで承認します。そこで **自分です** を選ぶと、あなたが管理者にもなります。<br>
+連携したプラットフォームでは、あなたが承認したチャットにだけ返信します。知らない人には短いコードが届き、あなたはそれをページで承認します。そこで <strong>自分です</strong> を選ぶと、あなたが管理者にもなります。<br>
 同じエージェントが、あなたのコンピューター上のウィンドウでも、Claude Code、Codex、DeepSeek Harness の中でも応答します。<br>
 Open WebUI や SillyTavern など、OpenAI 互換のアドレスを入力できるソフトウェアからも、同じキャラクターと会話できます。<br>
 その他のプラットフォームは、AstrBot、Koishi、Matrix のブリッジ、または自分で書くコネクターを通じて追加できます。
@@ -93,7 +93,7 @@ MCP サーバーの README にあるブロックを貼り付けると、キャ�
 <tr>
 <td width="220" valign="top"><strong>必要な場所で動きます。</strong></td>
 <td valign="top">
-自分のコンピューターのウィンドウでも、サーバー、NAS、Docker でも動き、`personagent service install` で動かし続けられます。<br>
+自分のコンピューターのウィンドウでも、サーバー、NAS、Docker でも動き、<code>personagent service install</code> で動かし続けられます。<br>
 ページのパスワードを設定すれば、同じページをスマートフォンや別のコンピューターからサインインして開けます。
 </td>
 </tr>
@@ -119,9 +119,11 @@ curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.s
 
 インストーラーは自前の Python を用意し、personagent をインストールして開きます。Windows ではデスクトップにアイコンも作成します。PyPI や GitHub への接続が遅い場合は、自動的に中国本土のミラーに切り替えます。もう一度実行すると personagent を更新します。
 
-Python 3.10 以降がすでにインストールされている場合は、`python -m pip install personagent` のあとに `personagent` を実行しても同じです。[uv](https://docs.astral.sh/uv/) があれば、`uvx personagent` で個別のインストールなしに実行できます。Windows では、ソースの ZIP をダウンロードして `start.bat` をダブルクリックする方法もあります。コンピューターに Python がない場合は、`start.bat` が Python も取得します。
+Python 3.10 以降がすでにインストールされている場合は、`python -m pip install personagent` のあとに `personagent` を実行しても同じです。[uv](https://docs.astral.sh/uv/) があれば、`uvx personagent` で個別のインストールなしに実行できます。macOS と Linux では、コマンドはたいてい `python3` です。pip が `externally-managed-environment` と表示して拒否する場合は、代わりに `uvx personagent`、`uv tool install personagent`、`pipx install personagent` のいずれかを使ってください。Windows では、ソースの ZIP をダウンロードして `start.bat` をダブルクリックする方法もあります。コンピューターに Python がない場合は、`start.bat` が Python も取得します。
 
-Windows では専用のウィンドウで開き、macOS と Linux ではブラウザーで開きます。**OpenRouter でサインイン** を押してブラウザーで承認するか、モデルの API キーを貼り付けて **確認してチャットを開始** をクリックします。最初から選ばれている OpenRouter の無料モデルにもアカウントかキーが必要ですが、どちらも無料です。`personagent demo` はキーなしで、台本どおりの 3 つの場面を再生します。[はじめに](https://github.com/wangkant/personagent/blob/main/docs/start.ja.md)では、ページを画面ごとに説明しています。
+Windows では専用のウィンドウで開き、macOS と Linux ではブラウザーで開きます。初回は、ページの表示言語、キャラクター、モデルを 3 つの手順で尋ねられます。最後の手順で **OpenRouter でサインイン** を押してブラウザーで承認するか、モデルの API キーを貼り付けて **確認してチャットを開始** をクリックします。最初から選ばれている OpenRouter の無料モデルにもアカウントかキーが必要ですが、どちらも無料です。`personagent demo` はキーなしで、台本どおりの 3 つの場面を再生します。[はじめに](https://github.com/wangkant/personagent/blob/main/docs/start.ja.md)では、ページを画面ごとに説明しています。
+
+ページを使わずに、ターミナルでセットアップして試すこともできます。`personagent init --terminal` は、セットアップの質問をターミナルで行います。`personagent chat` はキャラクターとの練習用チャットで、既定では模擬グループチャット、`--dm` を付けると 1 対 1 になります。そこで学んだことは、実際のチャットとは別に保存されます。うまく動かないときは、`personagent doctor` でセットアップを確認できます。インストールしていない場合は、各コマンドの前に `uvx` を付けてください。すべてのコマンドはガイドの[ターミナルコマンド](https://github.com/wangkant/personagent/blob/main/docs/guide.ja.md#ターミナルコマンド)にあります。
 
 personagent 自体は無料です。料金は、選んだモデルサービスに、そのサービスの料金で支払います。1 件のメッセージで複数回のモデルリクエストが発生することがあります。返信のほかに、グループで発言するかどうかの判断、返信がどう受け止められたかの判断、記憶の整理を行うことがあるためです。OpenRouter の無料モデルは 1 日 50 リクエストまで使え、無料のプロバイダーの中には受け取った内容を保持するところもあります。Ollama ならキーなしで自分のコンピューター上でモデルを動かせます。
 
@@ -149,7 +151,7 @@ PAGE_HOST=0.0.0.0 personagent up      # サービス、プラットフォーム�
 personagent service install           # 再起動後も動かし続ける（Linux、macOS）
 ```
 
-任意のデバイスで `http://<サーバーのアドレス>:8090/` を開き、ページのパスワードでサインインします。パスワードがないと、ページはこのコンピューターの外に向けて待ち受けません。暗号化されていない HTTP では、通過するネットワークにパスワードが見えてしまうため、家庭内のネットワークの外では SSH トンネル、Tailscale、または HTTPS のリバースプロキシを使ってください。Docker では、リポジトリのクローンで `docker compose up -d` を実行するとビルドして起動し、`docker compose logs` に初回起動時に作られたパスワードが表示されます。イメージはリリースごとに `ghcr.io/wangkant/personagent` で公開されます。各手順は[デプロイガイド](https://github.com/wangkant/personagent/blob/main/docs/deploy.ja.md#サーバーnasdocker-で動かす)にあります。
+任意のデバイスで `http://<サーバーのアドレス>:8090/` を開き、ページのパスワードでサインインします。パスワードがないと、ページはこのコンピューターの外に向けて待ち受けません。暗号化されていない HTTP では、通過するネットワークにパスワードが見えてしまうため、家庭内のネットワークの外では SSH トンネル、Tailscale、または HTTPS のリバースプロキシを使ってください。Docker では、リポジトリのクローンで `docker compose up -d` を実行すると公開済みのイメージを取得して起動し（`docker compose up -d --build` ならクローンからビルドします）、`docker compose logs` に初回起動時に作られたパスワードが表示されます。イメージはリリースごとに `ghcr.io/wangkant/personagent` で公開されます。各手順は[デプロイガイド](https://github.com/wangkant/personagent/blob/main/docs/deploy.ja.md#サーバーnasdocker-で動かす)にあります。
 
 ## コーディングアシスタント
 
@@ -171,7 +173,9 @@ personagent connect dsh
 
 ## アップデートとアンインストール
 
-PyPI に新しいバージョンが出ると、ページに通知とアップデートコマンドが表示されます。pip の場合は `python -m pip install -U personagent` です。ほとんどのインストールでは、ページのアプリビューにある **更新して再起動** がこのコマンドを代わりに実行します。設定、キャラクター、学習内容、連携中のプラットフォームはそのまま引き継がれます。削除するには、ガイドの[personagent を削除する](https://github.com/wangkant/personagent/blob/main/docs/guide.ja.md#personagent-を削除する)に従ってください。
+PyPI に新しいバージョンが出ると、ページに通知と、インストール方法に合ったアップデートコマンドが表示されます。ターミナルでは `personagent doctor` が同じコマンドを表示します。pip の場合は `python -m pip install -U personagent` です。uvx の場合は何もインストールされていないので、`uvx personagent@latest` で新しいバージョンが起動します。ほかのインストール方法のコマンドは、ガイドの[インストール方法ごとの更新と削除](https://github.com/wangkant/personagent/blob/main/docs/guide.ja.md#インストール方法ごとの更新と削除)にあります。ほとんどのインストールでは、ページのアプリビューにある **更新して再起動** がこのコマンドを代わりに実行します。設定、キャラクター、学習内容、連携中のプラットフォームはそのまま引き継がれます。
+
+これらはすべて、プログラムとは別に personagent フォルダーに保存されています。personagent フォルダーは `~/personagent`（Windows では `C:\Users\<name>\personagent`）です。ただし、ソースの ZIP やクローンから実行する場合はそのフォルダー、`.env` と `persona.txt` がすでにあるフォルダーで起動した場合はそのフォルダー、`--home` または `AGENT_HOME` で指定した場合は指定したフォルダーになります。Docker では `personagent-data` ボリュームです。ページのアプリビューにある **データ** にこのフォルダーのパスが表示され、そこから開けます。削除するには、ガイドの[personagent を削除する](https://github.com/wangkant/personagent/blob/main/docs/guide.ja.md#personagent-を削除する)に従ってください。
 
 ## プライバシー
 
@@ -183,7 +187,19 @@ personagent が保存するものはすべて、あなたのマシン上の 1 �
 - [デプロイガイド](https://github.com/wangkant/personagent/blob/main/docs/deploy.ja.md)：本番運用、コスト、ボットが黙ってしまったときの確認事項。
 - [コネクタープロトコル](https://github.com/wangkant/personagent/blob/main/docs/connectors.ja.md)：独自のコネクターを書くためのものです。
 - [ツール](https://github.com/wangkant/personagent/blob/main/docs/tools.ja.md)：`tools/` 内のスクリプト。クローンから実行するためのものです。
-- [変更履歴](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md) · [コントリビューション](https://github.com/wangkant/personagent/blob/main/.github/CONTRIBUTING.md) · [セキュリティポリシー](https://github.com/wangkant/personagent/blob/main/.github/SECURITY.md) · [免責事項](https://github.com/wangkant/personagent/blob/main/docs/DISCLAIMER.ja.md)
+- [変更履歴](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md)（英語） · [コントリビューション](https://github.com/wangkant/personagent/blob/main/.github/CONTRIBUTING.md)（英語） · [セキュリティポリシー](https://github.com/wangkant/personagent/blob/main/.github/SECURITY.md)（英語） · [免責事項](https://github.com/wangkant/personagent/blob/main/docs/DISCLAIMER.ja.md)
+
+## ヘルプとフィードバック
+
+不具合の報告、質問、アイデアを歓迎します。小さなものでもかまいません。それぞれに専用のフォームがあります。[新しい issue を作成](https://github.com/wangkant/personagent/issues/new/choose)して、合うものを選んでください。フォームは英語です。
+
+- うまく動かない：**Bug report**。バージョン（`personagent --version`）、インストール方法、`personagent doctor` の出力を書いてください。インストールしていない場合は、どちらのコマンドも前に `uvx` を付けてください。
+- 返信の内容がおかしい：**Persona report**。返信の前の数件のメッセージ、返信そのもの、本来どう言うべきだったかを書いてください。
+- アイデアや、まだできないこと：**Feature request**。issue 1 件につき 1 つにしてください。
+- 質問：**Question**。
+- セキュリティの問題：公開の issue には書かず、[アドバイザリのフォーム](https://github.com/wangkant/personagent/security/advisories/new)から非公開で報告してください。
+
+issue には API キーやトークンを書かず、貼り付ける内容に含まれる名前や ID は書き換えてください。Bug report の前に、ページのアプリビューにある **チェックを実行**（ターミナルでは `personagent doctor`）と、ガイドの[トラブルシューティング](https://github.com/wangkant/personagent/blob/main/docs/guide.ja.md#トラブルシューティング)を試すと、原因が分かることがよくあります。ボットが返信しないときの確認項目は[ボットが黙ったとき](https://github.com/wangkant/personagent/blob/main/docs/deploy.ja.md#ボットが黙ったとき)にあります。同じ窓口は [SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md)（英語）にもまとめてあります。
 
 ## ライセンス
 

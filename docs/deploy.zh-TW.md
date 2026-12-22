@@ -81,7 +81,7 @@ personagent
 - 由它啟動的處理程序會隨它一併結束，無論它以何種方式結束。上次異常結束時遺留的處理程序，會在下次啟動時先行停止。
 - 所有資料都位於一個 personagent 資料夾中：`.env`（設定）、`persona.txt`（人設）、`runtime/`（學到的內容和記錄檔）、`platforms/`（託管的 AstrBot，以及直連平台的憑證 `direct.json`）。金鑰只儲存在這台電腦上，對話內容會傳送給你選擇的模型服務。
 - 如需直接修改 `.env`，可以使用記事本編輯，儲存為 UTF-8（不含 BOM），然後重新啟動 `personagent`。
-- 有新版本時，「開始聊天」頁面和終端機會顯示與你的安裝方式對應的更新指令。頁面和 `personagent up` 每天最多向 pypi.org 查詢一次，請求中只包含版本號；在 `.env` 中設定 `UPDATE_CHECK_ENABLED=false` 即可關閉此項檢查。
+- 有新版本時，「開始聊天」頁面和終端機會顯示與你的安裝方式對應的更新指令。頁面、`personagent up` 和 `personagent chat` 每天最多向 pypi.org 查詢一次，請求中只包含版本號；在 `.env` 中設定 `UPDATE_CHECK_ENABLED=false` 即可關閉此項檢查。
 - 手動更新：`python -m pip install -U personagent`（以 uv 安裝時，請執行 `uv tool upgrade personagent`）。從 0.x 升級時，如果啟動時提示存在舊的設定名稱，請執行 `personagent doctor --fix`，它會將 `.env` 中的舊名稱改為新名稱，並將原檔案另存為 `.env.bak`。
 - 命令列：`personagent init --terminal`（終端機設定精靈）、`chat`（在終端機中聊天）、`demo`（無須金鑰的示範）、`run`（只啟動角色服務）、`doctor`（檢查設定和各項服務）、`learned`（檢視學到的內容，必要時介入）、`memory`（檢視記住的內容，刪除或還原某一項）、`eval`（評測）。
 
@@ -118,16 +118,18 @@ personagent
 
 請依序排查，越前面的原因越常見。角色服務由本機頁面啟動時，請先查看「動態」：聊天是否出現、是否收到訊息、它為何沒有發言，都可以在此查看。在伺服器上，請查看服務記錄檔，學到的內容請以 `personagent learned` 檢視，記住的內容請以 `personagent memory` 檢視。接著查看 personagent 資料夾下 `runtime/desktop/` 中的記錄檔：`agent.log`（角色服務）、`direct.log`（personagent 直接連線的平台）、`astrbot.log`（其他平台）。
 
+如果沒有連接聊天平台，只使用本機頁面或 `personagent chat`，請先查看使用手冊的[常見問題](guide.zh-TW.md#常見問題)。
+
 1. **訊息未送達。** 在「連接平台」中確認該平台顯示為「已連接」。QQ 機器人必須已在群組中，它在群組中可收到哪些訊息由 QQ 的設定決定；個人微信僅支援私訊。使用第三方 AstrBot 時，請參閱[第三方路線排查](#第三方路線排查)。
 2. **角色服務未啟動，或缺少金鑰。** 在「角色與設定」中重新填寫金鑰並儲存。如果 `.env` 中設定了 `AGENT_ENABLED=false`，請改為 `true` 後重新啟動。
 3. **未點名它。** 在群組中，它只回應包含其名稱（`PERSONA_NAME`）或 @ 它的訊息。其他情況下，它要等群組中累計 `CHAT_TRIGGER_COUNT` 則訊息（預設 30 則）才會考慮加入對話，考慮後也可能選擇不發言。凌晨 2 點至 7 點它較少主動發言。`AGENT_LANG` 為 `zh` 或 `zh-TW` 時以 UTC+8 計算，如需變更時區，請在 `.env` 中設定 `PERSONA_TZ_OFFSET_HOURS`。測試時請先以名稱點名它。
 4. **被 personagent 本身的允許清單攔下。** `.env` 中的 `ACCESS_GROUPS`、`ACCESS_DM_USERS` 一旦列出某個平台的項目，該平台就只會開放所列的項目。被攔下的對話會在 `agent.log` 中記錄一行。
-5. **模型呼叫失敗。** 金鑰無效或餘額用盡時，`agent.log` 中會有一行 ERROR，註明是哪個服務、應修改哪項設定。執行 `personagent doctor` 會向每個模型傳送一個很小的請求，並直接顯示狀態碼。主模型逾時或連線中斷，且 `LLM_FALLBACK_MODEL` 指定了不同的模型時，本次呼叫會立即改用備用模型；服務方在正常回應中傳回的錯誤（如 OpenRouter 的上游故障）依相應的 HTTP 錯誤處理。「動態」會將這一回合標為「模型未作出回應」。
+5. **模型呼叫失敗。** 金鑰無效或餘額用盡時，`agent.log` 中會有一行 ERROR，註明是哪個服務、應修改哪項設定。執行 `personagent doctor` 會傳送幾個很小的請求（請參閱[費用](#費用)），並直接顯示狀態碼。主模型逾時或連線中斷，且 `LLM_FALLBACK_MODEL` 指定了不同的模型時，本次呼叫會立即改用備用模型；服務方在正常回應中傳回的錯誤（如 OpenRouter 的上游故障）依相應的 HTTP 錯誤處理。「動態」會將這一回合標為「模型未作出回應」。
 6. **設定名稱有誤。** 寫錯的設定名稱不會產生錯誤，程式只會繼續使用預設值。`personagent doctor` 和啟動記錄檔會列出無法識別的設定名稱。
 7. **`.env` 含有 BOM。** 以記事本另存時選錯編碼，會導致第一行設定失效。`personagent doctor` 會回報此問題，改以「UTF-8」（不含 BOM）重新儲存即可。
 8. **可以回覆，但遺失了學過的內容。** 修改 `PERSONA_NAME` 或 `PERSONA_VERSION` 會使它被視為新角色；在「人設」欄位中修改人設則不會。
 
-如果仍無法解決，請至 [Issues](https://github.com/wangkant/personagent/issues) 提問，並附上 `personagent doctor` 的輸出（請先遮蓋金鑰和帳號）。
+如果仍無法解決，請至 [Issues](https://github.com/wangkant/personagent/issues/new/choose) 提問：功能無法正常運作時選「Bug report」，不確定是不是程式的問題時選「Question」。請附上 `personagent doctor` 的輸出（請先遮蓋金鑰和帳號）。
 
 ## 第三方路線：AstrBot + NapCat
 
@@ -206,7 +208,7 @@ CONNECTOR_QQ_PLATFORMS=aiocqhttp
 
 兩種方式下，這些處理程序都會隨它一併結束，無論它以何種方式結束。上次當機遺留的處理程序會在下次啟動時停止。每個處理程序會將記錄檔寫入 `<home>/runtime/desktop/`（`agent.log`、`direct.log`、`astrbot.log`）。
 
-本機頁面和 `personagent up` 每天最多向 pypi.org 查詢一次是否有新版本。有新版本時，「開始聊天」頁面和終端機會顯示適用於目前安裝的更新指令。請求中只包含版本號，`UPDATE_CHECK_ENABLED=false` 可關閉此項檢查。
+本機頁面、`personagent up` 和 `personagent chat` 每天最多向 pypi.org 查詢一次是否有新版本。有新版本時，「開始聊天」頁面和終端機會顯示適用於目前安裝的更新指令。請求中只包含版本號，`UPDATE_CHECK_ENABLED=false` 可關閉此項檢查。
 
 `personagent run` 只啟動角色服務，見[只啟動服務](guide.zh-TW.md#只啟動服務)。你自己的聯結器（你自行執行的 AstrBot、Satori、Matrix）連接它時請使用此指令。`personagent doctor` 會檢查設定，並探測每個上游服務。
 
@@ -270,7 +272,7 @@ personagent 可以在沒有顯示器的機器上執行。為此提供了三項�
 
 **拒絕啟動的情況。** 允許其他裝置存取時，若沒有密碼或密碼強度不足，頁面都不會啟動，並會說明是哪一項設定以及如何修正；`personagent doctor` 和頁面的「應用程式」檢視也會顯示相同的內容。`doctor` 中有一行專門說明頁面監聽的位址，以及是否受密碼保護。
 
-**登入。** 不在本機的裝置會先看到登入頁。密碼正確後，裝置會取得一個工作階段 Cookie（HttpOnly、SameSite=Strict，經由 HTTPS 存取時帶有 Secure），有效期 7 天；點選頁面頂端的「登出」、變更密碼或 personagent 重新啟動後，工作階段即結束。每次輸錯密碼都會等待一秒；同一位址在 15 分鐘內輸錯 5 次，該位址將被暫停登入 15 分鐘。密碼以固定時間比較，不會寫入記錄檔，也不會顯示。頁面的介面只接受帶有頁面自身請求標頭的工作階段，並拒絕來自其他網站的請求（`Origin`、`Sec-Fetch-Site`）以及未獲允許的主機名稱，因此其他網頁無法利用該工作階段，也無法以自己的網域名稱存取頁面。
+**登入。** 不在本機的裝置會先看到登入頁。密碼正確後，裝置會取得一個工作階段 Cookie（HttpOnly、SameSite=Strict，經由 HTTPS 存取時帶有 Secure），有效期 7 天；點選側欄底部的「登出」、變更密碼或 personagent 重新啟動後，工作階段即結束。每次輸錯密碼都會等待一秒；同一位址在 15 分鐘內輸錯 5 次，該位址將被暫停登入 15 分鐘。密碼以固定時間比較，不會寫入記錄檔，也不會顯示。頁面的介面只接受帶有頁面自身請求標頭的工作階段，並拒絕來自其他網站的請求（`Origin`、`Sec-Fetch-Site`）以及未獲允許的主機名稱，因此其他網頁無法利用該工作階段，也無法以自己的網域名稱存取頁面。
 
 **本機不受影響。** 本機瀏覽器以帶有權杖的連結開啟頁面時，無須密碼。經由代理伺服器轉送的請求即使來自本機，也會視為其他裝置。
 
@@ -321,6 +323,8 @@ personagent service remove
 ```
 
 加上 `--dry-run` 只會顯示將寫入的檔案和將執行的指令，不會實際執行。服務會以目前安裝自帶的 Python 為此 personagent 資料夾執行 `personagent up`，失敗後自動重新啟動，並將輸出寫入 `<home>/runtime/desktop/service.log`，該檔案僅目前使用者可讀取。在 `up` 無法持續執行的情況下不會安裝服務：設定尚未完成（已設定為從其他裝置完成設定的頁面除外）、頁面允許其他裝置存取卻沒有密碼，或透過 uvx 執行（其副本是暫時的）。
+
+在 Linux 和 macOS 上，服務會沿用執行 `install` 時所在終端機的 `PATH`，因此能找到透過 `uvx` 或 `npx` 啟動的工具。如果之後在新的資料夾中安裝了這類程式，請重新執行 `personagent service install`。
 
 - **Linux：** systemd 使用者單元 `~/.config/systemd/user/personagent.service`（其他 personagent 資料夾會加上後綴），透過 `systemctl --user enable --now` 啟用。使用者服務會在使用者登出後停止，且只在登入時啟動，除非開啟了 lingering：`install` 會執行 `loginctl enable-linger`，若不被允許，則會顯示需要執行的 `sudo` 指令。開啟 lingering 後，服務會在開機時啟動。結束代碼 2（設定未完成、頁面沒有密碼、此 personagent 資料夾已有其他 personagent 在執行）不會觸發重新啟動。不提供系統層級的服務：使用者單元以你的身分執行，較為安全。
 - **macOS：** LaunchAgent `~/Library/LaunchAgents/com.github.wangkant.personagent.plist`，透過 `launchctl bootstrap gui/<uid>` 載入。它只在你登入期間執行，因此為他人提供服務的 Mac 請開啟自動登入。
@@ -481,7 +485,7 @@ AstrBot 位於 Docker 中或另一台主機上時，請參閱[使用手冊](guid
 
 ### 費用
 
-- **探測會產生費用。** `personagent doctor` 和 `/health/details` 會向角色實際呼叫的每個模型傳送一個很小的聊天請求：群組和私訊回覆、網路搜尋判斷、反應判斷（`REACT_LEARN_ENABLED` 開啟時）、自我審查（`EVAL_ENABLED` 開啟時）和視覺。設定了 `EMBEDDING_MODEL` 時還會傳送一次嵌入請求，設定了 `TAVILY_API_KEY` 時還會進行一次 Tavily 搜尋。`/health` 以及設定和學習紀錄檢查均為免費。
+- **探測會產生費用。** `personagent doctor` 和 `/health/details` 會依檢查的用途逐項傳送一個很小的聊天請求，而不是每個模型只傳送一次：私訊回覆、群組回覆、網路搜尋判斷和反應判斷（`REACT_LEARN_ENABLED` 開啟時）各傳送一次，使用同一個模型時也一樣。在預設設定下，每次執行會向 `LLM_MODEL` 傳送四次請求。使用免費模型時，這些請求會計入每日限額（OpenRouter 的免費模型為每天 50 次），且不計入下文的模型用量統計。學習判斷（`PROMOTE_JUDGE_ENABLED` 和 `PROMOTE_AUTO_ENABLED` 皆開啟時）和回覆複盤（`EVOLVE_AUTO_ENABLED` 開啟時）只有在先前的回覆、反應和學習檢查都沒有請求過同一個模型時，才會各自再傳送一次。自我審查（`EVAL_ENABLED` 開啟時）和已設定的視覺各傳送一次。設定了 `EMBEDDING_MODEL` 時還會傳送一次嵌入請求，設定了 `TAVILY_API_KEY` 時還會進行一次 Tavily 搜尋。`/health` 以及設定和學習紀錄檢查均為免費。
 - **模型用量會被統計。** 每次模型請求都按模型、按日統計，依據是服務方回傳的用量，服務方提供費用時一併記錄。`personagent doctor` 輸出今日與近 7 日的用量，本機頁面的「應用程式」頁面也顯示相同的資料。統計檔案在背景寫入，每分鐘最多一次，停止執行時再寫入一次。一次請求即一次模型呼叫，一則訊息通常會產生多次請求；「應用程式」頁面還會依用途列出今日的請求。強制結束程序可能遺失最後一分鐘的統計。
 - **學習與記憶。** 角色每次自行判斷學習項目時，呼叫一次 `PROMOTE_JUDGE_MODEL`，每隔 `PROMOTE_JUDGE_INTERVAL_S` 最多 `PROMOTE_JUDGE_BATCH` 次。記憶整理每處理一段聊天呼叫一次 `LLM_JUDGE_MODEL`，每個聊天每天最多 16 次，所有聊天合計每天不超過 `MEMORY_CALLS_PER_DAY`（40）次。設定 `PROMOTE_JUDGE_ENABLED=false` 和 `MEMORY_CALLS_PER_DAY=0` 即可分別關閉。
 - **`tools/` 中的腳本**各不相同，部分免費，部分會呼叫模型。[tools.zh-TW.md](tools.zh-TW.md) 的表格逐一註明。
@@ -495,11 +499,11 @@ AstrBot 位於 Docker 中或另一台主機上時，請參閱[使用手冊](guid
 這是[機器人未回覆](#機器人未回覆)的完整版，最常見的原因列於前面。本機頁面執行角色服務時，[動態](guide.zh-TW.md#動態)會顯示訊息是否送達、它為何沒有發言。在伺服器上，請查看服務記錄檔，學到的內容請以 `personagent learned` 檢視，記住的內容請以 `personagent memory` 檢視。
 
 1. **訊息未送達。** 在本機頁面確認平台顯示為「已連接」，並查看 `runtime/desktop/direct.log` 或 `astrbot.log`。QQ 官方機器人必須在群組中，它可收到哪些群組訊息由 QQ 決定。個人微信機器人無法接收群組訊息。在你自行執行的 AstrBot 中，請填寫外掛程式的 `groups`（私訊填寫 `dm_users`），使用 NapCat 時還須將 `aiocqhttp` 從 `excluded_platforms` 中移除。Satori 和 Matrix 聯結器在各自的 `.env` 中有獨立的允許清單，請參閱其 README。在此情況下，聊天不會出現在「動態」中。
-2. **角色服務未啟動。** `personagent run` 的啟動資訊會顯示 `agent: OFF`，並說明原因和解決方式。未設定 `LLM_API_KEY` 時，請在本機頁面新增金鑰（或設定 `LLM_API_KEY`）並重新啟動。`AGENT_ENABLED=false` 時，請在 `<home>/.env` 中改為 `true` 並重新啟動。在此之前，每個事件都會收到 `owned: false`，第一個事件會記錄一行內容相同的 ERROR。
+2. **角色服務未啟動。** `personagent run` 啟動資訊中的 `agent:` 一行會顯示 `OFF:`，後面是原因和解決方式。未設定 `LLM_API_KEY` 時，請在本機頁面新增金鑰（或設定 `LLM_API_KEY`）並重新啟動。`AGENT_ENABLED=false` 時，請在 `<home>/.env` 中改為 `true` 並重新啟動。在此之前，每個事件都會收到 `owned: false`，第一個事件會記錄一行內容相同的 ERROR。
 3. **AstrBot 內建的模型代為回覆。** 外掛程式已改用備用方式，原因是請求失敗、personagent 拒絕了此訊息（第 5 項），或角色服務未啟動（第 2 項）。AstrBot 的記錄檔會顯示 `refusing unsafe personagent_url`、`agent refused the request (403): <message>`（或其他狀態，請參閱下表）或 `timed out waiting for the agent`。`timeout_s` 必須涵蓋防彈跳時間和回合內的模型呼叫，還須計入訊息抵達時仍在思考的那一回合。無論群組或私訊，一個回合的所有模型呼叫共用 1.5 × `LLM_TIMEOUT_S`，因此請讓 3 × `LLM_TIMEOUT_S` 低於此值。其預設值（420）涵蓋角色服務的預設值（3 × 120 = 360 秒）。調高 `LLM_TIMEOUT_S` 時也須一併調高此值。
 4. **未點名它。** 在群組中，它會回應自己的名稱（`PERSONA_NAME`）或 @。其他情況下，它要等訊息累積足夠（`CHAT_TRIGGER_COUNT`，預設 30 則）才會考慮發言，且仍可能不發言。在其所在時區的 02:00 至 07:00，它大多不參與未點名它的聊天。時區由 `PERSONA_TZ_OFFSET_HOURS` 設定。留空時，`AGENT_LANG` 為 `zh` 或 `zh-TW` 時採用 UTC+8，其他語言採用本機時區。personagent 啟動後，在某個平台的第一則訊息到達起兩分鐘內，距傳送時已超過 10 分鐘才到達的群組訊息視為積壓訊息：只作為上下文保留，不予回覆，服務記錄檔會加以記錄。「動態」會顯示近期每個回合的原因。如需離線觀察相同的判斷，請執行 `personagent chat --trigger 4`。
 5. **personagent 本身的允許清單。** `ACCESS_GROUPS` 和 `ACCESS_DM_USERS` 在每種方式下均會生效，不帶前綴 ID 的 QQ 私訊還須來自管理員或列有項目。被攔下的訊息不會被接管，因此經由 AstrBot 時，其內建的模型可能會回覆。personagent 會對每個被拒絕的對話以 INFO 記錄一次，並註明拒絕它的設定。在 `ACCESS_APPROVAL_PLATFORMS` 列出的平台上，不在名單中的對話會改為等候核准：`personagent access` 會列出它，記錄檔中會寫有「waiting for the admin's approval」。
-6. **模型呼叫失敗。** 金鑰遭拒（401 或 403）或餘額耗盡（402 或配額用盡）時，會記錄一行 ERROR，註明服務商主機和應修改的設定。執行 `personagent doctor`，它會向每個模型介面傳送一個很小的請求並顯示狀態，也能找出錯誤的 `LLM_BASE_URL` 或 `LLM_MODEL`。主模型逾時或連線中斷，且 `LLM_FALLBACK_MODEL` 指定了不同的模型時，本次呼叫會立即改用備用模型，因此本回合仍能在時限內作答。服務方在正常回應中傳回的錯誤（如 OpenRouter 的上游故障）依相應的 HTTP 錯誤處理。模型無法使用期間，角色被點名時會傳送一句符合人設的簡短致歉，每個對話每五分鐘最多一次；「動態」會將這一回合標為「模型未作出回應」。
+6. **模型呼叫失敗。** 金鑰遭拒（401 或 403）或餘額耗盡（402 或配額用盡）時，會記錄一行 ERROR，註明服務商主機和應修改的設定。執行 `personagent doctor`，它會傳送幾個很小的請求（請參閱[費用](#費用)）並逐項顯示狀態，也能找出錯誤的 `LLM_BASE_URL` 或 `LLM_MODEL`。主模型逾時或連線中斷，且 `LLM_FALLBACK_MODEL` 指定了不同的模型時，本次呼叫會立即改用備用模型，因此本回合仍能在時限內作答。服務方在正常回應中傳回的錯誤（如 OpenRouter 的上游故障）依相應的 HTTP 錯誤處理。模型無法使用期間，角色被點名時會傳送一句符合人設的簡短致歉，每個對話每五分鐘最多一次；「動態」會將這一回合標為「模型未作出回應」。
 7. **設定名稱有誤。** 啟動記錄檔和 `personagent doctor` 會列出 `.env.example` 無法識別的所有鍵，以及任何以 `#` 開頭的值。
 8. **`.env` 含有 BOM。** 第一項設定的名稱帶有 BOM，因此程式無法讀取該設定。啟動時和 `personagent doctor` 都會回報此問題。請將檔案重新儲存為不含 BOM 的 UTF-8。
 9. **使用 NapCat 時 `QQ_BOT_ID` 未設定或有誤。** 經由 AstrBot 時 @ 仍然有效，但補回遺漏的 @ 需要依靠它比對。在 OneBot 直連入口上，@ 永遠無法被識別：機器人正常啟動，不記錄任何內容，也從不回應。`QQ_BOT_ID` 為空但設定了其他 QQ 設定時，`personagent doctor` 會發出警告。QQ 官方機器人不使用此設定。

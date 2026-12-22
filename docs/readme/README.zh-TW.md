@@ -93,7 +93,7 @@ personagent 在你自己的電腦上執行，儲存的所有內容都留在本�
 <tr>
 <td width="220" valign="top"><strong>在你需要的地方執行</strong></td>
 <td valign="top">
-可以在你自己的電腦上以視窗執行，也可以在伺服器、NAS 或 Docker 中執行，並以 `personagent service install` 保持執行。<br>
+可以在你自己的電腦上以視窗執行，也可以在伺服器、NAS 或 Docker 中執行，並以 <code>personagent service install</code> 保持執行。<br>
 設定頁面密碼後，同一個頁面也能從手機或另一台電腦登入開啟。
 </td>
 </tr>
@@ -119,9 +119,11 @@ curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.s
 
 安裝程式自備 Python，會安裝 personagent 並將其開啟；在 Windows 上還會在桌面新增圖示。PyPI 或 GitHub 連線緩慢時，安裝程式會自動改用中國大陸的鏡像站。再次執行同一行指令即可更新 personagent。
 
-若已安裝 Python 3.10 或更新版本，也可以執行 `python -m pip install personagent`，再執行 `personagent`；若已安裝 [uv](https://docs.astral.sh/uv/)，`uvx personagent` 無須另行安裝即可執行。在 Windows 上，也可以下載原始碼 ZIP，再按兩下 `start.bat`；電腦上沒有 Python 時，它也會一併取得。
+若已安裝 Python 3.10 或更新版本，也可以執行 `python -m pip install personagent`，再執行 `personagent`；若已安裝 [uv](https://docs.astral.sh/uv/)，`uvx personagent` 無須另行安裝即可執行。在 macOS 和 Linux 上，指令通常是 `python3`；若 pip 以 `externally-managed-environment` 拒絕安裝，請改用 `uvx personagent`、`uv tool install personagent` 或 `pipx install personagent`。在 Windows 上，也可以下載原始碼 ZIP，再按兩下 `start.bat`；電腦上沒有 Python 時，它也會一併取得。
 
-在 Windows 上，它會在獨立的視窗中開啟；在 macOS 和 Linux 上則在瀏覽器中開啟。點選「透過 OpenRouter 登入」並在瀏覽器中核准，或貼上模型 API 金鑰，再點選「驗證並開始聊天」。預設選取的 OpenRouter 免費模型同樣需要帳號或金鑰，兩者都無須付費。`personagent demo` 無須金鑰，會播放三段預先編寫的場景。[入門指南](https://github.com/wangkant/personagent/blob/main/docs/start.zh-TW.md)逐一說明了頁面中的各個畫面。
+在 Windows 上，它會在獨立的視窗中開啟；在 macOS 和 Linux 上則在瀏覽器中開啟。首次開啟時，頁面分三個步驟詢問頁面語言、角色和模型。在最後一步點選「透過 OpenRouter 登入」並在瀏覽器中核准，或貼上模型 API 金鑰，再點選「驗證並開始聊天」。預設選取的 OpenRouter 免費模型同樣需要帳號或金鑰，兩者都無須付費。`personagent demo` 無須金鑰，會播放三段預先編寫的場景。[入門指南](https://github.com/wangkant/personagent/blob/main/docs/start.zh-TW.md)逐一說明了頁面中的各個畫面。
+
+也可以不開啟頁面，直接在終端機中完成設定和試用。`personagent init --terminal` 會在終端機中逐項詢問設定。`personagent chat` 是與角色的演練聊天，預設為模擬群組，加上 `--dm` 則為一對一；其中學到的內容與實際的聊天分開存放。出現問題時，`personagent doctor` 會檢查各項設定。未安裝時，請在每行指令前加上 `uvx`。所有指令請見使用手冊的[終端機指令](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-TW.md#終端機指令)。
 
 personagent 本身免費。費用支付給你選擇的模型服務，依該服務的價格計算。一則訊息可能產生不只一次模型請求：除了回覆本身，角色有時還會判斷是否在群組中發言、評估回覆得到的反應，或整理記憶。OpenRouter 的免費模型每天可請求 50 次，部分免費服務商會保留收到的內容；Ollama 在你自己的電腦上執行模型，不需要金鑰。
 
@@ -149,7 +151,7 @@ PAGE_HOST=0.0.0.0 personagent up      # 啟動服務、已連接的平台和頁�
 personagent service install           # 重新開機後自動執行（Linux、macOS）
 ```
 
-在任一裝置上開啟 `http://<伺服器位址>:8090/`，並以頁面密碼登入。沒有密碼時，頁面不會在本機以外的位址監聽。未加密的 HTTP 會讓密碼暴露在所經過的網路上，因此在家用網路以外，請使用 SSH 通道、Tailscale 或啟用 HTTPS 的反向代理伺服器。使用 Docker 時，在儲存庫的複本中執行 `docker compose up -d` 即可建置並啟動，`docker compose logs` 會顯示首次啟動時產生的密碼；每次發布都會將映像檔推送至 `ghcr.io/wangkant/personagent`。各步驟請見[部署教學](https://github.com/wangkant/personagent/blob/main/docs/deploy.zh-TW.md#在伺服器nas-或-docker-中執行)。
+在任一裝置上開啟 `http://<伺服器位址>:8090/`，並以頁面密碼登入。沒有密碼時，頁面不會在本機以外的位址監聽。未加密的 HTTP 會讓密碼暴露在所經過的網路上，因此在家用網路以外，請使用 SSH 通道、Tailscale 或啟用 HTTPS 的反向代理伺服器。使用 Docker 時，在儲存庫的複本中執行 `docker compose up -d` 會拉取已發布的映像檔並啟動（改用 `docker compose up -d --build` 則從複本建置），`docker compose logs` 會顯示首次啟動時產生的密碼；每次發布都會將映像檔推送至 `ghcr.io/wangkant/personagent`。各步驟請見[部署教學](https://github.com/wangkant/personagent/blob/main/docs/deploy.zh-TW.md#在伺服器nas-或-docker-中執行)。
 
 ## 程式設計助理
 
@@ -171,7 +173,9 @@ personagent connect dsh
 
 ## 更新與解除安裝
 
-PyPI 上有新版本時，頁面會顯示提示和對應的更新指令。以 pip 安裝時，指令為 `python -m pip install -U personagent`。對於大多數安裝方式，頁面「應用程式」檢視中的「更新並重新開啟」可代為執行。設定、角色、學到的內容和已連接的平台都會保留。如需解除安裝，請依照使用手冊中的[解除安裝 personagent](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-TW.md#解除安裝-personagent)操作。
+PyPI 上有新版本時，頁面會顯示提示，並列出與你的安裝方式對應的更新指令；在終端機中，`personagent doctor` 也會顯示這行指令。以 pip 安裝時，指令為 `python -m pip install -U personagent`；使用 uvx 時並未安裝任何東西，執行 `uvx personagent@latest` 即可啟動新版本。其他安裝方式的更新指令請見使用手冊的[各安裝方式的更新與解除安裝](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-TW.md#各安裝方式的更新與解除安裝)。對於大多數安裝方式，頁面「應用程式」檢視中的「更新並重新開啟」可代為執行。設定、角色、學到的內容和已連接的平台都會保留。
+
+這些內容都存放在 personagent 資料夾中，與程式本身分開。personagent 資料夾是 `~/personagent`（Windows 上為 `C:\Users\你的使用者名稱\personagent`），以下情況除外：從原始碼 ZIP 或複本執行時，就是該資料夾本身；在已包含 `.env` 和 `persona.txt` 的資料夾中啟動時，使用該資料夾；以 `--home` 或 `AGENT_HOME` 指定時，使用指定的資料夾。使用 Docker 時，它是 `personagent-data` 磁碟區。頁面「應用程式」檢視中的「你的資料」會顯示這個資料夾的路徑，並可直接開啟。如需解除安裝，請依照使用手冊中的[解除安裝 personagent](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-TW.md#解除安裝-personagent)操作。
 
 ## 隱私
 
@@ -184,6 +188,18 @@ personagent 儲存的所有內容都位於你自己電腦上的一個 personagen
 - [聯結器協定](https://github.com/wangkant/personagent/blob/main/docs/connectors.zh-TW.md)：供自行撰寫聯結器的開發者參考。
 - [工具腳本](https://github.com/wangkant/personagent/blob/main/docs/tools.zh-TW.md)：`tools/` 中的腳本，從複製的原始碼執行時使用。
 - [更新紀錄](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md)（英文） · [貢獻指南](https://github.com/wangkant/personagent/blob/main/.github/CONTRIBUTING.md)（英文） · [安全性政策](https://github.com/wangkant/personagent/blob/main/.github/SECURITY.md)（英文） · [免責宣告](https://github.com/wangkant/personagent/blob/main/docs/DISCLAIMER.zh-TW.md)
+
+## 說明與意見回饋
+
+歡迎回報問題、提問和提出想法，再小的也歡迎。每一類都有對應的表單：請[建立新的 issue](https://github.com/wangkant/personagent/issues/new/choose)，再選擇合適的一種。表單為英文。
+
+- 功能無法正常運作：選「Bug report」。請寫明版本（`personagent --version`）、安裝方式，並附上 `personagent doctor` 的輸出。未安裝時，請在這兩行指令前加上 `uvx`。
+- 角色說錯了話：選「Persona report」。請附上回覆之前的幾則訊息、回覆本身，以及它原本該怎麼說。
+- 有想法，或希望新增某項功能：選「Feature request」，每個 issue 只寫一項。
+- 有疑問：選「Question」。
+- 安全性問題：請透過[安全性公告表單](https://github.com/wangkant/personagent/security/advisories/new)私下回報，不要發在公開的 issue 中。
+
+issue 中請勿包含 API 金鑰和權杖，貼上的內容請先改掉其中的姓名和帳號。提交 Bug report 之前，可以先在頁面「應用程式」檢視中點選「開始檢查」（在終端機中則執行 `personagent doctor`），並查看使用手冊的[常見問題](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-TW.md#常見問題)，通常就能找到原因；機器人沒有回應時，請對照[機器人未回覆](https://github.com/wangkant/personagent/blob/main/docs/deploy.zh-TW.md#機器人未回覆)逐項檢查。[SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md)（英文）也列出了同樣的管道。
 
 ## 授權條款
 

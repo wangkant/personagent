@@ -6,18 +6,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A place to ask, report and suggest.** The README has a "Help and feedback" section in all ten languages, and the issue chooser has four forms: Bug report, Persona report, Feature request and Question, beside Discussions. `SUPPORT.md` says what to check first and which form is for what, the contributing guide welcomes suggestions and describes a small first contribution, and the security policy covers the page from another device, approval of new chats, MCP tools and the OpenAI-compatible API.
+- **The terminal says where to turn.** `personagent --help` and `personagent doctor` end with the link to the guide's troubleshooting and the link for problems, questions and ideas. `personagent help`, `personagent help <command>` and `personagent version` are answered.
+- **`personagent doctor` says what produced it.** Under the title it prints the personagent version, the Python version, the system, how this copy was installed, and where the home and its `.env` are, with your own folder written as `~` there and in the commands it suggests, so the output can be pasted into a report. `doctor --json` carries the same as `version`, `python`, `platform`, `install`, `home` and `env_file`. No key or setting value is printed.
+- **`personagent chat` reports a new version.** It prints the same notice as `personagent up`, with the command for this installation, and asks PyPI at most once a day in the background unless `UPDATE_CHECK_ENABLED=false`.
+- **The App view links the guide and the places to ask.** At its top, **Guide**, **Report a problem or suggest something** and **Discussions** open the guide, the issue forms and the discussions on GitHub.
+- **The health check's result can be copied.** **Copy result** copies it as text to paste into a report, with the version, the system and how this copy was installed, and with your user folder written as `~`.
+
 ### Changed
 
 - **The licence is now Apache 2.0.** personagent is free to use, change and share, for commercial purposes too. The connectors under `integrations/` stay under the MIT License, and the three character portraits stay under CC BY-NC-SA 4.0, which does not allow commercial use. Versions 1.4.1 to 1.5.0 were released under the PolyForm Noncommercial License 1.0.0 and copies of them stay under it. A `NOTICE` file names the parts and their licences.
+- **The local page has a new look.** Settings stand in boxes, fields have an edge that turns blue while you type in them, and the greys are cooler. It replaces the white page without boxes that came before.
+- **The sidebar is in a new order, and Quit is at its foot.** The character is at the top, with its state under its name, and opens the chat. **App**, **Character & settings**, **Quit** (**Sign out** on another device) and the version number are at the bottom. Quit and the state were at the top right before. The sidebar shows only icons in a narrow window or when you close the sidebar.
+- **New chat and Forget this page's chats are in the ⋯ menu** at the top right of the chat. **Memory commands** is in the message box.
+- **Character & settings shows one section at a time:** Model, Character, More features, Tools and Advanced settings. The character's name, personality and language, the Persona box, the character card and the lorebook are under Character; the model's name and address are under Model.
+- **The first run is three steps:** the page's language, the character and the model. **All settings** leaves them for the whole page.
+- **`/reset` in `personagent chat` asks first.** Typed at a terminal, it says what it deletes and waits for a second `/reset`. Piped input is unchanged.
+- **The terminal chat's banner names `--dm` and `--name`,** and says so when a name longer than 8 characters is shortened for the character. A message over 1000 characters is answered with a note that only the first 1000 were read.
+- **`personagent chat` and `personagent demo` follow the system language before setup.** Their messages use `AGENT_LANG`, else the system's language, as the rest of the command line does. Without a key they name `personagent init --terminal`, which asks in the terminal; before, they named the command that opens the page.
+- **A group turn in `personagent chat` ends after one and a half `LLM_TIMEOUT_S`,** as the live character's does, and `...` shows that a slow reply is awaited; before, a model that hung could leave the screen blank for about six minutes.
+- **The guide covers every way of installing.** It gives the update and uninstall command and the home folder for each route, says what to remove on macOS, Linux and Docker, and explains a failing model call under Troubleshooting. The deployment guide says what a health check costs.
 
 ### Fixed
 
+- **You can leave the chat while a reply is on its way.** The other views open and the reply is in the chat when you return; before, the page asked you to wait.
+- **The page says why a reply failed.** A refused key and a used-up limit each have their own sentence in the chat; before, every failure read the same.
+- **A lost connection to the app is said as such on the page.** Saving or sending after personagent was closed says that the connection was lost and to open it again; before, it read "The operation did not complete. Try again."
 - **Replies a model sent in another shape are no longer lost.** A reply that arrives as a list of parts, after a `<think>` block, as a list of lines, or as one text under a key such as `response` is read; before, the character said nothing. An object whose only text sits under any other key is still dropped. The tidy-up of memory reads a JSON object wrapped in prose.
 - **Each provider is asked in its own spelling.** Thinking is switched off with `enable_thinking` on the Qwen-family hosts and with `reasoning_effort` where that is the control. A refusal of JSON mode (including OpenRouter's 404), of a fixed temperature or of an effort level is learned and the call repeated without it. A 429 that says the balance is gone is reported as a billing problem, and a conversation too long for the model has its own message.
 - **Web search finds more and names its source.** The keyless search asks in the region of the chat's language, asks again across a fixed list of engines when an answer is empty, stays within 20 seconds, and also runs when Tavily fails. Every result keeps its address.
 - **A lookup that failed is said, not hidden.** A search that found nothing and a tool that failed or was refused now leave a short line for the reply, and the character says it could not check instead of answering as if it knew. Tool arguments sent as an object are read.
 - **ID numbers, card numbers, passwords and one-time codes are never saved as notes.** A Chinese ID number with a correct check digit, a card number that passes the Luhn check, or a password or code word followed by its value is refused by every path that keeps a note, and the person who asked is told so in their chat language. Order numbers, phone numbers and group ids are kept as before. The chat log still holds the line as typed.
 - **A tool its MCP server marks destructive cannot be opened to anyone.** It is offered only on the admin's turns, even where an older `mcp.json` says anyone. Tools without that mark behave as before.
+- **`personagent chat` names the cause when a reply fails.** The error line carries the model service's own reason. An empty balance, OpenRouter's daily free limit, a model that is too slow and an empty answer each have their own sentence; before, they read "check LLM_API_KEY", "wait a moment", "could not reach the model provider" and "the model chose PASS". A fault in personagent itself says so, keeps its traceback in `runtime/trial/chat-error.log` and names where to report it.
+- **The prompt of `personagent chat` edits lines on macOS and Linux.** The arrow keys move the cursor and recall earlier lines, and a long paste arrives whole; before, the arrows typed escape codes into the message.
+- **Ctrl+C in `personagent chat` leaves with the goodbye line.** On macOS and Linux the first Ctrl+C at the prompt seemed to do nothing and the next line ended the chat without a word.
+- **Slash commands are read by their first word, in any case.** `/help me` and `/Quit` work.
+- **A SOCKS proxy no longer breaks every model call.** personagent installs httpx with its SOCKS support, so `ALL_PROXY=socks5://...` works; before, setup and `personagent doctor` passed and every message failed.
+- **A model on this computer is asked directly.** Ollama, LM Studio and any other model or embedding address on this computer that starts with `http://` is reached without the proxy set for the internet, as setup and `personagent doctor` already reached it.
+- **A web page where the model should be is said plainly.** When `LLM_BASE_URL` answers with a page (a wrong address, a network's sign-in page), the call is not repeated, `personagent chat` says to check the address and the network, and the page no longer shows the model as reachable.
+- **A damaged or wrongly saved file is one sentence, not a traceback.** `personagent chat` names a damaged `persona.card.json` or trial file, a card saved with a BOM loads, and every command, and the dialog of the desktop icon, says when `.env` is not saved as UTF-8.
+- **An empty balance is no longer something to wait out.** When a service answers HTTP 402, `doctor` says to top the account up or use another key, and the page's health check files it under the account's limit.
+- **Messages link the deployment guide instead of naming `docs/deploy.md`,** which an installed copy does not have, and `doctor`'s hints spell the command as this install runs it, such as `uvx personagent ...`.
+- **`personagent start` on Linux without a display opens no browser.** It prints the link and names `personagent up --page`. `--browser` still opens one.
+- **`personagent run` no longer exits 0 when the service failed to start.** It exits 3, so a service manager starts it again. A refused start still exits 2.
+- **A service finds the programs your tools need.** `personagent service install` writes the PATH of the terminal it is run from into the systemd unit and the LaunchAgent, so a tool started with `uvx` or `npx` is found. When PATH changes, run it again; on Linux too it now restarts a running service.
+- **After an update on macOS and Linux the reopened app leaves a log** in `runtime/desktop/app.log`, and a start that failed without a terminal says where to report it.
+- **Saving a card or a backup finds Desktop and Documents on a Linux desktop in any language,** read from `user-dirs.dirs`.
+- **Updates find uv where the installer put it,** and the installers no longer run an old uv they had just rejected. A failed install ends with the manual way and the address for reporting it.
+- **Setup's key test reads the answer.** An address that answers with a web page (a wrong Base URL, a network's sign-in page), with something unreadable or with an error inside a normal answer no longer gets "It works."; setup says what came back and what to check. `personagent doctor` says it in the same words, where it printed `JSONDecodeError` on every row.
+- **Gemini's errors are read for what they are.** A wrong key is reported as the key; before, `personagent chat` pointed at the model name and the address. The free tier's limit per minute is a limit to wait out, so the call is repeated or goes to the fallback model; before, it was handled as an account problem.
+- **`personagent chat --dm` says when the model sent nothing,** as the group chat does; before, it read "stays quiet: no usable reply came back". A chat in which nothing was said is no longer taken for an earlier session.
+- **Leaving the first setup at the model or key step keeps the language you chose;** the commands after it were in English.
+- **The new-version notice names your home.** Under `uvx`, the command it prints includes `--home` when you use a folder other than the usual one, so the copied command opens the same character.
+- **`personagent service remove` says when no service is installed.** Before, it reported one as removed.
 
 ## [1.5.0] — 2026-11-16
 

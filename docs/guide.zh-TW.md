@@ -6,7 +6,7 @@
 
 ## 目錄
 
-- [安裝和 personagent 資料夾](#安裝和-personagent-資料夾)
+- [安裝和 personagent 資料夾](#安裝和-personagent-資料夾)：[各安裝方式的更新與解除安裝](#各安裝方式的更新與解除安裝)
 - [本機頁面](#本機頁面)：[進階設定](#進階設定) · [「應用程式」頁面](#應用程式頁面)
 - [先看示範](#先看示範)
 - [終端機指令](#終端機指令)：[設定](#在終端機中設定) · [連接平台](#在終端機中連接平台) · [聊天](#在終端機中聊天) · [只啟動服務](#只啟動服務)
@@ -37,6 +37,7 @@ personagent
 
 | 方式 | 指令 |
 |---|---|
+| 一行安裝指令，無須事先安裝 Python | Windows 上在 PowerShell 中執行 `irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 \| iex`；macOS 和 Linux 上執行 `curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh \| sh`。它會下載 uv，並以 `uv tool install` 安裝 personagent，詳見[入門指南](start.zh-TW.md#開啟應用程式) |
 | 不安裝，直接執行 | `uvx personagent`（`uvx` 隨 [uv](https://docs.astral.sh/uv/) 提供，uv 會自動下載適用的 Python） |
 | 安裝為常駐的 `personagent` 指令 | `uv tool install personagent` 或 `pipx install personagent` |
 | Windows，使用原始碼 ZIP | 解壓縮後按兩下 `start.bat` |
@@ -47,36 +48,63 @@ personagent
 **personagent 資料夾**存放設定（`.env`）、人設（`persona.txt`）、學到的內容（`runtime/`）和聊天平台（`platforms/`）。`platforms/` 中包含託管的 AstrBot 和 `direct.json`，後者儲存 personagent 直接連線之平台的憑證。personagent 依下列順序選用第一個符合條件的資料夾：
 
 1. 以 `--home 目錄` 或環境變數 `AGENT_HOME` 指定的資料夾。`--home` 可置於指令之前或之後，例如 `personagent chat --home D:\bot`。使用後，之後的每個指令都須指定同一個目錄。
-2. 從原始碼執行時，為儲存庫本身。
+2. 從原始碼執行時，為儲存庫本身；解壓縮原始碼 ZIP 後執行時，為解壓縮出的資料夾。
 3. 目前的資料夾，前提是其中同時有 `.env` 和 `persona.txt`。
-4. 使用者目錄下的 `personagent` 資料夾（Windows 上為 `C:\Users\你的使用者名稱\personagent`），於首次設定時建立。
+4. 使用者目錄下的 `personagent` 資料夾，即 `~/personagent`，於首次設定時建立。Windows 上為 `C:\Users\你的使用者名稱\personagent`，macOS 上為 `/Users/你的使用者名稱/personagent`，Linux 上為 `/home/你的使用者名稱/personagent`。
+
+要確認目前使用的是哪個資料夾，可在本機頁面開啟「應用程式」：「你的資料」會顯示其路徑，並可直接開啟。在終端機中，`personagent doctor` 會在開頭輸出 personagent 資料夾（使用者目錄寫成 `~`），`personagent run` 啟動時也會輸出，`personagent chat` 會輸出其中 `runtime/trial/` 的路徑。
 
 以同一份安裝執行多個角色時，請為每個角色分別指定一個 personagent 資料夾。
 
 下文的指令均寫作 `personagent ...`。未安裝時，請在前面加上 `uvx`。從原始碼執行時請改用 `.venv/bin/python -m persona_agent ...`（Windows 上為 `.venv\Scripts\python.exe -m persona_agent ...`），效果相同。
 
+### 各安裝方式的更新與解除安裝
+
+PyPI 上有新版本時，頁面、`personagent up` 和 `personagent doctor` 會提供適用於目前安裝方式的更新指令，1.5.0 之後的版本中 `personagent chat` 也會提供。更新前請先結束 personagent。更新和解除安裝程式都不會變更 personagent 資料夾，但原始碼 ZIP 和 Git 複製例外：程式所在的資料夾同時也是 personagent 資料夾。
+
+| 安裝方式 | 更新 | 解除安裝程式 | personagent 資料夾（未另行指定時） |
+|---|---|---|---|
+| 一行安裝指令，或 `uv tool install` | 再次執行安裝指令，或執行 `uv tool upgrade personagent` | `uv tool uninstall personagent` | `~/personagent` |
+| `pipx install` | `pipx upgrade personagent` | `pipx uninstall personagent` | `~/personagent` |
+| `python -m pip install` | `python -m pip install -U personagent` | `python -m pip uninstall personagent` | `~/personagent` |
+| `uvx`（不安裝任何內容） | `uvx personagent@latest` | 無須解除安裝 | `~/personagent` |
+| 原始碼 ZIP | 從[發布頁面](https://github.com/wangkant/personagent/releases)下載新版原始碼，手動取代程式檔案，並保留資料夾中你自己的檔案 | 刪除該資料夾，personagent 資料夾也隨之刪除 | 解壓縮出的資料夾 |
+| Git 複製 | `git pull`，然後再次執行 `.venv/bin/python -m pip install -e .` | 刪除該資料夾，personagent 資料夾也隨之刪除 | 儲存庫本身 |
+| [Docker](deploy.zh-TW.md#docker) | `docker compose pull && docker compose up -d` | `docker compose down` | 磁碟區 `personagent-data`，即容器內的 `/data` |
+
+使用 uvx 時，直接執行 `uvx personagent` 會繼續啟動 uv 先前下載的版本。加上 `@latest` 才會取得最新版本，例如 `uvx personagent@latest chat`。執行 `uv tool install personagent` 可安裝為常駐指令，並沿用同一個 personagent 資料夾。
+
+大多數安裝方式都可以在「應用程式」頁面直接安裝更新，請參閱[版本與更新](#版本與更新)。其他需要清理的項目請參閱[解除安裝 personagent](#解除安裝-personagent)。
+
 ## 本機頁面
 
-`personagent`（或 `personagent start`）會啟動一個僅限本機存取的頁面。在 Windows 上，頁面會在獨立的視窗中開啟；在 macOS 和 Linux 上則在瀏覽器中開啟，執行 `pip install "personagent[app]"` 安裝 [pywebview](https://pywebview.flowrl.com/) 之後也可以在視窗中開啟（Linux 上會一併安裝 Qt）。頁面共有六個檢視，在側欄中依序為：
+`personagent`（或 `personagent start`）會啟動一個僅限本機存取的頁面。在 Windows 上，頁面會在獨立的視窗中開啟；在 macOS 和 Linux 上則在瀏覽器中開啟，透過選用相依套件 `app` 安裝 [pywebview](https://pywebview.flowrl.com/) 之後也可以在視窗中開啟（Linux 上會一併安裝 Qt）。安裝該選用相依套件的指令取決於 personagent 的安裝方式：
 
-- 「開始聊天」：在頁面上與角色一對一聊天。回覆你的，就是為各個聊天平台服務的同一個 agent。在此對話中，你的身分是管理員。角色傳送的貼圖和圖片會顯示在對話中；已不再儲存的圖片，其位置會顯示一則簡短說明。角色在回覆之後傳送的訊息，例如回覆期間所傳記憶指令的答覆，或角色主動發起的訊息，會在「開始聊天」檢視開啟時於數秒內顯示。這兩類內容都會保留在對話紀錄中。模型未作出回應時，頁面會在回覆的位置說明此一情況，並提供「重新傳送」。訊息輸入框下方的「記憶指令」列出全部[記憶指令](#教導角色)，點選其中一條即可填入輸入框。「清除本頁面的聊天記憶」會清除角色在本次對話及本頁面先前對話中記住的全部內容，並開始新的對話；角色在已連接平台的聊天中記住的內容予以保留，此操作無法復原。此功能需要[「動態」](#動態)所用的資料。「新對話」會開始新的對話，角色記住的內容仍然保留。
+- 一行安裝指令或 `uv tool install`：`uv tool install --python 3.12 "personagent[app]"`。一行安裝指令安裝的 personagent 不含該選用相依套件，因此再次執行安裝指令之後，須重新執行這個指令。
+- pipx：`pipx inject personagent pywebview`，在 Linux 上為 `pipx inject personagent "pywebview[qt]"`。
+- pip：`python -m pip install "personagent[app]"`。
+- uvx：以 `uvx --from "personagent[app]" personagent` 啟動。
+
+頁面共有六個檢視，都從側欄開啟。最上方是角色，名稱下方顯示其狀態，點選即進入「開始聊天」。「應用程式」「角色與設定」「結束」和版本號位於側欄底部。視窗較窄時，或以側欄頂端的按鈕收合後，側欄只顯示圖示。各檢視如下：
+
+- 「開始聊天」：在頁面上與角色一對一聊天。回覆你的，就是為各個聊天平台服務的同一個 agent。在此對話中，你的身分是管理員。角色傳送的貼圖和圖片會顯示在對話中；已不再儲存的圖片，其位置會顯示一則簡短說明。角色在回覆之後傳送的訊息，例如回覆期間所傳記憶指令的答覆，或角色主動發起的訊息，會在「開始聊天」檢視開啟時於數秒內顯示。這兩類內容都會保留在對話紀錄中。模型未作出回應時，頁面會在回覆的位置說明此一情況，金鑰遭拒或達到用量限制時還會說明原因，並提供「重新傳送」。訊息輸入框中的「記憶指令」列出全部[記憶指令](#教導角色)，點選其中一條即可填入輸入框。右上角「⋯」選單中的「清除本頁面的聊天記憶」會清除角色在本次對話及本頁面先前對話中記住的全部內容，並開始新的對話；角色在已連接平台的聊天中記住的內容予以保留，此操作無法復原。此功能需要[「動態」](#動態)所用的資料。同一選單中的「新對話」會開始新的對話，角色記住的內容仍然保留。
 - 「動態」：角色所在的群組與私訊、近期的發言、記住的內容，以及學到的內容，請參閱[動態](#動態)。
 - 「連接平台」：將角色接入 QQ、微信、Telegram、Discord 和其他平台，請參閱[接進聊天平台](#接入聊天平台)。頁面底部的「程式設計助理」用於將角色串接至本機上的[程式設計助理](#程式設計助理)。
-- 「角色與設定」：選擇模型服務（OpenRouter、DeepSeek、矽基流動、阿里雲百鍊、智譜 GLM、月之暗面 Kimi、火山方舟、OpenAI、Google Gemini、Ollama，或其他相容 OpenAI 介面的服務），填寫 API 金鑰，再選定名稱和現成的個性。點選「驗證並開始聊天」時，頁面會先以一個很小的請求測試金鑰，測試通過才儲存。選擇 OpenRouter 時，也可以改用「透過 OpenRouter 登入」取得金鑰：瀏覽器會顯示 OpenRouter 的核准頁面，OpenRouter 再將瀏覽器導回本機頁面自己的位址（`http://localhost:<port>/signin/openrouter`），personagent 會以一次性代碼換取金鑰，以同樣方式測試，並與表單的其他內容一併儲存。金鑰從不經過頁面本身。金鑰可用之後，模型名稱欄位會提供該服務列出的模型（以已儲存的金鑰從 `<API 位址>/models` 讀取，保留五分鐘）；不提供清單的服務則維持原樣。設定完成後，「人設」欄位中顯示的就是 `persona.txt`；點選「儲存人設」會以新內容重新啟動 agent，已學到的內容予以保留。在「更多功能」中可以開啟網路搜尋（預設使用免費的 DuckDuckGo，也可以填寫 Tavily 的金鑰）、辨識圖片，以及在選定的平台上偶爾主動發言。其下方的「工具」可新增 [MCP 伺服器提供的工具](#工具)。再往下是[進階設定](#進階設定)。
 - 「演練」：播放預先編寫的示範，並提供一個模擬群組，請參閱[先看示範](#先看示範)。
 - 「應用程式」：檢查角色所依賴的服務，並提供執行紀錄、背景執行、版本更新與資料管理，請參閱[「應用程式」頁面](#應用程式頁面)。
+- 「角色與設定」：選擇模型服務（OpenRouter、DeepSeek、矽基流動、阿里雲百鍊、智譜 GLM、月之暗面 Kimi、火山方舟、OpenAI、Google Gemini、Ollama，或其他相容 OpenAI 介面的服務），填寫 API 金鑰，再選定名稱和現成的個性。點選「驗證並開始聊天」時，頁面會先以一個很小的請求測試金鑰，測試通過才儲存。選擇 OpenRouter 時，也可以改用「透過 OpenRouter 登入」取得金鑰：瀏覽器會顯示 OpenRouter 的核准頁面，OpenRouter 再將瀏覽器導回本機頁面自己的位址（`http://localhost:<port>/signin/openrouter`），personagent 會以一次性代碼換取金鑰，以同樣方式測試，並與表單的其他內容一併儲存。金鑰從不經過頁面本身。金鑰可用之後，模型名稱欄位會提供該服務列出的模型（以已儲存的金鑰從 `<API 位址>/models` 讀取，保留五分鐘）；不提供清單的服務則維持原樣。設定完成後，這裡分為五個部分，每次顯示一個：「模型」「角色」「更多功能」「工具」和「進階設定」。「角色」部分的「人設」欄位中顯示的就是 `persona.txt`；點選「儲存人設」會以新內容重新啟動 agent，已學到的內容予以保留。在「更多功能」中可以開啟網路搜尋（預設使用免費的 DuckDuckGo，也可以填寫 Tavily 的金鑰）、辨識圖片，以及在選定的平台上偶爾主動發言。「工具」可新增 [MCP 伺服器提供的工具](#工具)。最後一個部分是[進階設定](#進階設定)。
 
-「演練」與「應用程式」在設定模型之前即可開啟。連接第一個平台之前，「開始聊天」上方會顯示「開始使用」提示。
+首次開啟時，頁面還沒有側欄，會依序詢問三項：頁面的顯示語言、角色和模型。點選「全部設定」可離開這三個步驟，進入完整頁面，其中「演練」與「應用程式」在設定模型之前即可開啟。連接第一個平台之前，「開始聊天」中會顯示「開始使用」提示。
 
 再次執行 `personagent` 會將已開啟的頁面移至最前方。加上 `--browser` 會改以瀏覽器開啟而不使用視窗，加上 `--no-browser` 則只輸出連結，不開啟任何內容。在 Windows 上，`personagent shortcut` 會在桌面和「開始」功能表中新增圖示，點選即可開啟視窗，不會顯示終端機；`personagent shortcut --remove` 會移除該圖示。「應用程式」頁面也提供相同的操作。
 
-PyPI 上有新版本時，「開始聊天」頁面會顯示提示，並提供適用於目前安裝方式的更新指令，涵蓋 pip、uvx、uv tool、pipx 和 Git 複製；以解壓縮原始碼 ZIP 方式安裝時，提示中提供的是發布頁面連結。終端機也會輸出相同的指令。關閉提示後，同一版本不會再次顯示，點選版本號下方的「新版本 N」可以重新開啟。`personagent up` 和 `personagent doctor` 也會提醒。頁面和 `up` 在背景檢查，每天最多存取 pypi.org 一次；`doctor` 則在上次結果已超過一天時立即檢查。設定 `UPDATE_CHECK_ENABLED=false` 即可關閉檢查。「應用程式」頁面也可以直接安裝更新，請參閱[版本與更新](#版本與更新)。
+PyPI 上有新版本時，「開始聊天」頁面會顯示提示，並提供適用於目前安裝方式的更新指令，涵蓋一行安裝指令、pip、uvx、uv tool、pipx 和 Git 複製；以解壓縮原始碼 ZIP 方式安裝時，提示中提供的是發布頁面連結。終端機也會輸出相同的指令，各安裝方式的指令請參閱[各安裝方式的更新與解除安裝](#各安裝方式的更新與解除安裝)。關閉提示後，同一版本不會再次顯示，點選版本號下方的「新版本 N」可以重新開啟。`personagent up`、`personagent chat` 和 `personagent doctor` 也會提醒。頁面、`up` 和 `chat` 在背景檢查，每天最多存取 pypi.org 一次；`doctor` 則在上次結果已超過一天時立即檢查。設定 `UPDATE_CHECK_ENABLED=false` 即可關閉檢查。「應用程式」頁面也可以直接安裝更新，請參閱[版本與更新](#版本與更新)。
 
 頁面會在背景啟動 agent 和已連接的平台，使用期間請保持頁面視窗開啟。無論是點選「結束」、按 Ctrl+C 還是直接關閉視窗，它啟動的處理程序都會一併結束。有平台處於連線狀態時，關閉視窗前會先詢問。在 Windows 上，也可以設定為關閉視窗後讓 personagent 繼續執行，請參閱[背景執行](#背景執行)。如果上次執行當機後遺留了處理程序，下次啟動時會先將其結束。
 
 ### 進階設定
 
-設定好模型後，「角色與設定」的最後是「進階設定」。這裡集中了以往只能在 `.env` 中修改的設定，分為六組。每一項皆為選用，且都有預設值；欄位留空即採用預設值。
+設定好模型後，「角色與設定」的最後一個部分是「進階設定」。這裡集中了以往只能在 `.env` 中修改的設定，分為六組。每一項皆為選用，且都有預設值；欄位留空即採用預設值。
 
 | 分組 | 設定 |
 |---|---|
@@ -91,9 +119,9 @@ PyPI 上有新版本時，「開始聊天」頁面會顯示提示，並提供適
 
 ### 「應用程式」頁面
 
-有事項需要處理時，側欄的「應用程式」會出現紅點：某項服務啟動失敗、某項設定使用舊名稱或有錯誤、某個平台連線失敗，或上次檢查未通過。
+有事項需要處理時，側欄的「應用程式」會出現紅點：某項服務啟動失敗、某項設定使用舊名稱或有錯誤、某個平台連線失敗，或上次檢查未通過。檢視頂端有三個連結：「使用手冊」開啟本手冊，「回報問題或提出建議」開啟 GitHub 上的 issue 表單，「討論區」開啟 GitHub 上的討論區。
 
-**運作檢查。** 點選「開始檢查」，即會逐項測試角色所依賴的服務：負責群組與私訊回覆的聊天模型、網路搜尋判斷、反應判斷、學習判斷、回覆複盤、圖片辨識、自我審查模型、記憶查詢、網路搜尋、QQ 橋接（NapCat）以及學習紀錄。頁面上私訊回覆和群組回覆各占一列，背景設定、範例對話與過濾詞檔案也單獨占一列（「背景設定、範例對話與過濾詞」），未設定的服務收在「顯示 N 項未設定的服務」之下。每一列模型檢查都測試實際負責該項工作的模型。「網路搜尋判斷」測試判斷模型（`LLM_JUDGE_MODEL`，未設定時依序使用備用模型與主模型）；若該模型未呼叫搜尋工具，即判為失敗，因為網路搜尋將永遠不會執行。「反應判斷」測試 `REACT_MODEL`（未設定時使用判斷模型），`REACT_LEARN_ENABLED` 關閉時略過。「學習判斷」測試角色用來判斷反應無法確定之項目的模型（`PROMOTE_JUDGE_MODEL`，未設定時使用反應判斷所用的模型），`PROMOTE_JUDGE_ENABLED` 或 `PROMOTE_AUTO_ENABLED` 關閉時略過。「回覆複盤」測試 `EVOLVE_MODEL`（未設定時依序使用 `EVAL_MODEL`、備用模型與主模型），`EVOLVE_AUTO_ENABLED` 關閉時略過。這兩列要測試的模型如已由前面某一列測試，則不再重複請求，該列沿用那一列的結果。「自我審查模型」在 `EVAL_ENABLED` 關閉時略過。每項服務各占一列，標示為「正常」「異常」或「未設定」，各列上方的結論會指出需要修正之處。角色執行中時，檢查會透過角色進行；否則另行啟動一次測試執行，進行與 `personagent doctor` 相同的檢查。每次檢查會傳送幾則簡短的請求，消耗少量模型服務額度。設定未變更時，一分鐘內產生的結果會直接沿用。這一部分還會顯示：
+**運作檢查。** 點選「開始檢查」，即會逐項測試角色所依賴的服務：負責群組與私訊回覆的聊天模型、網路搜尋判斷、反應判斷、學習判斷、回覆複盤、圖片辨識、自我審查模型、記憶查詢、網路搜尋、QQ 橋接（NapCat）以及學習紀錄。頁面上私訊回覆和群組回覆各占一列，背景設定、範例對話與過濾詞檔案也單獨占一列（「背景設定、範例對話與過濾詞」），未設定的服務收在「顯示 N 項未設定的服務」之下。每一列模型檢查都測試實際負責該項工作的模型。「網路搜尋判斷」測試判斷模型（`LLM_JUDGE_MODEL`，未設定時依序使用備用模型與主模型）；若該模型未呼叫搜尋工具，即判為失敗，因為網路搜尋將永遠不會執行。「反應判斷」測試 `REACT_MODEL`（未設定時使用判斷模型），`REACT_LEARN_ENABLED` 關閉時略過。「學習判斷」測試角色用來判斷反應無法確定之項目的模型（`PROMOTE_JUDGE_MODEL`，未設定時使用反應判斷所用的模型），`PROMOTE_JUDGE_ENABLED` 或 `PROMOTE_AUTO_ENABLED` 關閉時略過。「回覆複盤」測試 `EVOLVE_MODEL`（未設定時依序使用 `EVAL_MODEL`、備用模型與主模型），`EVOLVE_AUTO_ENABLED` 關閉時略過。這兩列要測試的模型如已由前面某一列測試，則不再重複請求，該列沿用那一列的結果。「自我審查模型」在 `EVAL_ENABLED` 關閉時略過。每項服務各占一列，標示為「正常」「異常」或「未設定」，各列上方的結論會指出需要修正之處。角色執行中時，檢查會透過角色進行；否則另行啟動一次測試執行，進行與 `personagent doctor` 相同的檢查。每次檢查會傳送幾則簡短的請求，消耗少量模型服務額度。設定未變更時，一分鐘內產生的結果會直接沿用。「複製結果」會將結果複製為文字，可貼到回報中，其中你的使用者資料夾寫作 `~`。這一部分還會顯示：
 
 - 角色、AstrBot 或平台連線啟動失敗的原因，附上記錄檔中的相關內容，以及「檢視記錄檔」與「重新啟動」；
 - 「使用舊名稱的設定」：1.0 版中已更名的設定。「重新命名設定」的作用與 `personagent doctor --fix` 相同：先詢問，將原檔案保留為 `.env.bak`；若角色先前因此拒絕啟動，則隨後重新啟動角色；
@@ -101,7 +129,7 @@ PyPI 上有新版本時，「開始聊天」頁面會顯示提示，並提供適
 - 「需檢查的設定」：在 `.env` 中發現的問題，例如缺少模型金鑰、personagent 不會讀取的設定、空值或位元組順序標記（BOM）；
 - 「執行紀錄」：`runtime/desktop/` 中各記錄檔的最後幾行（角色、AstrBot、平台連線、下載與安裝、本應用程式、演練，以及最近一次更新）。可辨識的金鑰與權杖會被隱藏，但仍可能出現聊天內容。「顯示更多行」最多顯示 200 行，「開啟記錄檔資料夾」會開啟該資料夾。
 
-**模型用量。** personagent 依據模型服務回傳的用量資訊，按模型、按日統計自身發出的每一次模型請求：請求次數、Token 數，以及服務方提供時的費用（如 OpenRouter）。「應用程式」頁面顯示今日與近 7 日的用量，並依用途（如回覆、學習、整理記憶、啟動時檢查模型）列出今日的請求次數；`personagent doctor` 輸出合計資料，`doctor --json` 則以 `model_use` 欄位提供。統計儲存在 `runtime/model_usage.json` 中，保留 8 天。該檔案在背景寫入，每分鐘最多一次，personagent 停止時再寫入一次，因此統計不會延遲回覆。一次請求即對模型服務的一次呼叫，一則訊息通常會產生多次請求：回覆本身，有時還有是否網路搜尋的判斷、群組中是否發言的判斷，以及之後對回覆所獲反應的評判。角色每次啟動（包括儲存設定後的重新啟動）都會增加一次模型檢查。由於該檔案每分鐘最多寫入一次，強制結束程序可能遺失最後一分鐘的統計。
+**模型用量。** personagent 依據模型服務回傳的用量資訊，按模型、按日統計自身發出的每一次模型請求：請求次數、Token 數，以及服務方提供時的費用（如 OpenRouter）。「應用程式」頁面顯示今日與近 7 日的用量，並依用途（如回覆、學習、整理記憶、啟動時檢查模型）列出今日的請求次數；`personagent doctor` 輸出合計資料，`doctor --json` 則以 `model_use` 欄位提供。統計儲存在 `runtime/model_usage.json` 中，保留 8 天。該檔案在背景寫入，每分鐘最多一次，personagent 停止時再寫入一次，因此統計不會延遲回覆。一次請求即對模型服務的一次呼叫，一則訊息通常會產生多次請求：回覆本身，有時還有是否網路搜尋的判斷、群組中是否發言的判斷，以及之後對回覆所獲反應的評判。角色每次啟動（包括儲存設定後的重新啟動）都會增加一次模型檢查。由於該檔案每分鐘最多寫入一次，強制結束程序可能遺失最後一分鐘的統計。`personagent chat` 和模擬群組的請求不計入這份統計：它們的用量另外記錄在 `runtime/trial/` 中，「應用程式」頁面和 `doctor` 都不會顯示。`personagent doctor` 本身發出的測試請求也不計入。
 
 #### 背景執行
 
@@ -193,7 +221,7 @@ PyPI 上有新版本時，「開始聊天」頁面會顯示提示，並提供適
 
 `personagent init --terminal` 的問題與頁面相同。首先選擇語言，之後全程使用所選語言，每個術語都附有一句說明：
 
-- **AI 服務。** 預設值與頁面一致，為 OpenRouter 的 `openrouter/free`，每次請求會交由其中某個免費模型處理。此金鑰不需付費。透過「透過 OpenRouter 登入」（或終端機中的代碼登入）取得的金鑰，是一組標示為 `personagent` 的一般 OpenRouter 金鑰：它與貼上的金鑰一樣儲存在 `.env` 中，在你於 [openrouter.ai/keys](https://openrouter.ai/keys) 刪除之前，可以使用該帳號的餘額，但免費模型不需要餘額。限額為每分鐘 20 次、每天 50 次，累計購買至少 10 credits 後為每天 1000 次。所有模型呼叫都會計入，不限於回覆，每日額度於 UTC 零時重設。額度用盡後，角色會表示暫時無法回覆，原因記錄在 `runtime/desktop/agent.log` 中。每次使用的模型可能不同，因此角色的語氣不如固定模型穩定，部分免費服務商也會保留收到的內容。如需更穩定的角色，可以使用同一個金鑰改用付費模型。如果無法連線至 OpenRouter，智譜的 `glm-4.7-flash` 也是免費的。使用 Ollama 時，請填入已下載的模型，不需要金鑰。
+- **AI 服務。** 預設值與頁面一致，為 OpenRouter 的 `openrouter/free`，每次請求會交由其中某個免費模型處理。此金鑰不需付費。透過「透過 OpenRouter 登入」（或終端機中的代碼登入）取得的金鑰，是一組標示為 `personagent` 的一般 OpenRouter 金鑰：它與貼上的金鑰一樣儲存在 `.env` 中，在你於 [openrouter.ai/keys](https://openrouter.ai/keys) 刪除之前，可以使用該帳號的餘額，但免費模型不需要餘額。限額為每分鐘 20 次、每天 50 次，累計購買至少 10 credits 後為每天 1000 次。所有模型呼叫都會計入，不限於回覆，每日額度於 UTC 零時重設。額度用盡後，角色會表示暫時無法回覆，原因記錄在 `runtime/desktop/agent.log` 中；這種情況以及模型呼叫失敗的其他原因，請參閱[常見問題](#常見問題)。每次使用的模型可能不同，因此角色的語氣不如固定模型穩定，部分免費服務商也會保留收到的內容。如需更穩定的角色，可以使用同一個金鑰改用付費模型。如果無法連線至 OpenRouter，智譜的 `glm-4.7-flash` 也是免費的。使用 Ollama 時，請填入已下載的模型，不需要金鑰。
 - **API 金鑰。** 預設隱藏輸入內容，也可以選擇顯示；重新設定時選擇顯示，還可以核對已儲存的金鑰。填寫完成後，會以一個很小的請求進行測試。測試失敗時，會顯示請求的位址、HTTP 狀態碼和可能的解決方式。
 - **角色。** 首先命名（中文預設為小夏），再從七種現成個性中擇一：冷面損友、溫和的傾聽者、遊戲夥伴、愛書人，以及社群中已有人繪製的三位角色：DeepSeek 娘（鯨魚）、GPT 娘（白龍）和 Claude 娘（豪門聖女）；也可以先使用一個基本角色，之後再自行撰寫。選擇後三者之一且未自行命名時，角色即使用該形象的名稱：GPT娘、DeepSeek娘或 Claude娘（英文等語言為 GPT-chan 等，日文為 GPTちゃん 等，韓文為 GPT쨩 等）；本機頁面會顯示其動態立繪。自行撰寫人設後，在「角色與設定」中點選立繪只會更換頭像。該處的「使用自己的圖片」可選擇不超過 2 MB 的 PNG、JPEG 或 WebP 圖片，儲存在 personagent 資料夾的 `avatar.png`（或 `.jpg`、`.webp`）中，僅在本機頁面顯示。
 - **聊天平台。** 選用項目，首次設定時可以略過此步驟。設定過程會列出 personagent 直接連線的十個平台，設定完成後可使用 [`personagent connect <平台>`](#在終端機中連接平台) 連接。其他平台可在此步驟中連接 AstrBot；如果尚未安裝，也可以先自動下載並安裝。請參閱[你自己執行的橋接](#你自己執行的橋接)。
@@ -290,7 +318,7 @@ personagent 資料夾中的 `persona.txt` 定義了此角色。可以在頁面�
 
 `AGENT_LANG` 可以是 `en`、`zh`、`zh-TW`、`ja`、`ko`、`es`、`fr`、`de`、`pt-BR` 和 `ru`。它決定起始人設、終端機中的設定、試聊和示範、`--help` 和 `doctor`、記憶指令和固定回覆的語言。內建背景設定、範例對話、過濾詞和檢查規則只有中文和英文兩種：`zh` 和 `zh-TW` 使用中文檔案，其他語言皆使用英文檔案。中文檔案以簡體中文寫成，關鍵詞與範例多為中國大陸用語；需要繁體版本時，可在 `data/` 中放入自己的檔案。內建中文背景設定的條目內容是寫給模型的英文說明，只有關鍵詞是中文。它不會翻譯你的人設。全部設定請參閱 [.env.example](../.env.example)（英文註解）。
 
-本機頁面右上角的語言選單提供 English、簡體中文、繁體中文、日本語、한국어、Español、Français、Deutsch、Português (Brasil) 和 Русский。它只改變頁面的顯示語言，瀏覽器會記住你的選擇。角色本身的語言請在「角色與設定」的「變更角色名稱、個性或語言」中的「角色使用的語言」選擇，並儲存為 `AGENT_LANG`。角色會以聊天中使用的語言回覆，提示詞為中文和英文。[記憶指令](#教導角色)和少數固定回覆不經過模型，十種語言均可使用。
+本機頁面右上角的語言選單提供 English、簡體中文、繁體中文、日本語、한국어、Español、Français、Deutsch、Português (Brasil) 和 Русский。它只改變頁面的顯示語言，瀏覽器會記住你的選擇。角色本身的語言請在「角色與設定」的「角色」部分，以「角色使用的語言」選擇，並儲存為 `AGENT_LANG`。角色會以聊天中使用的語言回覆，提示詞為中文和英文。[記憶指令](#教導角色)和少數固定回覆不經過模型，十種語言均可使用。
 
 **範例對話、背景設定、過濾詞。** 如需取代套件內附的某個檔案，在 personagent 資料夾的 `data/` 中放入同名檔案即可；未取代的檔案繼續使用 personagent 內建的版本。
 
@@ -312,7 +340,7 @@ personagent 資料夾中的 `persona.txt` 定義了此角色。可以在頁面�
   ]}
   ```
 
-  在「角色與設定」的「背景設定」部分，可以查看目前使用的條目，並新增、編輯和刪除條目。「匯入檔案」支援上述格式的檔案和 SillyTavern 匯出的 World Info 檔案，已停用的條目以及缺少關鍵詞或內容的條目將被略過。首次儲存修改時，內建背景設定會複製到 `data/lorebook.<lang>.json`；「恢復內建背景設定」會將該檔案更名為 `.bak`，並在旁邊另存一份帶日期的副本（如 `lorebook.zh.json.20261115-123456.bak`），之後再次還原也不會覆寫它。該部分也會顯示你自己的過濾詞與範例對話檔案是否正在使用，或哪個檔案無法讀取；`personagent doctor` 在三類檔案都能讀取時將其逐一列出，否則只指出無法讀取的檔案。
+  在「角色與設定」的「角色」部分，「背景設定」中可以查看目前使用的條目，並新增、編輯和刪除條目。「匯入檔案」支援上述格式的檔案和 SillyTavern 匯出的 World Info 檔案，已停用的條目以及缺少關鍵詞或內容的條目將被略過。首次儲存修改時，內建背景設定會複製到 `data/lorebook.<lang>.json`；「恢復內建背景設定」會將該檔案更名為 `.bak`，並在旁邊另存一份帶日期的副本（如 `lorebook.zh.json.20261115-123456.bak`），之後再次還原也不會覆寫它。該部分也會顯示你自己的過濾詞與範例對話檔案是否正在使用，或哪個檔案無法讀取；`personagent doctor` 在三類檔案都能讀取時將其逐一列出，否則只指出無法讀取的檔案。
 - 過濾詞（`output_filter.<lang>.json`）：每個 `pattern` 是一個 Python 正規表示式，比對時不區分大小寫。`"action": "reject"` 會捨棄整則回覆，不傳送任何內容；`"replace"` 會以 `replacement` 取代比對到的部分，再傳送其餘內容。
 
   ```json
@@ -478,7 +506,7 @@ personagent 預設監聽 `127.0.0.1:8080`，`SERVER_HOST` 留空時亦然。如�
 
 除了網路搜尋，角色還可以使用你新增的 MCP 伺服器所提供的工具：目前時間、網頁內容、你的筆記、行事曆，以及 MCP 伺服器提供的其他功能。角色仍會以自己的口吻撰寫每則回覆。工具只是回覆前查閱的內容，與網路搜尋相同：訊息需要某個工具提供的內容時，角色會呼叫該工具，讀取結果，再以自己的身分回覆。
 
-**新增伺服器。** 在「角色與設定」中，「更多功能」下方的「工具」區塊可以直接貼上伺服器說明中的設定：為 Claude Desktop 或 Cursor 撰寫的完整 `{"mcpServers": {...}}` 設定、單一伺服器的項目，或單一伺服器的物件。「改為填寫程式或位址」可填寫指令及其引數和環境變數，或遠端伺服器（Streamable HTTP）的位址及其請求標頭。找到 `uvx` 時（安裝程式會提供 uv），頁面會提供官方參考實作中的兩個伺服器，可直接新增：「時間」（`uvx mcp-server-time`）和「網頁讀取」（`uvx mcp-server-fetch`）。在終端機中：
+**新增伺服器。** 在「角色與設定」中，「工具」部分可以直接貼上伺服器說明中的設定：為 Claude Desktop 或 Cursor 撰寫的完整 `{"mcpServers": {...}}` 設定、單一伺服器的項目，或單一伺服器的物件。「改為填寫程式或位址」可填寫指令及其引數和環境變數，或遠端伺服器（Streamable HTTP）的位址及其請求標頭。找到 `uvx` 時（安裝程式會提供 uv），頁面會提供官方參考實作中的兩個伺服器，可直接新增：「時間」（`uvx mcp-server-time`）和「網頁讀取」（`uvx mcp-server-fetch`）。在終端機中：
 
 ```
 personagent tools add '{"mcpServers": {"time": {"command": "uvx", "args": ["mcp-server-time"]}}}'
@@ -814,7 +842,7 @@ personagent memory restore <編號>             # 還原一項已刪除的內容
 
 ## 動態
 
-本機頁面的「動態」會顯示角色所在之處及其近期活動。它位於側欄中「開始聊天」和「連接平台」之間；其上出現圓點時，表示自你上次開啟「動態」以來，角色有新投入使用的內容；仍在觀察的內容不會點亮它。
+本機頁面的「動態」會顯示角色所在之處及其近期活動。它在側欄中緊接在角色下方；其上出現圓點時，表示自你上次開啟「動態」以來，角色有新投入使用的內容；仍在觀察的內容不會點亮它。
 
 此處列出角色已知的每個聊天，並標明平台、群組或私訊、聊天 ID 的末幾碼，以及最近一次活動的時間。本機頁面本身的聊天顯示為「本頁面」。選取一個聊天後，由上而下分為四個區塊：
 
@@ -893,7 +921,7 @@ personagent 儲存的所有內容都位於你自己的電腦上的 personagent �
 
 [「動態」](#動態)是本機頁面的一部分，本機頁面只監聽 127.0.0.1。它背後的服務 API 只接受帶有 `runtime/dashboard.token` 中權杖的請求。此檔案建立時僅允許你自己的帳戶讀取；在 Windows 上，其他人能否讀取取決於 personagent 資料夾的權限設定。`CONNECTOR_TOKEN` 不能用來存取它。「動態」從不顯示 API 金鑰和權杖。設定 `DASHBOARD_ENABLED=false` 可以關閉它。
 
-本機頁面、`personagent up` 和 `personagent doctor` 每天最多向 pypi.org 查詢一次最新版本號，請求中只包含 personagent 自身的版本號。設定 `UPDATE_CHECK_ENABLED=false` 可以關閉。
+本機頁面、`personagent up`、`personagent chat` 和 `personagent doctor` 每天最多向 pypi.org 查詢一次最新版本號，請求中只包含 personagent 自身的版本號。設定 `UPDATE_CHECK_ENABLED=false` 可以關閉。
 
 模型服務商會看到對話內容：
 
@@ -947,6 +975,15 @@ personagent 資料夾中的主要檔案和資料夾及其儲存的內容如下�
 
 **在終端機中執行 `personagent doctor`。** 它會檢查設定，指出拼寫錯誤和已更名的設定，並逐一探測 personagent 所依賴的服務。探測會傳送很小的請求，可能消耗少量額度。加上 `--json` 會以 JSON 格式輸出相同的內容；加上 `--fix` 會將 1.0 已停用的舊設定名稱改為新名稱，並將原檔案備份為 `.env.bak`。
 
+**角色沒有回覆，或 `personagent chat` 輸出 `[錯誤：...]`。** 這表示模型呼叫失敗。頁面會在原本顯示回覆的位置提示，模型服務回傳的原因可在「應用程式」頁面的「執行紀錄」中檢視；`personagent chat` 會以一行輸出原因和 HTTP 狀態碼。常見的原因有：
+
+1. 金鑰或帳號遭到拒絕（HTTP 401 或 403）。請檢查 personagent 資料夾中 `.env` 的 `LLM_API_KEY`，或在「角色與設定」中重新填入金鑰，也可以執行 `personagent init`。HTTP 402 表示帳號餘額已用盡，請至模型服務儲值。
+2. 已達服務的限額（HTTP 429）。OpenRouter 免費模型的限額為每分鐘 20 次、每天 50 次，所有模型呼叫都會計入，每日額度於 UTC 零時重設，詳見[在終端機中設定](#在終端機中設定)。請等待額度重設，或改用付費模型。有些服務在餘額用盡時也會回傳 429。
+3. 無法連線至模型服務。請檢查 `LLM_BASE_URL` 和網路。須透過代理伺服器連線時，請在 shell 環境或 personagent 資料夾的 `.env` 中設定 `HTTPS_PROXY=http://host:port`，然後重新啟動 personagent。位址填錯，或被網路的登入頁面攔截，因而傳回網頁內容時，也屬於這種情況。
+4. 模型未在時限內回應，或沒有傳回可用的內容。請重試。模型較慢或在本機執行時，請在 `.env` 中調高 `LLM_TIMEOUT_S`；如果持續收到空白回應，請改用其他 `LLM_MODEL`。
+
+`personagent doctor` 會以同一個金鑰、位址和模型進行測試。「應用程式」頁面的「模型用量」只統計正式執行的角色所發出的請求，不包含 `personagent chat` 的請求。
+
 **無法連接平台。** 平台拒絕憑證時，頁面會說明原因，終端機中的 `personagent connect <平台>` 也會說明原因。請至平台後台核對；Discord 還須確認已開啟 Message Content Intent。QR 碼過期時可以重新取得，AstrBot 下載失敗時可以重試。某個平台約兩分鐘無法連線時，頁面會將其顯示為「正在重試」並說明原因，恢復後會自動回到已連接狀態；在中國大陸，Telegram 和 Discord 需要 HTTP 代理伺服器，請在系統設定或 `HTTPS_PROXY` 中設定後重新啟動。平台持續拒絕機器人的請求時，頁面也會同樣說明原因。每個已連接的平台下方會說明角色在該平台回覆哪些人，並附上前往回覆設定的連結，可在該處加以限制。「應用程式」頁面的「平台連線」會顯示 personagent 直接連線的各平台狀態。頁面或 `personagent up` 啟動的各處理程序的記錄檔位於 personagent 資料夾的 `runtime/desktop/` 中，也可以在「應用程式」頁面的「執行紀錄」中檢視。
 
 **服務正在執行，但始終沒有回覆。** 最常見的原因有三個：
@@ -963,15 +1000,21 @@ personagent 資料夾中的主要檔案和資料夾及其儲存的內容如下�
 
 **變更設定後沒有效果。** 請確認已重新啟動讀取該設定的處理程序，檢查拼寫，並以不含 BOM 的 UTF-8 格式儲存 `.env`。系統環境變數優先於 `.env`；布林值請寫 `true` 或 `false`。`PERSONA_TZ_OFFSET_HOURS` 決定角色所在的時區：夜間時段和記憶中的日期都依該時區計算。預設留空：`AGENT_LANG=zh` 或 `zh-TW` 時採用 UTC+8，否則採用本機時區；如需使用其他時區，請填寫對應的小時偏移量。
 
+**以上方法都無法解決問題。** 請[建立新的 issue](https://github.com/wangkant/personagent/issues/new/choose)，並選擇適合的表單：不確定問題出在哪裡或不知道如何操作時，選「Question」；功能發生錯誤時，選「Bug report」；某則回覆不符合人設時，選「Persona report」；希望新增 personagent 尚未具備的功能時，選「Feature request」。「Bug report」表單會要求填寫版本、安裝方式和 `personagent doctor` 的輸出。`doctor` 會隱藏金鑰，但貼上之前仍請檢查一次輸出內容。
+
 ## 解除安裝 personagent
 
 1. 如果角色已接入程式設計助理，請先在「連接平台」→「程式設計助理」中移除，或執行 `personagent connect claude-code --remove`（`codex` 和 `dsh` 亦同）。
-2. 在 Windows 上，請在「應用程式」頁面的「桌面與開始功能表圖示」中點選「移除圖示」，並關閉「登入 Windows 後自動啟動 personagent」。
-3. 在頁面中點選「結束」。
-4. 執行 `python -m pip uninstall personagent` 解除安裝套件；如以 uv 安裝，請執行 `uv tool uninstall personagent`。從原始碼 ZIP 解壓縮的副本，刪除其資料夾即可。
-5. 刪除 personagent 資料夾：預設為使用者資料夾下的 `personagent` 資料夾，或你以 `--home` 指定的資料夾。其中儲存著金鑰、記憶、平台登入資訊和 `backups/`。
-6. 刪除你儲存到桌面或「文件」中的備份。
-7. 在模型服務的金鑰頁面撤銷 API 金鑰，並在各平台上將機器人移出群組。
+2. 如果曾在 Linux 或 macOS 上執行 `personagent service install`，請趁程式尚未解除安裝，現在就執行 `personagent service remove`。它會停止服務並刪除服務檔案：Linux 上為 `~/.config/systemd/user/personagent.service`，macOS 上為 `~/Library/LaunchAgents/com.github.wangkant.personagent.plist`。如果服務是為其他 personagent 資料夾安裝的，請以同一個資料夾執行 `personagent service remove --home 目錄`；該服務檔案的名稱在 `personagent` 之後還有一個連字號和八個字元，例如 `personagent-1a2b3c4d.service`。在 Linux 上，`install` 還執行過 `loginctl enable-linger`，`remove` 不會將其關閉；如需關閉，請執行 `loginctl disable-linger`。
+3. 在 Windows 上，請在「應用程式」頁面的「桌面與開始功能表圖示」中點選「移除圖示」，並關閉「登入 Windows 後自動啟動 personagent」。
+4. 在頁面中點選「結束」，或在執行 `personagent up` 或 `personagent run` 的終端機中按 Ctrl+C。使用 Docker 時，請執行 `docker compose down`。
+5. 依[各安裝方式的更新與解除安裝](#各安裝方式的更新與解除安裝)中對應的指令解除安裝程式：以一行安裝指令或 `uv tool install` 安裝者，執行 `uv tool uninstall personagent`；pipx 執行 `pipx uninstall personagent`；pip 執行 `python -m pip uninstall personagent`。uvx 並未安裝任何內容。從原始碼 ZIP 解壓縮的副本，刪除其資料夾即可。
+6. 刪除一行安裝指令建立的啟動項目：macOS 上為桌面的 `personagent.command`，Linux 上為 `~/.local/share/applications/personagent.desktop`（已設定 `XDG_DATA_HOME` 時位於 `$XDG_DATA_HOME/applications` 中）。
+7. 刪除 personagent 資料夾：預設為使用者資料夾下的 `personagent` 資料夾，或你以 `--home` 指定的資料夾。其中儲存著金鑰、記憶、平台登入資訊和 `backups/`。使用 Docker 時，personagent 資料夾是一個磁碟區：`docker compose down -v` 會將其刪除；如果容器是以 `docker run` 啟動的，請先執行 `docker rm -f personagent`，再執行 `docker volume rm personagent-data`。
+8. 刪除你儲存到桌面或「文件」中的備份。
+9. 在模型服務的金鑰頁面撤銷 API 金鑰，並在各平台上將機器人移出群組。
+
+一行安裝指令還新增了一些不屬於 personagent 的內容：找不到 0.8 或更新版本的 uv 時，它會將 `uv` 放到 `~/.local/bin`，如果該處已有舊版 uv，則維持原狀，並將自己的一份放到 `~/.local/share/personagent/uv`（Windows 上為 `%LOCALAPPDATA%\personagent\uv`）；電腦上找不到 Python 3.12 時，uv 會下載一份；`personagent` 指令所在的資料夾也已加入 `PATH`。只有在沒有其他程式使用 uv 時才需要移除它們，步驟請參閱 [uv 的文件](https://docs.astral.sh/uv/getting-started/installation/#uninstallation)。
 
 ## 從 0.x 升級
 
@@ -985,4 +1028,4 @@ OneBot 直連入口（`/v1/onebot`）已棄用，於 1.x 期間保留。`tools/`
 
 - [入門指南](start.zh-TW.md) · [部署教學與參考](deploy.zh-TW.md)
 - 聯結器：[AstrBot 外掛程式](../integrations/astrbot/astrbot_plugin_personagent/README.zh-TW.md) · [Satori](../integrations/satori/README.zh-TW.md) · [Matrix](../integrations/matrix/README.zh-TW.md) · [協定](connectors.zh-TW.md)
-- [全部設定](../.env.example) · [更新紀錄](../CHANGELOG.md) · [貢獻指南](../.github/CONTRIBUTING.md) · [安全性政策](../.github/SECURITY.md)（英文）
+- [全部設定](../.env.example) · [更新紀錄](../CHANGELOG.md) · [貢獻指南](../.github/CONTRIBUTING.md) · [安全性政策](../.github/SECURITY.md)（英文） · [提問或回報問題](https://github.com/wangkant/personagent/issues/new/choose)

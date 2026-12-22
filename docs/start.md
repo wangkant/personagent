@@ -18,7 +18,17 @@ On macOS, open Terminal (in Applications > Utilities); on Linux, any terminal. P
 curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | sh
 ```
 
-The first run takes a few minutes. It installs personagent, opens it, and on Windows puts a personagent icon on the desktop and in the Start menu; on macOS it leaves `personagent.command` on the desktop, and on Linux an entry in the application menu. Where PyPI or GitHub is slow to reach, the installer uses mirrors in mainland China by itself; `PERSONAGENT_MIRROR=cn` before the command makes it use them from the start, and `off` never. If `raw.githubusercontent.com` itself cannot be reached, the same two files are served at `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1` and `.../install.sh`. Run the same line again to update, and `uv tool uninstall personagent` to remove the program; your home folder stays.
+The first run takes a few minutes. It installs personagent, opens it, and on Windows puts a personagent icon on the desktop and in the Start menu; on macOS it leaves `personagent.command` on the desktop, and on Linux an entry in the application menu. It installs with [uv](https://docs.astral.sh/uv/); when the computer has no uv 0.8 or later, it puts `uv` in `.local/bin` in your user folder. It also adds the folder that holds the `personagent` command to `PATH`. Where PyPI or GitHub is slow to reach, the installer uses mirrors in mainland China by itself. If `raw.githubusercontent.com` itself cannot be reached, the same two files are served at `https://cdn.jsdelivr.net/gh/wangkant/personagent@main/install.ps1` and `.../install.sh`. Run the same line again to update, and `uv tool uninstall personagent` to remove the program; your home folder stays.
+
+The installer takes its settings from environment variables: `PERSONAGENT_MIRROR` (`cn` uses the mirrors from the start, `off` never), `PERSONAGENT_VERSION=1.5.0` (installs that version instead of the newest, which is also how to go back to an earlier one; personagent then stays on that version until you run the line again without the variable), `PERSONAGENT_NO_START=1` (does not open personagent at the end) and `PERSONAGENT_NO_MODIFY_PATH=1` (leaves `PATH` as it is). The shell that runs the script has to see them: on Windows set the variable first, and on macOS and Linux put it before `sh`, not before `curl`.
+
+```powershell
+$env:PERSONAGENT_MIRROR = 'cn'; irm https://raw.githubusercontent.com/wangkant/personagent/main/install.ps1 | iex
+```
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.sh | PERSONAGENT_MIRROR=cn sh
+```
 
 With Python 3.10 or later already installed, you can install from PyPI instead:
 
@@ -27,21 +37,28 @@ python -m pip install personagent
 personagent
 ```
 
-With [uv](https://docs.astral.sh/uv/), `uvx personagent` runs it without a separate install step.
+On macOS and Linux the command is `python3`. If pip answers `externally-managed-environment`, use the installer line above, `uv tool install personagent` or `pipx install personagent` instead.
 
-On Windows the page opens in a window of its own. On macOS and Linux it opens in your browser; `pip install "personagent[app]"` gives it a window there too.
+With [uv](https://docs.astral.sh/uv/), `uvx personagent` runs it without a separate install step. This page writes commands as `personagent ...`. If you did not install it, put `uvx` in front.
+
+On Windows the page opens in a window of its own. On macOS and Linux it opens in your browser, and in a window too once the `app` extra is installed. The command for that depends on how you installed personagent:
+
+- with the installer line or `uv tool install`: `uv tool install --python 3.12 "personagent[app]"`. The installer line installs personagent without the extra, so run this again after you update with it.
+- with pipx: `pipx inject personagent pywebview`, and on Linux `pipx inject personagent "pywebview[qt]"`.
+- with uvx: start it as `uvx --from "personagent[app]" personagent` each time.
+- with pip: `python3 -m pip install "personagent[app]"`.
 
 A coding agent can do the setup for you: ask it to read [setup-for-agents.md](setup-for-agents.md) and set up personagent.
 
-On Windows you can also download the source ZIP, unpack it and double-click `start.bat`. It creates its own Python environment in the folder, fetching Python first when the computer has none, and opens the same page. The first time, it also puts a personagent icon on your desktop and in the Start menu.
+On Windows you can also download the source ZIP (**Source code (zip)** on the [latest release](https://github.com/wangkant/personagent/releases/latest) page), unpack it and double-click `start.bat`. It creates its own Python environment in the folder, fetching Python first when the computer has none, and opens the same page. The first time, it also puts a personagent icon on your desktop and in the Start menu. The unpacked folder is also the home folder, where your settings, character and memory are kept, so unpack it somewhere it can stay.
 
 To run it from a clone, give it a venv of its own: `python -m venv .venv`, then `.venv/bin/python -m pip install -e .` and `.venv/bin/python -m persona_agent`. On Windows the interpreter is `.venv\Scripts\python.exe`, or you can double-click `start.bat`.
 
 ## Sign in and chat
 
-OpenRouter's free models and the warm listener character are selected to begin with. Click **Sign in with OpenRouter**: your browser opens OpenRouter's page, where you sign in or create an account and approve access. personagent receives a key from OpenRouter, verifies it with one small request, saves it and opens the chat. The key is kept on this computer. Until you remove it at [openrouter.ai/keys](https://openrouter.ai/keys), it can spend the credit of your OpenRouter account; the free models need no credit, and their limit is 50 requests a day. If no browser window appears, the page offers a link to OpenRouter's page; **Cancel** stops waiting, and an attempt not approved within ten minutes expires. In a terminal, `personagent init --terminal` offers the same sign-in: it prints an address to open on any device and asks for the code OpenRouter's page shows.
+The first time, the page asks three things in turn: the language it is shown in, the character, and the model. **All settings** opens the full settings instead. The warm listener is selected as the character to begin with, and OpenRouter's free models in the last step. There, click **Sign in with OpenRouter**: your browser opens OpenRouter's page, where you sign in or create an account and approve access. personagent receives a key from OpenRouter, verifies it with one small request, saves it and opens the chat. The key is kept on this computer. Until you remove it at [openrouter.ai/keys](https://openrouter.ai/keys), it can spend the credit of your OpenRouter account; the free models need no credit, and their limit is 50 requests a day. If no browser window appears, the page offers a link to OpenRouter's page; **Cancel** stops waiting, and an attempt not approved within ten minutes expires. In a terminal, `personagent init --terminal` offers the same sign-in: it prints an address to open on any device and asks for the code OpenRouter's page shows.
 
-You can also paste a key instead: choose a model service, paste its API key and click **Verify & start chatting**. **Get an API key** opens the selected service's key page. The one small request sent to verify a key costs something only on a paid service. Once a key works, the model name under **Advanced settings** offers the models the service lists, with OpenRouter's free models marked; any other name can still be typed. **Advanced settings** holds the model name and API address, and **Choose a name, personality or language** holds the character's name, personality and the language it talks in. The menu at the top right of the page changes only the language the page itself is shown in.
+You can also paste a key instead: choose a model service, paste its API key and click **Verify & start chatting**. **Get an API key** opens the selected service's key page. The one small request sent to verify a key costs something only on a paid service. Once a key works, the model name under **Model name and address** offers the models the service lists, with OpenRouter's free models marked; any other name can still be typed. **Model name and address** holds the model name and API address. The character's name, personality and the language it talks in are in the **Character** step, and later in the **Character** section of **Character & settings**. The menu at the top right of the page changes only the language the page itself is shown in.
 
 If Ollama or LM Studio is already running on the computer with a model loaded, or a model service's key is already set in an environment variable (such as `DEEPSEEK_API_KEY` or `OPENAI_API_KEY`), the page says so above the model service, and one click on **Use Ollama** or **Use this key** verifies it and starts the chat. A local model needs no key, and nothing leaves the computer.
 
@@ -49,9 +66,9 @@ The key stays on your computer; click **Show** to check it. Chat messages go to 
 
 Your character replies in the page, with stickers and pictures where it sends them. Messages it sends later, such as one it starts itself, appear in the chat within a few seconds. Your settings are saved, so the next launch goes straight to chat.
 
-Once it is set up, **Character & settings** has a **Persona** box with the text the character runs on. Rewrite who it is and how it talks, then click **Save persona**. The change applies at once, and what the character has learned is kept. To start from an idea, describe the character in a sentence above the box and click **Write a draft**. To bring in a character someone shared as a Tavern character card (PNG, JSON or CHARX), use **Import a character card** below the box; [the guide](guide.md#character-cards-and-drafts) says what each part becomes.
+Once it is set up, the **Character** section of **Character & settings** has a **Persona** box with the text the character runs on. Rewrite who it is and how it talks, then click **Save persona**. The change applies at once, and what the character has learned is kept. To start from an idea, describe the character in a sentence above the box and click **Write a draft**. To bring in a character someone shared as a Tavern character card (PNG, JSON or CHARX), use **Import a character card** below the box; [the guide](guide.md#character-cards-and-drafts) says what each part becomes.
 
-Below it, **More features** turns on web search, image understanding and speaking first. Search uses DuckDuckGo by default; a Tavily key makes it more reliable. **Advanced settings** below it holds the settings that were previously available only in `.env`. Until you connect an app, the Chat view shows a short getting-started bar.
+The **More features** section turns on web search, image understanding and speaking first. Search uses DuckDuckGo by default; a Tavily key makes it more reliable. The **Advanced settings** section holds the settings that were previously available only in `.env`. Until you connect an app, the Chat view shows a short getting-started bar.
 
 Two more views need no app. **Practice** plays a scripted demo and runs a practice group chat, where you can see why the character replies or stays silent. **App** checks every service the character relies on, shows the logs, and holds updates, backups and the desktop icon.
 
@@ -79,6 +96,23 @@ If a QR code expires, request a new one. If a download fails, retry it without r
 
 Open personagent again. Your settings are kept, and connected apps resume on their own. If it is already running, opening it again brings its window back. Keep it open while you use it: the processes it started stop with it, whether you click **Quit** or close the window, and anything a crash left behind is stopped at the next start. On Windows, `personagent shortcut` puts an icon on your desktop and in the Start menu that opens it without a terminal. Also on Windows, **Run in the background** in the App view lets closing the window leave personagent running behind an icon in the notification area, and the character keeps answering.
 
+Your settings (`.env`), the character (`persona.txt`), its memory and the app logins are kept in one home folder. However you installed it (installer, pip, pipx, uv or uvx), that is the `personagent` folder in your user folder: `~/personagent`, on Windows `C:\Users\<name>\personagent`. A copy run from the source ZIP or a clone keeps them in its own folder instead, and the Docker image in the volume `personagent-data`. `--home DIR` or `AGENT_HOME` names another folder, and when personagent is started in a folder that already holds both `.env` and `persona.txt`, it uses that folder rather than `~/personagent`. **Your data** in the App view opens the home folder. The [full guide](guide.md#install-and-the-home-folder) gives the exact order.
+
 When a newer version is on PyPI, the Chat view shows a notice with a link to the release notes and the update command for the way this copy was installed. A copy unpacked from the source ZIP gets a link to download the new source from the release page instead. **Update and reopen** in the App view installs the update for most installations. personagent asks pypi.org at most once a day, and the request carries only its version number. Set `UPDATE_CHECK_ENABLED=false` in `.env` to turn the check off.
 
-If you prefer the command line, use `personagent start --terminal`, `personagent init --terminal`, `personagent up`, or the `chat`, `demo` (no key needed), `run` and `connect` commands. They keep your existing `.env`, edited persona and learned memories. The [full guide](guide.md) covers the other platforms.
+To update a copy unpacked from the source ZIP, quit personagent, copy the contents of the folder inside the new ZIP over the old folder, and start it again with `start.bat`. `.env`, `persona.txt`, `runtime/`, `platforms/` and `backups/` are not in the ZIP, so your settings, character, memory and app logins stay. Files you changed in `data/` are replaced by the shipped ones, so copy them elsewhere first.
+
+## In a terminal
+
+Everything the page does is also available from a terminal:
+
+- `personagent init --terminal` asks the page's setup questions in the terminal.
+- `personagent chat` is a practice group chat with the character, and `personagent chat --dm` a one-to-one chat. What it learns there is kept apart from the live character.
+- `personagent demo` plays a scripted demo and needs no key.
+- `personagent doctor` checks the setup and every service it depends on. Run it first when something does not work.
+
+`personagent start --terminal` shows a menu in the terminal instead of the page, and `personagent up`, `run` and `connect` are for running it without the page, for example on a server. All of them keep your existing `.env`, edited persona and learned memories. The [full guide](guide.md#terminal-commands) lists every command and covers the other platforms.
+
+## Questions and problems
+
+When something does not work, open **App** on the page and click **Run check**, or run `personagent doctor` in a terminal. The guide's [Troubleshooting](guide.md#troubleshooting) covers the usual causes. To ask or report, open [a new issue](https://github.com/wangkant/personagent/issues/new/choose) and pick one of the four forms: **Question**, **Bug report**, **Persona report** (the character said something it should not have) or **Feature request**.

@@ -70,7 +70,7 @@ Auf eine Flut von Nachrichten kommt eine einzige Antwort.
 <td width="220" valign="top"><strong>Er verbindet sich mit all Ihren Plattformen.</strong></td>
 <td valign="top">
 Zweiundzwanzig Chat-Plattformen werden von einer einzigen Seite aus verbunden, per Scan mit dem Smartphone oder mit einigen eingefügten Werten. Die meisten unterstützen Gruppenchats ebenso wie Einzelchats.<br>
-Eine verbundene Plattform antwortet nur in Chats, die Sie freigeben: Wer Ihnen unbekannt ist, erhält einen kurzen Code, und Sie geben ihn auf der Seite frei, wo **Das bin ich** Sie zudem zum Administrator macht.<br>
+Eine verbundene Plattform antwortet nur in Chats, die Sie freigeben: Wer Ihnen unbekannt ist, erhält einen kurzen Code, und Sie geben ihn auf der Seite frei, wo <strong>Das bin ich</strong> Sie zudem zum Administrator macht.<br>
 Derselbe Agent antwortet in einem Fenster auf Ihrem Rechner sowie in Claude Code, Codex und DeepSeek Harness.<br>
 Jede Software, die eine OpenAI-kompatible Adresse annimmt, etwa Open WebUI oder SillyTavern, kann mit derselben Figur sprechen.<br>
 Jede weitere Plattform lässt sich über eine AstrBot-, Koishi- oder Matrix-Brücke oder einen selbst geschriebenen Konnektor anbinden.
@@ -93,7 +93,7 @@ Jedes Werkzeug hat einen Schalter und eine Auswahl, wer seine Verwendung auslös
 <tr>
 <td width="220" valign="top"><strong>Er läuft dort, wo Sie ihn brauchen.</strong></td>
 <td valign="top">
-Auf Ihrem eigenen Computer in einem Fenster oder auf einem Server, einem NAS oder in Docker, dauerhaft in Betrieb gehalten durch `personagent service install`.<br>
+Auf Ihrem eigenen Computer in einem Fenster oder auf einem Server, einem NAS oder in Docker, dauerhaft in Betrieb gehalten durch <code>personagent service install</code>.<br>
 Ist ein Seitenpasswort festgelegt, öffnet sich dieselbe Seite auch auf einem Smartphone oder einem anderen Computer, geschützt durch eine Anmeldung.
 </td>
 </tr>
@@ -119,9 +119,11 @@ curl -LsSf https://raw.githubusercontent.com/wangkant/personagent/main/install.s
 
 Das Installationsprogramm bringt ein eigenes Python mit, installiert personagent und öffnet es; unter Windows legt es außerdem ein Symbol auf dem Desktop an. Sind PyPI oder GitHub nur langsam erreichbar, wechselt es selbstständig zu Spiegelservern in Festlandchina. Ein erneuter Aufruf aktualisiert personagent.
 
-Ist bereits Python 3.10 oder neuer installiert, erreichen Sie dasselbe mit `python -m pip install personagent` und anschließend `personagent`; mit [uv](https://docs.astral.sh/uv/) startet `uvx personagent` das Programm ohne gesonderten Installationsschritt. Unter Windows können Sie auch das Quellcode-ZIP herunterladen und `start.bat` doppelklicken; ist auf dem Computer kein Python vorhanden, lädt es dieses ebenfalls herunter.
+Ist bereits Python 3.10 oder neuer installiert, erreichen Sie dasselbe mit `python -m pip install personagent` und anschließend `personagent`; mit [uv](https://docs.astral.sh/uv/) startet `uvx personagent` das Programm ohne gesonderten Installationsschritt. Unter macOS und Linux heißt der Befehl meist `python3`; lehnt pip die Installation mit `externally-managed-environment` ab, verwenden Sie stattdessen `uvx personagent`, `uv tool install personagent` oder `pipx install personagent`. Unter Windows können Sie auch das Quellcode-ZIP herunterladen und `start.bat` doppelklicken; ist auf dem Computer kein Python vorhanden, lädt es dieses ebenfalls herunter.
 
-Unter Windows öffnet es sich in einem eigenen Fenster, unter macOS und Linux im Browser. Klicken Sie auf **Mit OpenRouter anmelden** und geben Sie den Zugriff im Browser frei, oder fügen Sie einen API-Schlüssel für das Modell ein und klicken Sie auf **Prüfen & Chat starten**. Die kostenlosen Modelle von OpenRouter sind vorausgewählt, brauchen aber ebenfalls ein Konto oder einen Schlüssel; beides ist kostenlos. `personagent demo` spielt drei vorgefertigte Szenen ganz ohne Schlüssel ab. Die [Einstiegsanleitung](https://github.com/wangkant/personagent/blob/main/docs/start.de.md) erläutert die Seite Ansicht für Ansicht.
+Unter Windows öffnet es sich in einem eigenen Fenster, unter macOS und Linux im Browser. Beim ersten Mal fragt die Seite in drei Schritten nach ihrer Sprache, der Figur und dem Modell. Klicken Sie im letzten Schritt auf **Mit OpenRouter anmelden** und geben Sie den Zugriff im Browser frei, oder fügen Sie einen API-Schlüssel für das Modell ein und klicken Sie auf **Prüfen & Chat starten**. Die kostenlosen Modelle von OpenRouter sind vorausgewählt, brauchen aber ebenfalls ein Konto oder einen Schlüssel; beides ist kostenlos. `personagent demo` spielt drei vorgefertigte Szenen ganz ohne Schlüssel ab. Die [Einstiegsanleitung](https://github.com/wangkant/personagent/blob/main/docs/start.de.md) erläutert die Seite Ansicht für Ansicht.
+
+Sie können personagent auch ohne die Seite im Terminal einrichten und ausprobieren. `personagent init --terminal` stellt die Fragen zur Einrichtung dort. `personagent chat` ist ein Übungschat mit der Figur, standardmäßig ein simulierter Gruppenchat und mit `--dm` ein Einzelgespräch; was sie dort lernt, bleibt von Ihren echten Chats getrennt. `personagent doctor` prüft die Einrichtung, wenn etwas nicht funktioniert. Wenn Sie personagent nicht installiert haben, stellen Sie jedem Befehl `uvx` voran. Das Benutzerhandbuch führt [alle Befehle](https://github.com/wangkant/personagent/blob/main/docs/guide.de.md#terminal-befehle) auf.
 
 personagent ist kostenlos. Sie bezahlen den gewählten Modelldienst zu dessen eigenen Preisen. Eine Nachricht kann mehr als eine Modellanfrage auslösen: Neben der Antwort entscheidet die Figur bisweilen, ob sie sich in einer Gruppe äußert, beurteilt, wie eine Antwort aufgenommen wurde, oder ordnet ihr Gedächtnis. Die kostenlosen Modelle von OpenRouter erlauben 50 Anfragen pro Tag, und manche kostenlosen Anbieter speichern, was sie erhalten; Ollama führt ein Modell ganz ohne Schlüssel auf Ihrem eigenen Computer aus.
 
@@ -149,7 +151,7 @@ PAGE_HOST=0.0.0.0 personagent up      # the service, the platforms and the page 
 personagent service install           # keep it running after a reboot (Linux, macOS)
 ```
 
-Öffnen Sie `http://<Adresse des Servers>:8090/` auf einem beliebigen Gerät und melden Sie sich mit dem Seitenpasswort an. Ohne Passwort lauscht die Seite nur auf dem Computer selbst. Unverschlüsseltes HTTP legt das Passwort gegenüber jedem Netzwerk offen, das es durchquert; nutzen Sie daher außerhalb eines Heimnetzes einen SSH-Tunnel, Tailscale oder einen Reverse-Proxy mit HTTPS. In Docker baut und startet `docker compose up -d` in einem Klon des Repositorys alles, und `docker compose logs` zeigt das beim ersten Start erzeugte Passwort; Images werden mit jedem Release unter `ghcr.io/wangkant/personagent` veröffentlicht. Die [Deployment-Anleitung](https://github.com/wangkant/personagent/blob/main/docs/deploy.de.md#auf-einem-server-einem-nas-oder-in-docker) beschreibt jeden Schritt.
+Öffnen Sie `http://<Adresse des Servers>:8090/` auf einem beliebigen Gerät und melden Sie sich mit dem Seitenpasswort an. Ohne Passwort lauscht die Seite nur auf dem Computer selbst. Unverschlüsseltes HTTP legt das Passwort gegenüber jedem Netzwerk offen, das es durchquert; nutzen Sie daher außerhalb eines Heimnetzes einen SSH-Tunnel, Tailscale oder einen Reverse-Proxy mit HTTPS. In Docker lädt `docker compose up -d` in einem Klon des Repositorys das veröffentlichte Image und startet es (`docker compose up -d --build` baut es stattdessen aus dem Klon), und `docker compose logs` zeigt das beim ersten Start erzeugte Passwort; Images werden mit jedem Release unter `ghcr.io/wangkant/personagent` veröffentlicht. Die [Deployment-Anleitung](https://github.com/wangkant/personagent/blob/main/docs/deploy.de.md#auf-einem-server-einem-nas-oder-in-docker) beschreibt jeden Schritt.
 
 ## Programmierassistenten
 
@@ -171,7 +173,9 @@ personagent connect dsh
 
 ## Aktualisieren und deinstallieren
 
-Wenn auf PyPI eine neuere Version verfügbar ist, zeigt die Seite einen Hinweis mit dem Update-Befehl. Mit pip ist das `python -m pip install -U personagent`. Bei den meisten Installationen führt **Aktualisieren und neu öffnen** in der Ansicht **App** der Seite diesen Befehl für Sie aus. Einstellungen, Figur, Gelerntes und verbundene Apps bleiben erhalten. Um personagent zu entfernen, folgen Sie [personagent entfernen](https://github.com/wangkant/personagent/blob/main/docs/guide.de.md#personagent-entfernen) im Benutzerhandbuch.
+Wenn auf PyPI eine neuere Version verfügbar ist, zeigt die Seite einen Hinweis mit dem Update-Befehl, der zu Ihrer Installationsart passt, und im Terminal gibt `personagent doctor` ihn aus. Mit pip ist das `python -m pip install -U personagent`; mit uvx ist nichts installiert, und `uvx personagent@latest` startet die neue Version. Den Befehl für jede andere Installationsart nennt das Benutzerhandbuch unter [Aktualisieren und entfernen, je nach Installationsweg](https://github.com/wangkant/personagent/blob/main/docs/guide.de.md#aktualisieren-und-entfernen-je-nach-installationsweg). Bei den meisten Installationen führt **Aktualisieren und neu öffnen** in der Ansicht **App** der Seite diesen Befehl für Sie aus. Einstellungen, Figur, Gelerntes und verbundene Apps bleiben erhalten.
+
+All das liegt getrennt vom Programm im personagent-Ordner. Das ist `~/personagent` (unter Windows `C:\Users\<name>\personagent`), außer Sie starten personagent aus einem Quellcode-ZIP oder einem Klon (dann ist es dieser Ordner), starten es in einem Ordner, der bereits `.env` und `persona.txt` enthält, oder geben mit `--home` oder `AGENT_HOME` einen anderen an. In Docker ist es das Volume `personagent-data`. **Ihre Daten** in der Ansicht **App** der Seite zeigt den Pfad des Ordners und öffnet ihn. Um personagent zu entfernen, folgen Sie [personagent entfernen](https://github.com/wangkant/personagent/blob/main/docs/guide.de.md#personagent-entfernen) im Benutzerhandbuch.
 
 ## Datenschutz
 
@@ -183,7 +187,19 @@ Alles, was personagent speichert, bleibt auf Ihrem Rechner, in einem personagent
 - [Deployment-Anleitung](https://github.com/wangkant/personagent/blob/main/docs/deploy.de.md): dauerhafter Betrieb, Kosten und was zu prüfen ist, wenn der Bot verstummt.
 - [Konnektor-Protokoll](https://github.com/wangkant/personagent/blob/main/docs/connectors.de.md): zum Schreiben eines eigenen Konnektors.
 - [Werkzeuge](https://github.com/wangkant/personagent/blob/main/docs/tools.de.md): die Skripte in `tools/` zur Ausführung aus einem Klon.
-- [Changelog](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md) · [Mitwirken](https://github.com/wangkant/personagent/blob/main/.github/CONTRIBUTING.md) · [Sicherheitsrichtlinie](https://github.com/wangkant/personagent/blob/main/.github/SECURITY.md) · [Haftungsausschluss](https://github.com/wangkant/personagent/blob/main/docs/DISCLAIMER.de.md)
+- [Changelog](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md) (Englisch) · [Mitwirken](https://github.com/wangkant/personagent/blob/main/.github/CONTRIBUTING.md) (Englisch) · [Sicherheitsrichtlinie](https://github.com/wangkant/personagent/blob/main/.github/SECURITY.md) (Englisch) · [Haftungsausschluss](https://github.com/wangkant/personagent/blob/main/docs/DISCLAIMER.de.md)
+
+## Hilfe und Feedback
+
+Fehlerberichte, Fragen und Ideen sind willkommen, auch kleine. Für jedes Anliegen gibt es ein eigenes Formular: [Legen Sie ein neues Issue an](https://github.com/wangkant/personagent/issues/new/choose) und wählen Sie das passende. Die Formulare sind auf Englisch.
+
+- Etwas funktioniert nicht: **Bug report**. Geben Sie die Version (`personagent --version`), die Installationsart und die Ausgabe von `personagent doctor` an. Wenn Sie personagent nicht installiert haben, stellen Sie beiden Befehlen `uvx` voran.
+- Die Figur hat etwas Falsches gesagt: **Persona report**. Geben Sie die wenigen Nachrichten vor der Antwort, die Antwort selbst und das an, was sie hätte sagen sollen.
+- Eine Idee oder etwas, das personagent noch nicht kann: **Feature request**, eine pro Issue.
+- Eine Frage: **Question**.
+- Ein Sicherheitsproblem: Melden Sie es vertraulich über [das Advisory-Formular](https://github.com/wangkant/personagent/security/advisories/new), nicht in einem öffentlichen Issue.
+
+Nehmen Sie keine API-Schlüssel oder Tokens in ein Issue auf, und ändern Sie Namen und IDs in allem, was Sie einfügen. Vor einem Bug report nennen **Prüfung starten** in der Ansicht **App** der Seite (im Terminal `personagent doctor`) und die [Fehlerbehebung](https://github.com/wangkant/personagent/blob/main/docs/guide.de.md#fehlerbehebung) im Benutzerhandbuch oft schon die Ursache, und [Wenn der Bot verstummt](https://github.com/wangkant/personagent/blob/main/docs/deploy.de.md#wenn-der-bot-verstummt) ist die Checkliste für einen Bot, der nicht antwortet. [SUPPORT.md](https://github.com/wangkant/personagent/blob/main/.github/SUPPORT.md) (Englisch) nennt dieselben Wege.
 
 ## Lizenz
 
