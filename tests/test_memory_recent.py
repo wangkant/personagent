@@ -92,14 +92,16 @@ async def test_a_line_that_grows_keeps_its_number_and_gains_an_end(tmp: Path) ->
 async def test_a_restart_brings_back_the_window(tmp: Path) -> None:
     agent = make_agent(tmp, chat_context_messages=10)
     _quiet(agent)
+    # From the clock: a chat quiet for recent.KEEP_HOURS is not brought back.
+    said = time.time() - 120
     for i in range(13):
-        agent._append_buffer(ROOM, f"P{i % 3}", f"line {i}", str(i % 3), at=1e9 + 9e8 + i)
+        agent._append_buffer(ROOM, f"P{i % 3}", f"line {i}", str(i % 3), at=said + i)
     check("the lines pushed out wait in the spill",
           [r["seq"] for r in agent._spill[ROOM]] == [1, 2, 3], repr(agent._spill))
     agent.folded_upto[ROOM] = 1
     agent._recent_dirty.add(ROOM)
-    agent._opener_sent_at[ROOM] = 1.9e9
-    agent.last_proactive_at[ROOM] = 1.9e9
+    agent._opener_sent_at[ROOM] = said
+    agent.last_proactive_at[ROOM] = said
     await agent.handle_event(_dm_event("my cat is called Momo", "d1"))
 
     async def down(*_a, **_k):
@@ -128,8 +130,8 @@ async def test_a_restart_brings_back_the_window(tmp: Path) -> None:
           and again.last_dm_activity_at[READER] > 0,
           repr((again._dm_unanswered, again.last_dm_activity_at)))
     check("it does not open again where an opener went unanswered",
-          again._opener_sent_at.get(ROOM) == 1.9e9
-          and again.last_proactive_at.get(ROOM) == 1.9e9,
+          again._opener_sent_at.get(ROOM) == said
+          and again.last_proactive_at.get(ROOM) == said,
           repr((again._opener_sent_at, again.last_proactive_at)))
 
 

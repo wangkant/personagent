@@ -1953,7 +1953,8 @@ async def test_an_evicted_conversation_is_written_to_disk_first(tmp: Path) -> No
     agent = make_agent(tmp)
     agent._append_buffer("tg:0", "x", "the room's last words", "9")
     agent._wake("private:tg:7")
-    agent.dm_history["tg:7"] = [{"role": "user", "content": "hello", "t": 1.0e9 + 9e8,
+    # From the clock: a chat quiet for recent.KEEP_HOURS is dropped, not written.
+    agent.dm_history["tg:7"] = [{"role": "user", "content": "hello", "t": time.time() - 60,
                                  "seq": agent._next_seq("private:tg:7")}]
     agent._recent_dirty.add("private:tg:7")
     agent._recent_flushed_at = time.monotonic()  # the throttle would hold it back
