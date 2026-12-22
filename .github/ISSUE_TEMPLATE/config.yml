@@ -3,9 +3,15 @@ contact_links:
   - name: Documentation
     url: https://github.com/wangkant/personagent#readme
     about: The README, with the quick start and what each part does.
+  - name: Troubleshooting
+    url: https://github.com/wangkant/personagent/blob/main/docs/guide.md#troubleshooting
+    about: The health check, personagent doctor, and what to do when it will not start, will not connect, or a setting has no effect.
   - name: Deploying, and when the bot goes quiet
     url: https://github.com/wangkant/personagent/blob/main/docs/deploy.md
     about: Settings, exposing the service, costs, and an ordered checklist for a bot that does not answer.
+  - name: Discussions
+    url: https://github.com/wangkant/personagent/discussions
+    about: Show what you built, compare setups, or talk an idea over before it is a request.
   - name: Report a security vulnerability
     url: https://github.com/wangkant/personagent/security/advisories/new
     about: Report it privately, not in a public issue. See SECURITY.md.

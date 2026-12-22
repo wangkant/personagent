@@ -1,0 +1,30 @@
+name: Question
+description: "How to do something, whether something is possible, or whether what you see is expected"
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask here when the docs did not answer it. The [guide](https://github.com/wangkant/personagent/blob/main/docs/guide.md) covers setup, settings and the commands, and its [Troubleshooting](https://github.com/wangkant/personagent/blob/main/docs/guide.md#troubleshooting) section covers the common problems.
+
+        If something **does not work**, use the "Bug report" form instead. If the bot **said the wrong thing**, use "Persona report". If you want something it **does not do yet**, use "Feature request".
+
+        Never paste API keys, tokens or real chat logs. Redact names and IDs.
+  - type: textarea
+    id: question
+    attributes:
+      label: What you are trying to do, or want to know
+      description: The situation you are in and what you want to happen. One question per issue is easier to answer.
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried or read (optional)
+      description: The commands or settings you used and what happened, and the part of the docs you looked at.
+  - type: input
+    id: version
+    attributes:
+      label: Version (optional)
+      description: The output of `personagent --version`. If you run it with uvx and did not install it, put `uvx` in front. The local page shows it under **App** > **Version and updates**.
+      placeholder: personagent 1.5.0
