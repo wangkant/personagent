@@ -1,5 +1,5 @@
 {
-  "_comment": "Pre-send regex sanity net. SillyTavern regex-extension style: an extra hard layer outside the prompt that blocks known-bad patterns from reaching the chat.\n\naction values:\n  - reject: drop the whole reply (PASS path, nothing sent)\n  - replace: substitute pattern with replacement, keep sending\n\nflags default to IGNORECASE + DOTALL. pattern uses Python regex syntax.\n\nBefore adding a rule, ask: 'would a real person ever say this?' If yes, don't add it; if it's a 100% AI tell, add it. Because 'reject' silently drops the reply, keep patterns tight so you don't mute legit chat. Tune for your own persona/group — these are starter rules.\n\nOUT OF SCOPE, deliberately: AI IDENTITY. This file carries no rule whose pattern requires an AI-identity or non-personhood token ('ai', 'bot', 'language model', 'chatbot', 'not human', 'I don't have emotions', ...). 'reject' drops the whole reply, so such a rule turned an honest answer to 'are you an AI?' into silence, while being trivially evadable ('yeah im a bot' always passed). The prompt asks the persona to answer that question honestly instead. What is left is REGISTER control: rules that fire on the SHAPE of an utterance ('hi, how can I help', 'hope this helps', a leaked reasoning line) whoever is speaking. Keep it that way.",
+  "_comment": "Pre-send regex sanity net. SillyTavern regex-extension style: an extra hard layer outside the prompt that blocks known-bad patterns from reaching the chat.\n\naction values:\n  - reject: drop the whole reply (PASS path, nothing sent)\n  - replace: substitute pattern with replacement, keep sending\n\nflags default to IGNORECASE + DOTALL. pattern uses Python regex syntax.\n\nBefore adding a rule, ask: 'would a real person ever say this?' If yes, don't add it; if it's a 100% AI tell, add it. Because 'reject' silently drops the reply, keep patterns tight so you don't mute legit chat. Tune for your own persona/group — these are starter rules.\n\nOUT OF SCOPE, deliberately: AI IDENTITY. This file carries no rule whose pattern requires an AI-identity or non-personhood token ('ai', 'bot', 'language model', 'chatbot', 'not human', 'I don't have emotions', ...). 'reject' drops the whole reply, so such a rule turned an honest answer to 'are you an AI?' into silence, while being trivially evadable ('yeah im a bot' always passed). The prompt asks the persona to answer that question honestly instead. What is left is REGISTER control: rules that fire on the SHAPE of an utterance ('hi, how can I help', 'feel free to reach out', a leaked reasoning line) whoever is speaking. Keep it that way.",
   "filters": [
     {
       "name": "ai_apology_refusal",
@@ -21,9 +21,9 @@
     },
     {
       "name": "helpful_closer",
-      "pattern": "(hope\\s+(this|that|it)\\s+helps|feel\\s+free\\s+to\\s+(ask|reach out)|if\\s+you\\s+have\\s+any\\s+(other\\s+|further\\s+)?questions|let\\s+me\\s+know\\s+if\\s+(you\\s+(need|have any|want any more|require)|there'?s\\s+anything\\s+(else\\s+)?i))",
+      "pattern": "(feel\\s+free\\s+to\\s+reach\\s+out|if\\s+you\\s+have\\s+any\\s+(other|further)\\s+questions|let\\s+me\\s+know\\s+if\\s+(you\\s+need\\s+anything\\s+else|there'?s\\s+anything\\s+else\\s+i))",
       "action": "reject",
-      "reason": "helpful-assistant sign-off"
+      "reason": "service-desk sign-off"
     },
     {
       "name": "reasoning_leak_input",
@@ -50,20 +50,8 @@
       "reason": "reasoning analysis preamble leaked"
     },
     {
-      "name": "fake_media_consumed",
-      "pattern": "\\b(just|recently|the other day|last night|yesterday|this week)\\b.{0,14}\\b(binged|caught up on|rewatched|marathoned|watched all of|finished (watching|reading|the (show|series|anime|book|game|season)))\\b",
-      "action": "reject",
-      "reason": "fabricated recently-consumed media claim (high chance of hallucinated title)"
-    },
-    {
-      "name": "fake_release_today",
-      "pattern": "\\b(came out|released|dropped|premiered|launched)\\s+(today|this morning|just now|an hour ago|earlier today)\\b",
-      "action": "reject",
-      "reason": "fabricated 'released today' assertion - unverifiable"
-    },
-    {
       "name": "wiki_style_intro",
-      "pattern": "^(this\\s+(show|movie|book|game|anime|series|novel|film|manga))\\s+(is\\s+(about|a|an)|tells the story|follows|centers?\\s+(on|around)|revolves around)",
+      "pattern": "^(this\\s+(show|movie|book|game|anime|series|novel|film|manga))\\s+(tells the story|follows|centers?\\s+(on|around)|revolves around)",
       "action": "reject",
       "reason": "wiki-style opening - real chatters don't talk like this; likely fabricating about something not actually seen"
     }

@@ -361,7 +361,8 @@ def test_the_optional_charsets_are_opt_in_and_the_default_strips_not_drops() -> 
         ("sure… if you say so", "sure... if you say so",
          "ellipsis", "U+2026"),
         ("la la ♪ done", "la la done", "music", "U+266A"),
-        ("s1 → s2", "s1 s2", "arrows", "U+2192"),
+        # An arrow between words was one too.
+        ("s1 → s2", "s1, s2", "arrows", "U+2192"),
     ]
     for raw, stripped, charset, why in cases:
         opted = ReplyStyle(charsets=frozenset({charset}))
@@ -692,7 +693,6 @@ def test_the_emoji_outside_an_emoji_block_lose_the_glyph_not_the_message() -> No
             ("soup © here", "soup here", "U+00A9, alone in Latin-1"),
             ("soup ® here", "soup here", "U+00AE, alone in Latin-1"),
             ("take the Ⓜ line", "take the line", "U+24C2 enclosed alphanumerics"),
-            ("first ① then ②", "first then", "U+2460/2461, same block"),
             ("go ⤴ now", "go now", "U+2934 supplemental arrows-B"),
             ("go ⤵ now", "go now", "U+2935, its pair"),
             ("open ㊙ secret", "open secret", "U+3299 enclosed CJK"),

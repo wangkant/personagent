@@ -112,8 +112,10 @@ class Spec:
     maker_first: bool = False
     #: Protocol labels a model leaks as "Label: ...", one alternation.
     leak_labels: str = ""
-    #: An assistant's refusal or "hope this helps", never a person's chat.
+    #: An assistant's refusal, never a person's chat.
     assistant_tells: str = ""
+    #: "Hope this helps": cut from a reply, which is dropped when it is all there is.
+    closers: str = ""
     # -- telling Latin-script languages apart -----------------------------------
     #: Common short words of this language.
     stopwords: frozenset = frozenset()

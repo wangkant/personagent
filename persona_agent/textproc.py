@@ -525,7 +525,8 @@ def _env_tz_offset() -> float:
 #
 # No style can lift the hard-reject set (`< > { } |`, everything folding onto
 # them, U+2581), keep an invisible code point, or move `max_chars` outside
-# [_MIN_REPLY_CHARS, MAX_REPLY_CHARS].
+# [_MIN_REPLY_CHARS, MAX_REPLY_CHARS]. '<3' and '3 > 2' pass in any style: they
+# are whole shapes with nothing of a tag in them (`_PLAIN_ANGLE_RE`).
 
 # The cut length and the per-turn exfiltration bound. The widest length band
 # runs to ~620 characters in English, so 800 truncates only a runaway; the
@@ -698,8 +699,16 @@ _TYPOGRAPHY_MAP = {
     0x2158: "4/5", 0x2159: "1/6", 0x215A: "5/6", 0x215B: "1/8",
     0x215C: "3/8", 0x215D: "5/8", 0x215E: "7/8",
     0x215F: "1/", 0x2189: "0/3",                          # numerator one, zero thirds
+    # Spanish and Portuguese ordinals (3º, 2ª). ° is what people type for º, and 20ºC is a temperature.
+    0x00BA: "\u00b0", 0x00AA: "a",
+    0x2103: "\u00b0C", 0x2109: "\u00b0F",               # one-glyph Celsius, Fahrenheit
+    **{0x2460 + i: f"({i + 1})" for i in range(20)},      # circled 1 to 20
+    0x00B5: "\u03bc", 0x2126: "\u03a9",                   # micro and ohm signs -> Greek letters
+    # Squared units (one glyph for m2, kg, mm) as the letters they show.
+    **{c: unicodedata.normalize("NFKC", chr(c)).replace("\u2215", "/")
+       for c in range(0x3371, 0x33E0)},
     # Mathematical Operators is notation, not a family: named one by one, as
-    # U+2212 is. ≤ ≥ stay out: '<=' and '>=' are hard rejects.
+    # U+2212 is. ≤ ≥ are not spelled out; `_PLAIN_ANGLE_RE` admits them.
     0x2248: "~", 0x2260: "!=",                            # almost equal / not equal
     0x00A0: " ", 0x2007: " ", 0x2009: " ", 0x202F: " ",   # non-breaking / thin spaces
     0x2022: " ", 0x00B7: " ",                             # bullet, middle dot
@@ -1040,6 +1049,9 @@ _SENTENCE_BREAKS = 3
 # nothing to pause for, and a comma would be left dangling.
 _ELLIPSIS_MID_RE = re.compile(r"(?<=[^\W_])[ \t]*…+[ \t]*(?=[^\W_])")
 _DASH_MID_RE = re.compile(r"(?<=[^\W_])[ \t]*—+[ \t]*(?=[^\W_])")
+_ARROW_MID_RE = re.compile(r"(?<=[\w%°)）」\"'])[ \t]*([←-⇿])[←-⇿]*[ \t]*(?=[\w(（「\"'$€£¥])")
+# A semicolon that ends a clause, not one in a link or a winking face.
+_SEMICOLON_RE = re.compile(r"(?<=\w);(?=\s|\Z|[㐀-鿿])")
 _HAN_RE = re.compile(r"[㐀-鿿]")
 _KANA_RE = re.compile(r"[぀-ヿ]")
 _LATIN_RE = re.compile(r"[A-Za-zÀ-ɏ]")
@@ -1085,8 +1097,8 @@ def _ellipsis_pause(match: re.Match, lang: str) -> str:
 
 
 def _dash_pause(match: re.Match, lang: str) -> str:
-    """A long dash between words as the pause it stood for; between numbers
-    it is a range."""
+    """A long dash or an arrow between words as the pause it stood for;
+    between numbers it is a range."""
     text = match.string
     before, after = text[match.start() - 1], text[match.end()]
     if before.isdigit() and after.isdigit():
@@ -1206,6 +1218,23 @@ def _vendor_self_id_res() -> tuple:
 @functools.lru_cache(maxsize=1)
 def _assistant_tell_re() -> re.Pattern:
     return re.compile(_union("assistant_tells"), re.IGNORECASE)
+
+
+@functools.lru_cache(maxsize=1)
+def _closer_re() -> re.Pattern:
+    return re.compile(_union("closers"), re.IGNORECASE)
+
+
+@functools.lru_cache(maxsize=1)
+def _closer_sentence_re() -> re.Pattern:
+    """A "hope this helps" that is a sentence, or the last clause of one. After
+    Chinese and Japanese a space ends a sentence, since it stands for the full stop."""
+    end, comma, cjk = ".!?。！？\n", ",，、;；", "㐀-鿿぀-ヿ"
+    return re.compile(
+        rf"(?:\A|(?<=[…{end}{comma}])\s?|(?<=[{cjk}])\s)(?:{_union('closers')})"
+        rf"(?:(?<=[{cjk}])[^{end}{comma}\s]*(?=[{end}\s]|\Z)"
+        rf"|(?<![{cjk}])[^{end}{comma}]*(?=[{end}]|\Z))[{end}]*",
+        re.IGNORECASE)
 
 
 @functools.lru_cache(maxsize=1)
@@ -1347,6 +1376,14 @@ _HARD_REJECT_CODEPOINTS = (
     | {0x2581}          # SentencePiece subword marker; folds to nothing, named
 )
 
+# The angle signs people write, none of which can open or close a tag: a
+# heart, >_<, a comparison of two numbers, and ≤ ≥ before a number.
+_PLAIN_ANGLE_RE = re.compile(
+    r"(?<![<>|/])<3+(?![\w<>|/]|[.,]\d)"
+    r"|(?<![\w<>|/])>[_.]<(?![\w<>|/])"
+    r"|(?:(?<=\d)|(?<=\d ))(?:<(?!=? ?\d+ ?>)|>)=?(?= ?\d)"
+    r"|[≤≥](?= ?\d)")
+
 # Shared with the twin derivation below, which must refuse exactly this.
 _ASCII_PUNCT_ALLOWED = '.,?!;:\'\"()-_~`@#&+*=%^/$'
 
@@ -1359,10 +1396,13 @@ _ASCII_ADMITTED = frozenset(
 _TERSE_REPLY_MAX = 12
 # A reply that is nothing but trailing off, with at least one '…' or '。'.
 _TRAILING_OFF_RE = re.compile(r"(?=.*[…。])[…。.?!？！~～]{1,8}")
+_TERSE_NUMBER = r"[$€£¥￥]?\d{1,4}[$€£¥￥%％°]?"
 _TERSE_REPLY_RE = re.compile(
     r"[?!.~？！～…]{1,8}"                                # ? ... !!! ?! ~
-    r"|[+-]?\d{1,4}(?:[.,:/-]\d{1,4}){0,2}%?[?!.~]{0,3}"  # 1 233 10/10 +1 100% 3:00
-    r"|[:=][-']?[)(/*]{1,3}|[)(][-']?[:=]"              # :) :( =) :-/ (:
+    # 233 +1 10/10 3:00 $50 30° 99+ 20~30 2+3=5 10:00-18:00
+    rf"|(?:[~#+-]|\+/-|[≤≥])?{_TERSE_NUMBER}(?:[.,:/+~～=<>-]{_TERSE_NUMBER}){{0,3}}\+?[?!.~？！～]{{0,3}}"
+    r"|[:;=][-']?[)(/*]{1,3}|[)(][-']?[:;=]"            # :) ;) :( =) :-/ (:
+    r"|<3+|>[_.]<"                                      # a heart, >_<
     r"|\(?(?:\^[_.]?\^|=[_.]=|-[_.]-)\)?"               # ^^ (^_^) =_= -_-
 )
 
@@ -1435,8 +1475,8 @@ _ARROW_FRAME_RE = re.compile(
 # Naming the Cyrillic and Greek alphabets admits Latin twins (а е о р, α ο ρ),
 # so one unbroken run of letters may hold only one of Latin, Cyrillic, Greek
 # and Hebrew (TR39 mixed-script, narrowed). Kana, Hangul, Han and the rest stay
-# out, since CJK mixes in English without spaces. Cost: 'μs' and '5kΩ' are
-# refused. The ranges are sliced from the tier above, so additions join the rule.
+# out, since CJK mixes in English without spaces. A unit ('μs', 'kΩ', 'ΔT') is
+# no splice. The ranges are sliced from the tier above, so additions join the rule.
 _CYRILLIC_RANGES: Ranges = tuple(
     r for r in _SCRIPT_LETTER_RANGES if 0x0400 <= r[0] <= 0x052F)
 
@@ -1449,6 +1489,9 @@ _HEBREW_RANGES: Ranges = tuple(
 
 _CONFUSABLE_SCRIPT_RANGES: Ranges = (
     _CYRILLIC_RANGES + _GREEK_RANGES + _HEBREW_RANGES)
+
+# Whole runs only, and short: 'μser' and 'Δssistant' read as Latin words.
+_UNIT_RUN_RE = re.compile(r"μ(?:[A-Za-z]|Pa|Sv|Gy|Hz|mol)|[kKMGTm]Ω|Δ[A-Za-z]")
 
 _CONFUSABLE_SCAN_RE = re.compile(
     "[" + _char_class(_CONFUSABLE_SCRIPT_RANGES) + "]")
@@ -1673,7 +1716,7 @@ class TextProcessing:
         text = re.sub(r'\[CORE_UPDATE[^\]]*\].*?\[/CORE_UPDATE\]', '', text, flags=re.DOTALL)
         text = re.sub(r'\[/?CORE_UPDATE[^\]]*\]', '', text)
         text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
-        text = re.sub(r'(?<!\w)\*(.+?)\*(?!\w)', r'\1', text)
+        text = re.sub(r'(?<!\w)\*(?=\S)(.+?)(?<=\S)\*(?!\w)', r'\1', text)
         text = re.sub(r'__(.+?)__', r'\1', text)
         text = re.sub(r'(?m)^#{1,6}\s+', '', text)
         text = re.sub(r'(?m)^[\-\*]\s+', '', text)
@@ -1695,7 +1738,7 @@ class TextProcessing:
             text = re.sub(r'(?<=[A-Za-z0-9가-힯])…+', '...', text)
         text = _full_stops_to_lines(text)
         text = _DASH_MID_RE.sub(lambda m: _dash_pause(m, lang), text).replace('—', ' ')
-        text = text.replace('；', ',').replace(';', ',')
+        text = _SEMICOLON_RE.sub(',', text.replace('；', ','))
         # Chinese takes the full-width comma; some models type the ASCII one.
         text = re.sub(r'(?<=[㐀-鿿]) ?, ?(?=[㐀-鿿])', '，', text)
         text = re.sub(r'[（(][^（()）]{1,12}\.(?:jpg|png|gif|jpeg)[）)]', '', text, flags=re.IGNORECASE)
@@ -1716,6 +1759,8 @@ class TextProcessing:
             logger.warning("[Agent] arrow-framed token blocked, dropping "
                            "reply: %r | frame=%r", text[:80], frame)
             return "", "arrow_frame"
+        text = _ARROW_MID_RE.sub(
+            lambda m: m.group(0) if style.keeps(ord(m.group(1))) else _dash_pause(m, lang), text)
         pre_strip = text
         text = TextProcessing._strip_unsupported(text, style)
         text = _strip_unanchored_marks(text)
@@ -1746,8 +1791,8 @@ class TextProcessing:
                 "[Agent] vendor self-identification blocked, dropping "
                 "reply: %r", text[:80])
             return "", "vendor_self_id"
-        # A provider's refusal or sign-off is not the character's line, in
-        # any of the chat languages.
+        # A provider's refusal is not the character's line, in any of the chat
+        # languages.
         if text and _assistant_tell_re().search(text):
             logger.warning("[Agent] assistant phrasing blocked, dropping "
                            "reply: %r", text[:80])
@@ -1765,6 +1810,21 @@ class TextProcessing:
             accident = not text or (
                 stripped and reason.startswith("no letter content"))
             return "", ("" if accident else "validator")
+        # A sign-off is cut once every guard has read the whole reply. Alone, or
+        # woven into a sentence, it is a tell like the refusal above.
+        if _closer_re().search(text):
+            rest = _closer_sentence_re().sub("", text)
+            if not re.search(r"\w", rest) or _closer_re().search(rest):
+                logger.warning("[Agent] assistant phrasing blocked, dropping "
+                               "reply: %r", text[:80])
+                return "", "assistant_tell"
+            text = re.sub(r"[\s,，、;；]+\Z", "", rest).lstrip()
+            ok, reason = TextProcessing._validate_reply_safe(
+                text, lang, style, check_length=False, terse_ok=not stripped)
+            if not ok:
+                logger.warning("[Agent] validator rejected reply without its "
+                               "sign-off: %s | text=%r", reason, text[:80])
+                return "", "validator"
         if len(text) > style.max_chars:
             cut = TextProcessing._truncate_with_seam(text, style.max_chars)
             logger.info("[Agent] sanitize: truncated %d chars to %d",
@@ -1803,6 +1863,8 @@ class TextProcessing:
                 while end < len(probe) and _letter_script(
                         ord(probe[end]), probe[end]):
                     end += 1
+                if _UNIT_RUN_RE.fullmatch(probe, run_start, end):
+                    continue
                 return probe[run_start:end]
         return ""
 
@@ -1926,7 +1988,7 @@ class TextProcessing:
         # its own configuration cited as a plan. Cost accepted: support copy
         # saying "the user is asking" is dropped, a visible failure, not a leak.
         meta = ("i should reply", "let me reply", "let me respond", "i'll respond",
-                "先接这个", "我回不了那个", "回一句", "应该是看到", "按protocol",
+                "先接这个", "我回不了那个", "按protocol",
                 "the user is asking", "the user asked", "the user wants",
                 "stay in character", "stays in character",
                 "用户在问", "用户问的", "用户想", "用户说的是",
@@ -2183,7 +2245,9 @@ class TextProcessing:
         cjk_count = 0
         letter_count = 0
         emoji_count = 0
-        for i, ch in enumerate(residual):
+        # Blanked at the same length, so the positions below still hold.
+        judged = _PLAIN_ANGLE_RE.sub(lambda m: " " * len(m.group(0)), residual)
+        for i, ch in enumerate(judged):
             c = ord(ch)
             # Hard reject; no ReplyStyle can re-admit these.
             if c in _HARD_REJECT_CODEPOINTS:

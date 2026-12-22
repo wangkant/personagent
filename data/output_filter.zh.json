@@ -1,12 +1,6 @@
 {
-  "_comment": "Pre-send regex sanity net. SillyTavern regex-extension style: an extra hard layer outside the prompt that blocks known-bad patterns from reaching the chat.\n\naction values:\n  - reject: drop the whole reply (PASS path, nothing sent)\n  - replace: substitute pattern with replacement, keep sending\n\nflags default to IGNORECASE + DOTALL. pattern uses Python regex syntax.\n\nBefore adding a rule, ask: 'would a real person ever say this?' If yes, don't add it; if it's a 100% AI tell, add it. Tune for your own persona/group — these are starter rules.\n\nOUT OF SCOPE, deliberately: AI IDENTITY. This file carries no rule whose pattern requires an AI-identity or non-personhood token (AI / 机器人 / 语言模型 / 皮套 / 虚拟 / 没有身体 ...). 'reject' drops the whole reply, so such a rule turned an honest answer to '你是AI吗' into silence, while being trivially evadable. The prompt asks the persona to answer that question honestly instead. What is left is REGISTER control: rules that fire on the SHAPE of an utterance (a service-desk opener, a leaked reasoning line, a fabricated 'just watched it') whoever is speaking. Keep it that way.",
+  "_comment": "Pre-send regex sanity net. SillyTavern regex-extension style: an extra hard layer outside the prompt that blocks known-bad patterns from reaching the chat.\n\naction values:\n  - reject: drop the whole reply (PASS path, nothing sent)\n  - replace: substitute pattern with replacement, keep sending\n\nflags default to IGNORECASE + DOTALL. pattern uses Python regex syntax.\n\nBefore adding a rule, ask: 'would a real person ever say this?' If yes, don't add it; if it's a 100% AI tell, add it. Tune for your own persona/group — these are starter rules.\n\nOUT OF SCOPE, deliberately: AI IDENTITY. This file carries no rule whose pattern requires an AI-identity or non-personhood token (AI / 机器人 / 语言模型 / 皮套 / 虚拟 / 没有身体 ...). 'reject' drops the whole reply, so such a rule turned an honest answer to '你是AI吗' into silence, while being trivially evadable. The prompt asks the persona to answer that question honestly instead. What is left is REGISTER control: rules that fire on the SHAPE of an utterance (a service-desk opener, a leaked reasoning line) whoever is speaking. Keep it that way.",
   "filters": [
-    {
-      "name": "total_surrender_phrase",
-      "pattern": "(你|你们|你说).*(说是就是|说啥就是啥|说的对|说的都对)",
-      "action": "reject",
-      "reason": "total surrender phrase - register control, not identity: fires on '你说的都对' in any argument. Renamed from self_outing_yousayso, which described an intent this file no longer has."
-    },
     {
       "name": "owner_concede_negative",
       "pattern": "(我哥|我姐|哥|姐)(确实|的确|真的)(挺|很|太|有点).*(怠惰|懒|废|烂|笨|傻|抠|穷|垃圾)",
@@ -44,28 +38,16 @@
       "reason": "reasoning intent-classification fragment leaked"
     },
     {
-      "name": "fake_media_consumed",
-      "pattern": "(最近|刚|这两天|前两天|昨天|前几天).{0,5}(补完|补了|补番|补剧|追完|追了|刷完|刷了|看完了一?部|二刷|刚看完)",
-      "action": "reject",
-      "reason": "fabricated recently-consumed media claim (high chance of hallucinated title)"
-    },
-    {
-      "name": "fake_release_today",
-      "pattern": "今天.{0,3}(才|刚|正好|刚好)?.{0,3}(上映|首映|发售|发布|开播|定档|出的|更新的)",
-      "action": "reject",
-      "reason": "fabricated 'released today' date assertion - unverifiable"
-    },
-    {
       "name": "polite_chatbot_intro",
-      "pattern": "^(您好|你好).{0,4}(我是|请问有什么|有什么可以|我可以帮)",
+      "pattern": "^(您好|你好).{0,4}(请问有什么|有什么可以|我可以帮)",
       "action": "reject",
       "reason": "customer-service opener - breaks character"
     },
     {
       "name": "helpful_closer",
-      "pattern": "希望.{0,8}(有帮助|有用|能帮到)|(还有|如有|有其他|有任何).{0,6}(问题|疑问).{0,6}(随时|尽管)",
+      "pattern": "(还有|如有|有其他|有任何).{0,6}(问题|疑问).{0,6}(随时|尽管)",
       "action": "reject",
-      "reason": "helpful-assistant sign-off - the zh counterpart of the en helpful_closer rule"
+      "reason": "service-desk sign-off - the zh counterpart of the en helpful_closer rule"
     },
     {
       "name": "ai_apology_refusal",
@@ -75,7 +57,7 @@
     },
     {
       "name": "wiki_style_intro",
-      "pattern": "^.{0,8}(这部|这剧|这本|这游戏|这电影|这小说|这动漫|这本书|这本小说).{0,10}(讲的是|主要讲|是一部|是一本|是一个|讲述了|讲述的是)",
+      "pattern": "^.{0,8}(这部|这剧|这本|这游戏|这电影|这小说|这动漫|这本书|这本小说).{0,10}(讲述了|讲述的是)",
       "action": "reject",
       "reason": "wiki-style opening, real chatters don't talk like this - likely fabricating about something not actually seen"
     }

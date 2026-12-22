@@ -50,9 +50,9 @@ SPEC = Spec(
     assistant_tells=(r"(?:lo\s+siento|lo\s+lamento|disculpa(?:me|s)?|perdón)[,.!\s]+(?:pero\s+)?"
                      r"no\s+(?:puedo|me\s+es\s+posible)\s+(?:ayudar(?:te|le)?|asistir(?:te|le)?|proporcionar|"
                      r"responder|cumplir)\s+(?:con\s+)?(?:eso|esto|esa\s+\w+|esta\s+\w+|tu\s+solicitud|"
-                     r"su\s+solicitud|a\s+(?:eso|esa\s+pregunta))"
-                     r"|espero\s+que\s+(?:esto|eso)?\s*(?:te|le)?\s*(?:ayude|sirva|sea\s+útil)"
-                     r"|espero\s+haber(?:te|le)?\s+ayudado"),
+                     r"su\s+solicitud|a\s+(?:eso|esa\s+pregunta))"),
+    closers=(r"espero\s+que\s+(?:esto|eso)?\s*(?:te|le)?\s*(?:ayude|sirva|sea\s+útil)"
+             r"|espero\s+haber(?:te|le)?\s+ayudado"),
     replies={
         "remember_what": ("¿recordar qué? no dijiste nada", "venga, suéltalo",
                           "¿qué apunto?"),

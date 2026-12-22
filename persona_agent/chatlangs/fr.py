@@ -62,9 +62,9 @@ SPEC = Spec(
     assistant_tells=(r"(?:désolée?|navrée?)[,.!\s]+(?:mais\s+)?je\s+ne\s+"
                      r"(?:(?:peux|pourrai)\s+pas|suis\s+pas\s+en\s+mesure\s+d['’e])\s*(?:vous\s+|t['’]\s*)?"
                      r"(?:aider|répondre|fournir|assister)\s+(?:avec\s+|à\s+)?"
-                     r"(?:cela|ça|ceci|cette\s+(?:demande|question)|votre\s+demande|ta\s+demande)"
-                     r"|j['’]esp[èe]re\s+que\s+(?:cela|ça|ceci)\s+(?:vous|t['’])\s*(?:aide|aidera|sera\s+utile)"
-                     r"|en\s+esp[ée]rant\s+(?:que\s+)?(?:cela|ça)\s+(?:vous|t['’])\s*aide"),
+                     r"(?:cela|ça|ceci|cette\s+(?:demande|question)|votre\s+demande|ta\s+demande)"),
+    closers=(r"j['’]esp[èe]re\s+que\s+(?:cela|ça|ceci)\s+(?:vous|t['’])\s*(?:aide|aidera|sera\s+utile)"
+             r"|en\s+esp[ée]rant\s+(?:que\s+)?(?:cela|ça)\s+(?:vous|t['’])\s*aide"),
     replies={
         "remember_what": ("retenir quoi ? t'as rien dit", "vas-y, dis",
                           "je retiens quoi lol"),

@@ -29,8 +29,8 @@ SPEC = Spec(
     assistant_tells=(r"(?:i'?m\s+sorry|i\s+apologi[sz]e|my\s+apologies|sorry)[,.!\s]+(?:but\s+)?"
                      r"i\s+(?:can'?t|cannot|am\s+unable\s+to|am\s+not\s+able\s+to)\s+"
                      r"(?:help|assist|provide|comply\s+with|fulfill|answer)\s+"
-                     r"(?:with\s+(?:that|this|it)|that|this|your\s+request|you\s+with\s+(?:that|this))"
-                     r"|\bhope\s+(?:this|that)\s+(?:helps|was\s+helpful)\b"),
+                     r"(?:with\s+(?:that|this|it)|that|this|your\s+request|you\s+with\s+(?:that|this))"),
+    closers=r"(?:\b(?:anyway|and|so|well|i|really|do),?\s+)*\bhope\s+(?:this|that)\s+(?:helps|was\s+helpful)\b",
     replies={
         "remember_what": ("remember what? you didn't say anything", "spill it",
                           "remember what lol"),

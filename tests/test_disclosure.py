@@ -17,7 +17,7 @@ AI-identity or non-personhood token (`ai`, `bot`, `language model`,
 `chatbot`, `not human`, `没有身体`, ...). A rule is a REGISTER rule, and
 stays, when it fires on the SHAPE of an utterance whoever is speaking:
 `service_desk_opener` on "hi, how can I help", `polite_chatbot_intro` on
-"你好，请问有什么可以帮您", `total_surrender_phrase` on any "你说的都对".
+"你好，请问有什么可以帮您".
 """
 from __future__ import annotations
 
@@ -130,13 +130,11 @@ _REGISTER_CONTROL_MUST_SURVIVE = {
         ("helpful_closer", "let me know if you need anything else"),
         ("ai_apology_refusal", "I'm sorry, but I can't help with that"),
         ("reasoning_leak_input", "intent: vent"),
-        ("wiki_style_intro", "this show is about a boy and his dog"),
+        ("wiki_style_intro", "this show follows a boy and his dog"),
     ],
     "zh": [
         ("polite_chatbot_intro", "你好，请问有什么可以帮您"),
-        ("total_surrender_phrase", "行吧，你说的都对"),
         ("reasoning_leak_decision", "先接这条还是那条"),
-        ("fake_release_today", "今天刚上映的"),
     ],
 }
 
