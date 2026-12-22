@@ -433,7 +433,7 @@ async def test_arguments_that_break_the_schema_call_nothing(tmp: Path) -> None:
     _decision(agent, ("t_echo", {"text": "x"}))
     with search.tool_caller(True):
         assert await agent._decide_and_search([], hint="say x") == (
-            "(the tool echo failed: timeout; nothing was done)")
+            "(the tool echo failed: timeout; it is not known whether it was done)")
     await agent.aclose()
 
 

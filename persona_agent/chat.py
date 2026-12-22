@@ -42,6 +42,7 @@ from persona_agent.agent import Agent, PersonaCardDamaged
 from persona_agent.connector import ConnectorSink, current_sink
 from persona_agent.decision import (GATED_MODES, ONLY_WHEN_CALLED, choose_group_mode,
                                     is_pass_sentinel, pacing_skip)
+from persona_agent.decision_log import NAME_CHARS
 from persona_agent.endpoints import model_problem
 from persona_agent.llm import (ProviderError, UnreadableAnswer, _error_text, _status_of,
                                _without_key, provider_reason)
@@ -52,6 +53,7 @@ from persona_agent.textproc import (
     TextProcessing,
     _clean_prompt_source,
     _example_field,
+    _person_name,
     _strip_web_desc,
     _truncate_framed,
 )
@@ -67,8 +69,6 @@ TRIAL_TRIGGER = 4
 YOU_UID = "2001"
 #: Where the terminal keeps the traceback of an error it could not name, in the trial's folder.
 ERROR_LOG = "chat-error.log"
-#: A speaker's name is cut to this, as the live intake cuts it (turns.py, dm.py).
-NAME_CHARS = 8
 #: How long a reply is waited for before the terminal shows that it is waiting.
 WAIT_MARK_AFTER_S = 1.5
 
@@ -631,7 +631,7 @@ class Turn:
 
 def seen_name(name: str) -> str:
     """A speaker's name as the character is given it."""
-    return (_clean_prompt_source(name) or "?")[:NAME_CHARS]
+    return _person_name(name) or "?"
 
 
 def _awaiting_fix(agent: Agent, conv: str) -> dict | None:

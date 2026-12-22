@@ -23,7 +23,7 @@ from .messages import message_time
 from .prompt import BUFFERED_LINE_CHARS
 from .textproc import (
     TextProcessing,
-    _clean_prompt_source,
+    _person_name,
     _strip_web_desc,
     _truncate_framed,
 )
@@ -748,8 +748,7 @@ class Turns:
 
             sender = payload.get("sender") or {}  # may be present but null
             # Cleaned here: the name reaches prompts that bypass `_fmt_line`.
-            nickname = (_clean_prompt_source(
-                sender.get("card") or sender.get("nickname")) or "?")[:8]
+            nickname = _person_name(sender.get("card") or sender.get("nickname")) or "?"
 
             is_at = self._is_at_me(payload)
             is_called = self._names_me(ctrl_text)

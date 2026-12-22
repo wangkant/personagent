@@ -18,6 +18,7 @@ from typing import Mapping, Optional, Sequence
 
 from . import chatlangs
 from .config_env import parse_tz_offset
+from .decision_log import NAME_CHARS
 
 
 logger = logging.getLogger("agent")
@@ -69,6 +70,11 @@ def _clean_prompt_source(value: object) -> str:
     for sentinel in _PROMPT_SENTINELS:
         text = text.replace(sentinel, "")
     return text
+
+
+def _person_name(value: object) -> str:
+    """A sender's name as the character is given it: one line, cut to `NAME_CHARS`."""
+    return " ".join(_clean_prompt_source(value).split())[:NAME_CHARS]
 
 
 def _fence_user_data(value: object) -> str:

@@ -323,7 +323,7 @@ class WebSearch:
 
     async def _use_tool(self, offer, args: dict) -> str:
         """One call of an admin's tool; its answer for the prompt, or a status
-        line saying it was not done."""
+        line saying what became of it."""
         problem = mcp_tools.check_arguments(offer.schema, args)
         if problem:
             logger.info("[Agent] tool %s/%s not called: %s", offer.server, offer.tool, problem)
@@ -333,10 +333,10 @@ class WebSearch:
         except Exception as e:
             code, _detail = describe(e)
             logger.warning("[Agent] tool %s/%s failed: %s", offer.server, offer.tool, code)
-            return f"(the tool {offer.tool} failed: {code}; nothing was done)"
+            return f"(the tool {offer.tool} failed: {code}; it is not known whether it was done)"
         if result.is_error:
             logger.info("[Agent] tool %s/%s reported an error", offer.server, offer.tool)
-            return f"(the tool {offer.tool} reported an error; nothing was done)"
+            return f"(the tool {offer.tool} reported an error; it is not known whether it was done)"
         logger.info("[Agent] tool %s/%s -> %d chars", offer.server, offer.tool, len(result.text))
         decision_log.note_lookup("tool", f"{offer.tool} ({offer.server})")
         return mcp_tools.result_for_prompt(offer, result)

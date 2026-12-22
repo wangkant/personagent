@@ -14,6 +14,7 @@ from .textproc import (
     _WEB_DESC_CLOSE,
     _WEB_DESC_OPEN,
     _clean_prompt_source,
+    _person_name,
 )
 
 logger = logging.getLogger("agent")
@@ -78,7 +79,7 @@ class MessageParsing:
                 if qq == self._self_mention_id():
                     parts.append(f"@{self.persona_name}")
                     continue
-                name = " ".join(_clean_prompt_source(d.get("name")).split())[:32]
+                name = _person_name(d.get("name"))
                 if name and qq and group_id:
                     # Present, so an [AT:id] reply to them still resolves.
                     self.active_users[group_id].append((qq, name))
@@ -197,7 +198,7 @@ class MessageParsing:
         if data.get("quote_self") is True:
             name = self.persona_name
         else:
-            name = _clean_prompt_source(data.get("quote_name")).strip()[:8]
+            name = _person_name(data.get("quote_name"))
         return f"{name}: {text}" if name else text
 
     async def _resolve_quote(self, mid, hint: str = "") -> str:
@@ -226,7 +227,7 @@ class MessageParsing:
                          mid, type(e).__name__, e)
             return ""
         sender = data.get("sender") or {}
-        name = (sender.get("card") or sender.get("nickname") or "")[:8]
+        name = _person_name(sender.get("card") or sender.get("nickname"))
         raw = (data.get("raw_message") or "").strip()
         raw = re.sub(r"\[CQ:[^\]]*\]", "", raw).strip()[:QUOTE_CHARS]
         if not raw:

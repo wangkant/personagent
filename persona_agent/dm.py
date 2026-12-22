@@ -23,7 +23,7 @@ from .decision import PASS, SEND
 from .search import tool_caller
 from .textproc import (
     TextProcessing,
-    _clean_prompt_source,
+    _person_name,
     _strip_web_desc,
     _truncate_framed,
 )
@@ -154,8 +154,7 @@ class DirectMessages:
             return False
 
         sender = payload.get("sender") or {}
-        nickname = (_clean_prompt_source(
-            sender.get("card") or sender.get("nickname")) or "?")[:8]
+        nickname = _person_name(sender.get("card") or sender.get("nickname")) or "?"
 
         def run_command() -> str:
             """Answered like a room's: no model call, no history, and it does
@@ -424,9 +423,10 @@ class DirectMessages:
                         history.append({"role": "assistant",
                                         "content": send_result.delivered,
                                         "t": time.time(), "seq": self._next_seq(pkey)})
-                        self._commit_dm_history(user_id, pkey, history)
+                        # Before the commit, which may write both to disk.
                         if not proactive:
                             self._dm_unanswered.pop(user_id, None)
+                        self._commit_dm_history(user_id, pkey, history)
                         committed = True
                     record(send_result.delivered)
                 else:
@@ -436,9 +436,9 @@ class DirectMessages:
             async with self.locks[pkey]:
                 history.append({"role": "assistant", "content": reply,
                                 "t": time.time(), "seq": self._next_seq(pkey)})
-                self._commit_dm_history(user_id, pkey, history)
                 if not proactive:
                     self._dm_unanswered.pop(user_id, None)
+                self._commit_dm_history(user_id, pkey, history)
                 committed = True
                 self._commit_core_memory(pkey, pending_core)
                 if auto_mem:

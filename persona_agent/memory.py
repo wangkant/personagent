@@ -250,7 +250,7 @@ _SECRET_WORD = (r"\u5bc6\u7801|\u5bc6\u78bc|\u53e3\u4ee4|\u9a8c\u8bc1\u7801|\u9a
                 r"|\bcvv2?\b|\bcvc\b|\u30d1\u30b9\u30ef\u30fc\u30c9|\u6697\u8a3c\u756a\u53f7|\u8a8d\u8a3c\u30b3\u30fc\u30c9|\u78ba\u8a8d\u30b3\u30fc\u30c9|\u30ef\u30f3\u30bf\u30a4\u30e0(?:\u30d1\u30b9\u30ef\u30fc\u30c9|\u30b3\u30fc\u30c9)"
                 r"|\ube44\ubc00\ubc88\ud638|\uc554\ud638|\uc778\uc99d\s?\ubc88\ud638|\uc778\uc99d\s?\ucf54\ub4dc|contrase\u00f1a|c\u00f3digo de (?:verificaci\u00f3n|seguridad)"
                 r"|mot de passe|code de (?:v\u00e9rification|s\u00e9curit\u00e9|confirmation)|passwort|kennwort"
-                r"|best\u00e4tigungscode|verifizierungscode|sicherheitscode|senha|c\u00f3digo de (?:verifica\u00e7\u00e3o|confirma\u00e7\u00e3o)"
+                r"|best\u00e4tigungscode|verifizierungscode|sicherheitscode|\bsenhas?\b|c\u00f3digo de (?:verifica\u00e7\u00e3o|confirma\u00e7\u00e3o)"
                 r"|\u043f\u0430\u0440\u043e\u043b\u044c|\u043a\u043e\u0434 \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0438\u044f|\u043a\u043e\u0434 \u0438\u0437 \u0441\u043c\u0441")
 # The word with its value after it ("\u5bc6\u7801\u662f\u2026", "password: \u2026", "\u9a8c\u8bc1\u7801 482913"); the word alone ("\u6211\u603b\u5fd8\u8bb0\u5bc6\u7801") is none.
 _SECRET = re.compile(rf"(?:{_SECRET_WORD})\s*(?:\u662f|\u4e3a|\u70ba|\u306f|\ub294|\uc740|:|\uff1a|=|\bis\b|\bist\b|\bes\b|\best\b|\b\u00e9\b|\u2014)\s*\S"

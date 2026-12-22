@@ -1338,10 +1338,11 @@ def test_the_banner_names_the_two_flags_while_they_would_change_something(
         assert "--dm" not in banner(dm=True, you="Alex") and "--name" not in banner(dm=True, you="Alex")
         assert "如需私聊，请在启动时加上 --dm。使用 --name 名字 可设置Nova对你的称呼。\n" in banner(lang="zh")
         # A longer name than the character is given: said, as the prompt shows the whole of it.
-        cut = 'Names are cut to 8 characters, as in a live chat: Nova sees "Alexande".'
-        assert f"\n{cut}\n" in banner(you="Alexander")
-        assert "Names are cut" not in banner(you="Alex") + banner(you="Alexande")
-        assert "Names are cut" not in banner(you="Alexander", admin=True)
+        long = "Maximiliana Alexandrina von Hohenberg"
+        cut = 'Names are cut to 32 characters, as in a live chat: Nova sees "Maximiliana Alexandrina von Hohe".'
+        assert f"\n{cut}\n" in banner(you=long)
+        assert "Names are cut" not in banner(you="Alex") + banner(you=long[:32])
+        assert "Names are cut" not in banner(you=long, admin=True)
         # The name a session starts with fits in every language: French and
         # Russian began every chat with the notice, about a name nobody typed.
         from persona_agent import langs
@@ -1355,11 +1356,12 @@ async def test_as_someone_with_a_long_name_says_what_the_character_sees(
     async with trial_in(tmp) as (trial, _model):
         session = chat.ChatSession(trial, lang="en", you="Alex", admin=False,
                                    live_trigger=30)
-        await session.handle("/as Christopher anyone around?")
+        long = "Christopher-Alexander-Montgomery-Smith"
+        await session.handle(f"/as {long} anyone around?")
         out = capsys.readouterr().out
-        assert out.startswith('  Names are cut to 8 characters, as in a live chat: Nova sees "Christop".\n')
-        assert trial.agent.buffers["g1"][-1]["name"] == "Christop"
-        await session.handle("/as Christopher still here")
+        assert out.startswith(f'  Names are cut to 32 characters, as in a live chat: Nova sees "{long[:32]}".\n')
+        assert trial.agent.buffers["g1"][-1]["name"] == long[:32]
+        await session.handle(f"/as {long} still here")
         await session.handle("/as Sam me too")
         assert "Names are cut" not in capsys.readouterr().out, "once per name, and only a long one"
 
