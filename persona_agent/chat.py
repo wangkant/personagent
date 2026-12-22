@@ -998,8 +998,14 @@ class Trial:
                 # Answered with nothing, as in a group: the model's failure. A
                 # PASS or a refused draft has words, and is the character's.
                 turn.failure = Failure("other", case="blank")
-            else:
-                turn.quiet = "dm_none"
+                return turn
+            turn.quiet = "dm_none"
+            if drafts:
+                final = agent._finalize_reply(drafts[-1][0], log_ctx="trial dm")
+                if final is None:
+                    turn.quiet = "filter"
+                elif final[3] and not final[0]:
+                    turn.quiet, turn.raw = "character", clip(drafts[-1][0], 60)
             return turn
         turn.reply = "\n".join(said)
         turn.sent = str(recorded[-1].get("reply") or "") if recorded else turn.reply

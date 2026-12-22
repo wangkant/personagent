@@ -283,7 +283,7 @@
     "doneTitle": "{platform} está conectado. Agora você pode conversar com o personagem nessa plataforma.",
     "saved": "Configurações salvas. Você já pode iniciar a conversa.",
     "thinking": "Respondendo…",
-    "noReply": "O personagem não respondeu. Tente outro assunto.",
+    "noReply": "Nenhuma resposta foi enviada. O motivo consta em Atividade.",
     "greeting": "Oi, eu sou {name}.",
     "platformsTitle": "Conectar plataformas",
     "keySaved": "Deixe em branco para manter a chave salva",

@@ -283,7 +283,7 @@
     "doneTitle": "{platform} est connecté. Vous pouvez désormais y échanger avec le personnage.",
     "saved": "Réglages enregistrés. Vous pouvez commencer la discussion.",
     "thinking": "Réponse en cours…",
-    "noReply": "Le personnage n'a pas répondu. Essayez un autre sujet.",
+    "noReply": "Aucune réponse n'a été envoyée. Le motif figure dans Activité.",
     "greeting": "Bonjour, je suis {name}.",
     "platformsTitle": "Connecter des plateformes",
     "keySaved": "Laisser vide pour conserver la clé enregistrée",

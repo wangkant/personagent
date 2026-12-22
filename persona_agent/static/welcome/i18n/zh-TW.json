@@ -286,7 +286,7 @@
     "doneTitle": "{platform} 已連接，現在可以在該平台上與角色交談。",
     "saved": "設定已儲存，可以開始聊天。",
     "thinking": "正在回覆…",
-    "noReply": "角色未作回覆，請換一個話題再試。",
+    "noReply": "本次未傳送回覆，原因可在「動態」中查看。",
     "greeting": "你好，我是{name}。",
     "platformsTitle": "連接平台",
     "keySaved": "留白即保留已儲存的金鑰",

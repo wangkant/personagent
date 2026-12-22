@@ -283,7 +283,7 @@
     "doneTitle": "{platform} ist verbunden. Sie können sich dort nun mit der Figur unterhalten.",
     "saved": "Einstellungen gespeichert. Sie können den Chat beginnen.",
     "thinking": "Antwortet…",
-    "noReply": "Die Figur hat nicht geantwortet. Versuchen Sie ein anderes Thema.",
+    "noReply": "Es wurde keine Antwort gesendet. Der Grund steht unter Aktivität.",
     "greeting": "Hallo, ich bin {name}.",
     "platformsTitle": "Plattformen verbinden",
     "keySaved": "Leer lassen, um den gespeicherten Schlüssel beizubehalten",
