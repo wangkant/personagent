@@ -1,46 +1,12 @@
-# 免責宣告
+# 帳號、隱私與授權
 
-[English](DISCLAIMER.md) · [简体中文](DISCLAIMER.zh-CN.md) · 繁體中文 · [日本語](DISCLAIMER.ja.md) · [한국어](DISCLAIMER.ko.md) · [Español](DISCLAIMER.es.md) · [Français](DISCLAIMER.fr.md) · [Deutsch](DISCLAIMER.de.md) · [Português (Brasil)](DISCLAIMER.pt-BR.md) · [Русский](DISCLAIMER.ru.md)
+[English](DISCLAIMER.md) | [简体中文](DISCLAIMER.zh-CN.md) | 繁體中文 | [日本語](DISCLAIMER.ja.md) | [한국어](DISCLAIMER.ko.md) | [Español](DISCLAIMER.es.md) | [Français](DISCLAIMER.fr.md) | [Deutsch](DISCLAIMER.de.md) | [Português (Brasil)](DISCLAIMER.pt-BR.md) | [Русский](DISCLAIMER.ru.md)
 
-personagent 以 [Apache License 2.0](../LICENSE) 發布：可免費使用、修改和分享，包括用於商業目的。它讓一個 AI 角色加入你的聊天，而執行它的人是你。它說什麼、在哪裡說、使用哪些帳號，都由你負責。本頁不構成法律意見。
+本頁內容已移至下列位置：
 
-## 聊天平台和你的帳號
-
-personagent 有兩種方式接入聊天平台。QQ 官方機器人、個人微信、Telegram、Discord、Matrix、Twitch、IRC、Zulip、VK 和 Stoat 這十個平台由它直接連線；其他平台透過第三方橋接程式接入，通常是 personagent 代為下載並執行的 AstrBot。風險高低取決於連線時以何種身分登入。
-
-- **官方機器人介面**原本即為機器人而設計，包括 QQ 官方機器人介面、騰訊為個人微信提供的 iLink 機器人介面、Telegram 和 Discord 的機器人介面、Zulip 的通用機器人（Generic bot）、VK 社群的 Bots Long Poll API（使用社群存取金鑰）、Stoat 的機器人，以及 Slack、KOOK、飛書、釘釘、企業微信等平台的介面。使用時仍須遵守各平台的開發者條款和頻率限制。
-- **開放網路上的獨立帳號。** 在 Matrix、Twitch 和 IRC 上，機器人是你為其另外建立的一般帳號，personagent 使用該網路公開文件中的介面：在機器人帳號所在的伺服器上使用 Matrix Client-Server API；使用 Twitch API，並由角色的帳號為你註冊的開發者應用程式核准登入；使用透過 TLS 連線的 IRC 協定及機器人自己的暱稱。該伺服器、Twitch 和各 IRC 網路的條款均適用，各聊天室和頻道的規則同樣適用。部分網路要求機器人加入前須取得許可，例如 Libera.Chat 規定，AI 機器人加入頻道前須取得該頻道管理員的明確許可。
-- **非官方用戶端**以一般使用者帳號登入，再由軟體代為操作。平台不認可此種做法，條款中可能明令禁止，帳號可能因此遭到限制、凍結乃至永久停權。這類方式包括：
-  - **透過 NapCat、LLOneBot、Lagrange 或其他 OneBot 實作接入 QQ**，即進階選項中的 OneBot v11。使用 QQ 官方機器人則完全不需要它們。騰訊不認可這些實作，從雲端伺服器或境外 IP 登入時風險最高。
-  - **透過 mautrix 橋接接入 WhatsApp、Signal、Messenger、Instagram、Google Messages 等**，即 Matrix 聯結器的接入方式。橋接程式是這些網路的非官方用戶端，其中部分網路的條款對自動傳送訊息另有規定。詳見 [Matrix 聯結器的說明](../integrations/matrix/README.zh-TW.md#各網路的條款)。
-  - 其他任何以真人帳號登入的方式。
-
-如果使用其中任何一種，請準備一個**專用且遺失亦無妨的次要帳號**，不要使用主要帳號；條件允許時，請在家用網路中執行，不要部署在雲端伺服器上。接入每個網路之前，請詳閱其現行條款。personagent 的作者，以及與它搭配使用的第三方專案（AstrBot、NapCat、Koishi、mautrix 等）的維護者，均不對帳號遺失或受限承擔責任。
-
-## 告知他人這是機器人
-
-- 告知聊天中的成員，他們正在與 AI 對話；將它加入群組之前，請先徵得群主或群組管理員同意。帳號名稱應讓人一看即知是機器人；平台支援個人簡介時，也請在簡介中註明。
-- 當有人認真詢問它是否為 AI 時，personagent 的設計是如實回答。請勿透過修改人設讓它否認。
-- 請勿以它冒充真人，也不要讓任何人誤以為自己正在與真人交談。部分平台和國家要求標明機器人身分，或對自動化帳號有所限制，請查明適用於你的規定。
-- 請勿將它加入回覆可能造成傷害或誤導的群組，例如討論醫療、法律、投資或心理危機的群組，以及有未成年人的群組。
-- 有人要求它離開，或詢問它記錄了自己的哪些資訊時，請認真處理。管理員可以讓它刪除某項記錄（`<名字> 忘掉 ...`），它儲存的所有內容都位於其資料夾中（見下文）。
-
-## 立繪署名
-
-DeepSeek 娘（鯨魚）、GPT 娘（白龍）和 Claude 娘的立繪是為 personagent 繪製的，參照的是社群中既有的形象。DeepSeek 娘源自 Bilibili 創作者上善无形的原創角色溟月（CC BY-NC-SA 4.0），身穿 ZipZipPipe 為她設計的女僕裝。GPT 娘參照 ZipZipPipe 的白龍。Claude 娘參照一個社群形象，最初的繪師已不可考。這些立繪另行採用 CC BY-NC-SA 4.0 授權：請保留署名，不得用於商業目的，修改後須以相同授權分享。詳見 `persona_agent/static/characters/LICENSE.md`。
-
-## 模型服務商可見的內容
-
-每次回覆時，模型服務商都會收到一段提示詞，其中包括人設、聊天中最近的訊息（含暱稱和時間）、此前對話的摘要、機器人記住的關於該聊天的事實和事件，以及它從已學內容中檢索出的部分。記憶整理會將一個聊天的近期訊息和筆記傳送給判斷模型；機器人自行判斷學習內容時，會將一則回覆、對它的反應以及候選說法傳送給作出判斷的模型。如果設定了視覺模型，圖片會傳送給該模型。你啟用的其他服務也會看到其中一部分，包括你設定的備用模型、判斷模型、自評模型和向量模型，以及網路搜尋。網路搜尋會將一小段查詢傳送給 Tavily（填寫了金鑰時）或 DuckDuckGo。更新檢查每天最多一次，只向 pypi.org 傳送 personagent 的版本號；設定 `UPDATE_CHECK_ENABLED=false` 可以關閉。
-
-使用前請閱讀每家服務商的資料保留政策。部分服務商會儲存提示詞，部分會將其用於訓練，除非你主動選擇不參與。預設的 OpenRouter 免費模型可能用到這類服務商。本機模型（Ollama、llama.cpp）的提示詞只留在你自己的電腦上。聊天中的其他人並未同意任何服務商的條款，請告知他們訊息會傳送至何處。
-
-## 儲存於你電腦上的內容
-
-它儲存的所有內容都位於 personagent 資料夾中。設定和 API 金鑰位於 `.env` 中，機器人憑證和代為執行的 AstrBot 位於 `platforms/` 中，`runtime/` 中則有各聊天最近 72 小時的訊息、它記住的事實、事件和摘要、最長 30 天內從記憶中移除的內容、它判斷過的反應（原文照錄）、學習紀錄、學到的範例，以及模型用量的統計。如果設定了 `SERVER_LOG_FILE`，記錄檔中也可能包含對話細節。請妥善保管此資料夾，不要公開，也不要附加在 issue 中；如果在意它學到的內容，請做好備份。各國關於儲存和處理他人訊息的法律不盡相同，遵守所在地的法律是你自己的責任。
-
-它可能學到錯誤的內容。只有同一聊天中出現兩次一致的反應，且其中至少一次來自被回覆者時，反應才會讓改變生效。反應無法確定的改變由它呼叫模型自行判斷，而模型也可能判斷失誤。這些改變都無須他人確認。每項改變都記錄在僅可追加的學習紀錄中，並註明由誰決定及其原因，你可以透過 `personagent learned` 或本機頁面的「動態」將其復原。請定期檢查。它記住的內容也可以在「動態」中或以 `personagent memory` 檢視和刪除。
-
-## 不提供擔保
-
-本軟體依「現狀」提供，不附帶任何明示或暗示的擔保。因使用本軟體產生的任何索賠、損害或損失，作者概不負責。詳見 [LICENSE](../LICENSE)。
+| 主題 | 目前位置 |
+|---|---|
+| 機器人使用的帳號，以及非官方用戶端的風險 | [部署指南](deploy.zh-TW.md#機器人使用的帳號) |
+| 傳送至模型服務的內容，以及儲存的資料 | [使用指南：隱私與知情同意](guide.zh-TW.md#隱私與知情同意) |
+| 軟體授權 | [Apache License 2.0](../LICENSE) |
+| 三個角色的圖片授權 | [CC BY-NC-SA 4.0，附作者資訊](../persona_agent/static/figures/LICENSE.md) |

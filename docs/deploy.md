@@ -1,255 +1,82 @@
 # Deploying personagent
 
-English · [简体中文](deploy.zh-CN.md) · [繁體中文](deploy.zh-TW.md) · [日本語](deploy.ja.md) · [한국어](deploy.ko.md) · [Español](deploy.es.md) · [Français](deploy.fr.md) · [Deutsch](deploy.de.md) · [Português (Brasil)](deploy.pt-BR.md) · [Русский](deploy.ru.md)
+English | [简体中文](deploy.zh-CN.md) | [繁體中文](deploy.zh-TW.md) | [日本語](deploy.ja.md) | [한국어](deploy.ko.md) | [Español](deploy.es.md) | [Français](deploy.fr.md) | [Deutsch](deploy.de.md) | [Português (Brasil)](deploy.pt-BR.md) | [Русский](deploy.ru.md)
 
-The [quick start](start.md) and the [user guide](guide.md) take you to a
-first chat. They cover installing, the
-[home folder](guide.md#install-and-the-home-folder), setup on the local page
-and connecting a platform. This guide covers what a live deployment needs,
-and what to check when the bot goes quiet.
+This page is for running personagent without a window: on a server, on a NAS or in Docker. It also lists every setting. The [guide](guide.md) covers the installation and daily use.
 
-## The shortest config that works
+## Ways to start
 
-The local page (`personagent`, or `personagent init --terminal` for the
-terminal wizard) checks the key with one small request, then writes `.env` in
-the home folder. Chatting needs a key, and `.env.example` starts you on
-OpenRouter's free models:
+| Command | What runs |
+|---|---|
+| `personagent` | The page, in the app window or a browser, with the character and the connected platforms, until it is closed |
+| `personagent start --no-browser` | The same without opening anything; it prints the link of the page |
+| `personagent up` | The character and the connected platforms without the page. It serves the page too when `PAGE_HOST`, `PAGE_PORT` or `PAGE_PASSWORD` is set, or with `--page` |
+| `personagent run` | The character alone. [Connectors](connectors.md) that you run yourself work with this and with `up` |
+| `personagent doctor` | A check of the settings, the page, the model and the other services |
 
-```
-LLM_API_KEY=...
-LLM_BASE_URL=https://openrouter.ai/api/v1
-LLM_MODEL=openrouter/free
-```
-
-Keep those two lines: a `.env` that sets only the key uses the code's own
-defaults, DeepSeek's `https://api.deepseek.com` and `deepseek-flash`, not
-OpenRouter. You can point them at any OpenAI-compatible endpoint,
-hosted or local (Ollama, llama.cpp). Paste the API address the way the
-provider documents it, either a root or a version base such as `.../v1` or
-`.../api/paas/v4`. Until you write a `persona.txt`, the bundled
-`data/persona.example.<lang>.txt` stands in. Until `PERSONA_NAME` is set
-(setup sets it), the character is called "bot".
-
-The page also writes `PERSONA_NAME`, `AGENT_LANG` and a `CONNECTOR_TOKEN`.
-Platforms connected from the page need nothing more in `.env`. Their
-credentials go to `<home>/platforms/`: `direct.json` holds the platforms
-personagent connects itself, and the managed AstrBot keeps the rest in its
-own config. Optional additions:
-
-```
-ADMIN_IDS=telegram:12345             # the admin's accounts, <platform>:<id>
-# QQ through NapCat (OneBot) only
-QQ_BOT_ID=...                        # the bot account's number
-CONNECTOR_QQ_PLATFORMS=aiocqhttp
-```
-
-Keys stay on this machine. The model provider you choose sees the
-conversations. Everything else in `.env.example` has a working default.
-`SERVER_HOST` and `SERVER_PORT` are `127.0.0.1:8080`, `QQ_ONEBOT_URL` is
-blank (no NapCat HTTP server), and an empty `ACCESS_GROUPS` leaves every group
-to the connector.
-
-## Running it
-
-`personagent` opens the local page. While the page is open, it runs the
-agent, the process that holds the directly connected platforms, and the
-managed AstrBot when one is installed. Running `personagent` again reuses an
-open page. `personagent up` starts the same processes without a browser.
-
-Either way, those processes end with it, however it ends. Anything an earlier crashed run
-left behind is stopped at the next start. Each process writes its log to
-`<home>/runtime/desktop/` (`agent.log`, `direct.log`, `astrbot.log`).
-
-The local page, `personagent up` and `personagent chat` ask pypi.org at most
-once a day whether a newer personagent is out. When one is, the Chat view and
-the terminal show the command that updates this copy. The request carries only
-the version number, and `UPDATE_CHECK_ENABLED=false` turns the check off.
-
-`personagent run` starts the agent alone, as
-[Run the service](guide.md#run-the-service) describes. Use it when your own
-connectors (an AstrBot you run, Satori, Matrix) talk to it.
-`personagent doctor` checks the settings and probes every upstream service.
-
-**Settings renamed in 1.0.** While any setting name that 1.0 retired is still
-set, a start refuses with exit code 2 and lists each one as `OLD -> NEW`.
-`personagent doctor --fix` renames them in `<home>/.env`. It keeps the values
-and comments, saves the old file as `.env.bak`, and comments out an old line
-whose new name is already set. A retired name set in the environment rather
-than in `.env` must be renamed where it is set. `personagent doctor` exits 1
-while any remain, and `--json` lists them under `retired_settings`. `HOST`,
-`PORT` and `LOG_FILE` count only when they are written in `.env`.
-
-### Activity
-
-[Activity](guide.md#activity) is a view in the local page. It needs no extra
-install, loads nothing from the internet and never shows keys or tokens. It
-reads the JSON API of the agent service that the local page started. With
-`personagent run` alone, read the service's log and use `personagent learned`
-and `personagent memory` instead. `DASHBOARD_ENABLED=false` turns the API
-off. The view then says so, and `personagent doctor` prints
-`activity: off (...)`.
-
-The API lives under `/api/dashboard/` on the agent service:
-
-- `GET conversations` and `GET conversation?id=<chat id>` read the chats the
-  service knows and one chat in detail. Each chat in `conversations` carries
-  `learned`, `observing` (the number of items under observation) and
-  `latest` (when something last came into use). `conversation` returns
-  `learned` and `observing` lists. An item under observation carries
-  `standing` (its stage, what it still lacks, the character's reason and the
-  date it will be set aside); an item in use carries `by` (`reactions`,
-  `character` or `person`) and `why`. It also returns what the
-  chat remembers: `memories`, `core_note` and `core_at`, `thread`,
-  `episodes`, `removed` and `memory_status`.
-- `POST candidates/<id>/promote`, `replace`, `reject`, `rollback` and
-  `restore` are a person's optional actions on what it has learned. Each goes
-  into the same ledger as `personagent learned`, with the actor `dashboard`.
-  `restore` brings back what the character or the time limit set aside, and
-  what the character or a rule took out of use; what a person undid or set
-  aside, and what a content rule discarded, stays as it is. `promote` does
-  not bring back an item that was rolled back.
-- `POST memory/forget` with the body
-  `{"conv": "<chat id>", "kind": "note", "id": "<id>"}` forgets one item and
-  answers with the `tid` that `POST memory/restore` (`{"tid": "<tid>"}`)
-  takes to bring it back. `kind` is `note`, `episode`, `thread` or `core`.
-  The earlier body `{"conv": "<chat id>", "note": "<note id>"}` still works,
-  and without `note` it forgets the chat's core note.
-- `POST memory/forget_chat` with `{"conv": "<chat id>"}` forgets everything
-  that chat remembers. It cannot be undone.
-- `GET memory/list?conv=<chat id>` lists what each chat remembers and what
-  can still be restored; `personagent memory` reads it while the service
-  runs.
-- `GET memory/evidence?conv=<chat id>&kind=note|episode&id=<id>` returns the
-  lines of the chat record that one fact or event rests on (`lines`, each
-  with `seq`, `t`, `name`, `self` and `text`), how many lines it cites
-  (`refs`) and whether the record is on (`on`). In `conversation` and
-  `memory/list`, each fact also carries `refs` and `checked` (when a review
-  last found that it holds; `0` for never), each event `refs`, and each chat
-  `log` (`on`, `days`, `lines` and `first_at`).
-
-Every call needs the header `X-Personagent-Dashboard-Token` with the token in
-`dashboard.token` in the runtime folder (`<home>/runtime/` unless
-`AGENT_RUNTIME_DIR` moves it). Only the owner can read the file, and the
-service creates it when it starts. A call without the header gets 401
-(`dashboard_token`), and a wrong token gets 403 (`wrong_token`).
-`CONNECTOR_TOKEN` and `X-Personagent-Token` do not open it. They are for
-connectors and `/health/details` only.
-
-- Writes also need `X-Personagent-Dashboard: 1` and
-  `Content-Type: application/json`. When the request sends an `Origin`, it
-  must be the service's own.
-- Cross-site browser requests are refused.
-- Responses replace every credential with `***`. URLs in the startup
-  checks also have their user name, password and query masked.
-- Scripts on the same computer may call the API the same way the local page
-  does.
-
-The service serves no page. `GET /` answers a short note that points to the
-local page and to `personagent learned`, which is also what an old `?token=`
-link opens now. The local page binds to 127.0.0.1 only. On a server with no
-local page, `personagent learned` shows what the character learned, what it
-is observing and why, and lets you put an item in use, set it aside, undo
-it, or bring back what the character or the time limit set aside and what
-the character or a rule took out of use.
-`personagent memory` lists what it remembers and forgets or restores an
-item.
+- **personagent folder.** Everything is kept in one folder, `~/personagent` by default and `/data` in Docker: settings (`.env`), the character, `platforms/` (logins) and `runtime/` (memory and logs). `--home DIR` or `AGENT_HOME` selects another one; give each character its own. The folder must be writable, and only one personagent can use it at a time.
+- **Logs.** `runtime/desktop/` in the personagent folder holds `agent.log`, `direct.log` (platforms personagent connects itself), `astrbot.log` (the others) and `service.log`.
+- **Settings.** The page and the terminal commands write `.env`; a change made by hand applies after a restart. The environment takes precedence for the `PAGE_` settings and for `personagent run`. A character started by the page, by `personagent up` or in Docker takes every setting that `.env` contains from there, also a blank one. What else is kept is listed under [Files in the personagent folder](#files-in-the-personagent-folder).
 
 ## On a server, a NAS or in Docker
 
-personagent runs well on a machine without a display. Three things make that
-work: the page answers other devices behind a password, `personagent service
-install` keeps it running after a reboot, and an image runs it all in Docker.
-
 ### A server from zero
 
-1. Install personagent on the server ([Install and the home folder](guide.md#install-and-the-home-folder);
-   the one-line installers work over SSH).
-2. Set a page password. It is typed twice and not shown, and only its hash is
-   saved in `.env`:
+1. [Install personagent](guide.md#install-and-first-run). The one-line installers work over SSH. Then open a new terminal or sign in again.
+2. Set the password of the page. It is typed twice, not shown, and saved as a hash:
 
    ```
    personagent page password
    ```
 
-   On a server with no one at the keyboard, `personagent page password --random`
-   makes one and prints it once.
-3. Let other devices reach the page. Add to `<home>/.env`:
+   `personagent page password --random` generates one and prints it once.
+3. Let other devices reach the page. Add to `.env` in the personagent folder:
 
    ```
    PAGE_HOST=0.0.0.0
    ```
 
-4. Start it: `personagent up`. It prints the link for this computer and the
-   address for other devices, port 8090 unless `PAGE_PORT` says otherwise.
-   Open that address on a phone or another computer, sign in, paste the model
-   key and connect the platforms. A platform's QR code shows on the page. The
-   character starts as soon as the key is saved.
-5. Keep it running: `personagent service install`.
+4. Run `personagent up`. It prints the address for other devices, on port 8090 unless `PAGE_PORT` is set.
+5. Open that address on another device, sign in, choose a character, connect the model and then the platforms. QR codes appear on the page.
+6. Stop it with Ctrl+C and run `personagent service install`. It starts at once and after every reboot; see [Keep it running](#keep-it-running).
+
+A platform can also be connected in the terminal, for example `personagent connect telegram`; QQ and WeChat then print their QR code there. `personagent connect` without a name lists the platforms. If personagent is already running, restart it afterwards, for a service with `personagent service restart`. Without a browser, `personagent init --terminal` asks for the model and the character. For a script:
+
+```
+personagent init --no-input --provider deepseek --key-env MY_KEY --name Nova --persona dry-wit
+personagent connect telegram --no-input --telegram-token TOKEN
+```
+
+`personagent init --help` and `personagent connect --help` list the values.
 
 ### The page from another device
 
-| Setting | Means |
+| Setting | Meaning |
 |---|---|
-| `PAGE_HOST` | Where the page listens. Blank or `127.0.0.1`: this computer only, through the link with its token, as before. `0.0.0.0` or `::`: other devices too. A specific address of this computer also works; the page then listens on `127.0.0.1` as well, for the link. |
-| `PAGE_PORT` | The page's port. Blank: a free one on loopback, 8090 beyond it. |
-| `PAGE_PASSWORD` | What other devices sign in with: 12 characters or more, 5 of them different. `personagent page password` saves its hash; a plain value from the environment (Docker) works too. |
-| `PAGE_ALLOWED_HOSTS` | Host names the page answers to, such as `nas.local` or a Tailscale name. Addresses typed as numbers and this computer's own name always work. |
+| `PAGE_HOST` | Where the page listens. Blank: this computer only. `0.0.0.0` or `::`: every network. One address of this computer: that network and this computer |
+| `PAGE_PORT` | Blank: a free port for this computer only, 8090 for other devices |
+| `PAGE_PASSWORD` | At least 12 characters, 5 of them different. `personagent page password` saves only a hash |
+| `PAGE_ALLOWED_HOSTS` | Host names the page answers to, such as `nas.local`, separated by commas. Numeric addresses and this computer's own name always work |
 
-As for every setting, the environment wins over `.env`. Once any of
-`PAGE_HOST`, `PAGE_PORT` or `PAGE_PASSWORD` is set, `personagent up` serves
-the page as well; `personagent up --page` does so without them.
-`personagent start --no-browser` keeps its meaning: it prints the link and
-opens nothing, and while `up` serves the page it prints that page's link.
-
-**Refusals.** Beyond loopback the page will not start without a password, or
-with a weak one; it says which setting and how to fix it, and
-`personagent doctor` and the page's App view show the same. `doctor` has a
-row for the page: where it listens and whether a password guards it.
-
-**Signing in.** A device that is not this computer gets a sign-in page. The
-right password gives it a session cookie (HttpOnly, SameSite=Strict, Secure
-behind HTTPS) that lasts 7 days, until **Sign out** at the foot of the sidebar,
-until the password changes, or until personagent restarts. Each wrong
-password waits a second; five from one address within 15 minutes shut that
-address out for 15 minutes. The password is compared in constant time and is
-never logged or shown. The page's API accepts a session only with the page's
-own header and refuses requests from another site (`Origin`,
-`Sec-Fetch-Site`) and to a host name that is not allowed, so a web page
-cannot use the session or reach the page under a name of its own.
-
-**On this computer nothing changes.** A browser here that opens the link with
-the token is let in without a password. A request through a proxy counts as
-another device, even from this computer.
-
-**What another device cannot do.** Opening a folder, the desktop icon, start
-at sign-in, the app window's buttons, Quit and updating from the page act on
-the computer personagent runs on, so the page hides them there and the API
-refuses them. Backups, restores and resets work, and their files stay on that
-computer.
+- On the computer itself, **Settings > Access > Other devices** does the same without the file: it asks for a password, opens the page to other devices at once, shows the address and lists the devices that are signed in.
+- Without a sufficient password the page does not start for other devices, and `personagent doctor` reports it.
+- A sign-in lasts 7 days, or until **Sign out**, a new password or a restart. After five wrong passwords within 15 minutes, an address is refused for 15 minutes.
+- On the computer itself, the link with its token opens the page without a password.
+- What acts on the computer personagent runs on, such as opening folders, the desktop icon, starting with Windows, quitting and updating, is not available from another device. Backup, restore and **Delete everything** are; the files stay on that computer. A restore keeps the access and the password set there, not those in the backup.
 
 ### Reaching the page safely
 
-The page speaks plain HTTP. On a network you do not control, the password
-and the session can be read in transit, so use one of these:
+The page uses plain HTTP, so on a network you do not control the password can be read in transit. Use one of these:
 
-- **An SSH tunnel.** Leave `PAGE_HOST` blank, set `PAGE_PORT=8090` and run
-  `personagent up`. From your own computer:
+- **SSH tunnel.** Leave `PAGE_HOST` blank, set `PAGE_PORT=8090` and run `personagent up`. On your own computer:
 
   ```
   ssh -L 8090:127.0.0.1:8090 you@server
   ```
 
-  then open the link `personagent up` printed (with `#token=`), or run
-  `personagent start --no-browser` on the server to print it again. No
-  password is needed: to the page, the tunnel is this computer.
-- **Tailscale or ZeroTier.** Both encrypt the traffic between your devices.
-  Set `PAGE_HOST=0.0.0.0` (or the server's Tailscale address) and the page
-  password, and add the server's Tailscale name to `PAGE_ALLOWED_HOSTS` if
-  you use it.
-- **A reverse proxy with HTTPS** (Caddy, nginx, a NAS's own). Keep
-  `PAGE_HOST=127.0.0.1`, set the page password and list the public name in
-  `PAGE_ALLOWED_HOSTS`. A request through the proxy then gets the sign-in
-  page, while the link on the server itself still works. With Caddy:
+  Then open the link that `personagent up` printed; `personagent start --no-browser` prints it again. No password is needed.
+- **Tailscale, ZeroTier or another VPN.** Set `PAGE_HOST=0.0.0.0` and the password. Add the server's name in that network to `PAGE_ALLOWED_HOSTS`.
+- **Reverse proxy with HTTPS.** Set `PAGE_HOST=127.0.0.1`, `PAGE_PORT=8090` and the password, and list the public name in `PAGE_ALLOWED_HOSTS`. Caddy:
 
   ```
   personagent.example.com {
@@ -257,7 +84,7 @@ and the session can be read in transit, so use one of these:
   }
   ```
 
-  With nginx, pass the host and the scheme on:
+  nginx must pass on the host and the scheme:
 
   ```
   location / {
@@ -268,687 +95,329 @@ and the session can be read in transit, so use one of these:
   }
   ```
 
-  Every caller then comes from the proxy's address, so five wrong passwords
-  from anyone pause sign-in for everyone for 15 minutes.
+  With the proxy on the same computer, wrong passwords are counted for each visitor. With personagent in Docker or the proxy on another computer, all visitors count as one address and are refused together.
 
-personagent does not terminate TLS or open tunnels itself.
-
-### Keep it running: `personagent service`
+### Keep it running
 
 ```
-personagent service install     # write the service and start it
+personagent service install     # also starts it; --dry-run only prints the steps
 personagent service status
-personagent service restart     # after an update
+personagent service restart
 personagent service remove
 ```
 
-Add `--dry-run` to print the file and the commands without running them.
-The service runs `personagent up` for this home with this installation's own
-Python, starts it again after a failure, and writes its output to
-`<home>/runtime/desktop/service.log`, readable by your user only. It is not
-installed while `up` could not stay up: before the setup is finished (unless
-the page is set up for another device), with a page that lacks a password,
-or under uvx, whose copy is temporary.
+On Linux and macOS the service runs `personagent up` for the current personagent folder. Finish the setup or set the page password first, and quit personagent. To open the page while the service runs, set `PAGE_PORT=8090` in `.env`; `personagent` then opens it.
 
-On Linux and macOS the service keeps the `PATH` of the terminal you ran
-`install` in, so tools started with `uvx` or `npx` are found. If you install
-such a program in a new folder later, run `personagent service install` again.
+| System | What is installed |
+|---|---|
+| Linux | A systemd user unit, `~/.config/systemd/user/personagent.service`. It restarts after a failure. To run without a login it needs lingering; when `install` is not allowed to turn that on, it prints the `sudo` command |
+| macOS | A LaunchAgent, `~/Library/LaunchAgents/com.github.wangkant.personagent.plist`. It runs while you are logged in |
+| Windows | personagent starts when you sign in. With **Run in the background** on in **Settings > General**, only its icon in the notification area appears; otherwise the window opens. `restart` is not available |
 
-- **Linux:** a systemd user unit, `~/.config/systemd/user/personagent.service`
-  (another home gets a suffix), enabled with `systemctl --user enable --now`.
-  A user's services stop when the user logs out and start only at login,
-  unless lingering is on: `install` runs `loginctl enable-linger`, and when
-  that is not allowed it prints the `sudo` command to run. With lingering, the
-  service starts at boot. Exit code 2 (setup not finished, a page without a
-  password, another personagent on this home) is not restarted. There is no
-  system-wide variant: the user unit runs as you, which is the safer choice.
-- **macOS:** a LaunchAgent, `~/Library/LaunchAgents/com.github.wangkant.personagent.plist`,
-  loaded with `launchctl bootstrap gui/<uid>`. It runs while you are logged
-  in, so on a Mac that serves others turn on automatic login.
-- **Windows:** the app's own start at sign-in (the same switch as on the
-  App view): personagent opens behind its notification-area icon when you
-  sign in. It is not restarted after a failure; `restart` is not available.
+On Linux and macOS the service keeps the `PATH` of the terminal in which it was installed. A copy started with `uvx` is temporary and cannot be a service.
 
 ### Docker
 
+With [`compose.yaml`](https://raw.githubusercontent.com/wangkant/personagent/main/compose.yaml) from the repository:
+
 ```
 docker compose up -d
-docker compose logs personagent      # the page password the first start made
+docker compose logs personagent      # shows the generated page password
 ```
 
-`compose.yaml` in the repository runs `ghcr.io/wangkant/personagent` with
-the page on port 8090 and the home in the volume `personagent-data`
-(mounted at `/data`). Without Compose:
+Without Compose:
 
 ```
 docker run -d --name personagent --init --restart unless-stopped \
   -p 8090:8090 -v personagent-data:/data ghcr.io/wangkant/personagent
 ```
 
-First run: open `http://<server>:8090/`, sign in with the password from the
-log, paste a model key and connect the platforms; QR codes show on the page.
-The image runs `personagent up` as an unprivileged user with
-`PAGE_HOST=0.0.0.0` and `PAGE_PORT=8090`. Give `PAGE_PASSWORD` in the
-environment to choose your own password; without one, the first start
-makes one, saves only its hash in `/data/.env` and prints it once. Any other
-setting can be given in the environment too. `docker exec -it personagent
-personagent page password` changes the password, and `docker exec
-personagent personagent doctor` checks the setup. Map the port as
-`127.0.0.1:8090:8090` to keep the page to an SSH tunnel or a proxy on the
-same host. A bind mount must be writable by user 1000.
+Open `http://<server>:8090/` and sign in with the password from the log. The image exists for amd64 and arm64, runs as user 1000 and keeps the personagent folder in `/data`; a bind mount must be writable by that user.
 
-Docker Desktop on Windows and macOS passes every connection to a published
-port into the container from one gateway address, so the page sees all
-devices as one: five wrong passwords from any device pause sign-in for every
-device for 15 minutes. On Linux each device keeps its own address. With
-Docker Desktop, keep the port off networks you do not trust: publish it as
-`127.0.0.1:8090:8090` and use an SSH tunnel, or reach it through Tailscale.
+- **Password.** The first start generates one and prints it once. To choose your own, set `PAGE_PASSWORD` in the environment, or run `docker compose exec personagent personagent page password`; without Compose, `docker exec -it personagent personagent page password`.
+- **Time zone.** A container runs on UTC. Set the character's time zone in **Settings > Replies**; its clock and its quiet hours follow it.
+- **Other settings** are in `/data/.env`. For example, `docker compose exec personagent sed -i 's/^MEMORY_CALLS_PER_DAY=.*/MEMORY_CALLS_PER_DAY=20/' /data/.env` changes one, and `docker compose restart` applies it.
+- **Networks.** Docker Desktop shows the page a single address for all devices, so wrong passwords count for all of them together. On a network you do not trust, publish the port as `127.0.0.1:8090:8090` and use an SSH tunnel or a proxy on the same computer.
+- **Platforms through AstrBot** work as well. AstrBot is downloaded into the volume and takes several hundred megabytes.
+- **A connector of your own** shares the container's network: `network_mode: "service:personagent"` in Compose, or `--network container:personagent`. It sends to `http://127.0.0.1:8080` with the `CONNECTOR_TOKEN` in `/data/.env`.
 
-What a container does not have:
+## Updates
 
-- **The app window, the notification-area icon and the desktop icon.** There
-  is no display; the page does all of it.
-- **Updating from the page.** The image is updated by pulling a new one:
-  `docker compose pull && docker compose up -d`. The update notice says so.
-- **The managed AstrBot** works: it needs glibc (the image is Debian), a
-  writable home (`/data`) and outbound access to PyPI and GitHub, or their
-  mirrors (`PERSONAGENT_MIRROR`). It is downloaded into the volume, several
-  hundred megabytes.
-- **Your time zone.** A container's clock is UTC. Set
-  `PERSONA_TZ_OFFSET_HOURS` (your hours ahead of UTC, such as `8` or `-5`) in
-  `compose.yaml` or with `-e`, or the character tells the hour and keeps its
-  quiet hours at night by UTC.
+personagent asks pypi.org at most once a day whether a newer version exists; `UPDATE_CHECK_ENABLED=false` turns this off. When there is one, the page and the terminal show the command for your installation:
 
-The image's health check asks the page's `/health`. Images are published for
-amd64 and arm64 with each release, tagged with the version and `latest`.
+| Installed with | Command |
+|---|---|
+| The one-line installer or `uv tool` | `uv tool upgrade personagent` |
+| pipx | `pipx upgrade personagent` |
+| pip | `python -m pip install -U personagent` |
+| A clone | `git pull`, then `python -m pip install -e .` |
+| Docker with Compose | `docker compose pull && docker compose up -d` |
+| Docker without Compose | `docker pull ghcr.io/wangkant/personagent`, `docker rm -f personagent`, then `docker run` as before; the volume stays |
 
-## What the host must provide
+Save a backup in **Settings > Data** first; in Docker, `docker compose cp personagent:/data/backups .` copies it out. Stop personagent before the update and start it afterwards; for a service on Linux or macOS, run `personagent service restart` after the update.
 
-1. **A writable home.** Startup takes a lock at
-   `<home>/.personagent.instance.lock`, outside `runtime/`. A read-only home
-   fails to start.
-2. **One process per home.** A second `personagent run` on the same home
-   exits with one sentence saying so.
-3. **A free port.** A taken or forbidden port also exits with one sentence.
-   Pick another with `--port` or `SERVER_PORT`.
+## Chat platforms
 
-`AGENT_RUNTIME_DIR` must resolve beneath the home, or startup fails. A
-relative `PERSONA_FILE` or `PERSONA_CARD_FILE` resolves under the home too,
-so a persona kept elsewhere needs an absolute path.
+The page lists all platforms under **Chat apps > All apps**, with the steps for each. QQ, WeChat, Telegram, Discord, Matrix, Twitch, IRC, Zulip, VK and Stoat are connected by personagent itself. The others go through AstrBot, a third-party program that personagent downloads and runs. Most need neither a public address nor another program; the exceptions are [below](#platforms-that-need-a-public-address-or-other-software).
 
-A damaged `memory.json`, `core_memory.json` or `episodes.json` stops the
-start with exit code 2 and one sentence that names the file and its `.bak`
-copy to put in its place. The damaged file is left untouched.
+### Who gets an answer
 
-## Connecting platforms
+A platform connected on the page or with `personagent connect` asks for approval: a new person receives a short code, a new group a line that it is not approved yet, and the request waits for you. Decide it at the top of **Chats** or in the terminal:
 
-Add platforms under **Connect apps** on the local page. personagent checks
-the credentials against the platform before it saves anything. If the
-platform refuses them, the page shows the refusal and keeps nothing.
+```
+personagent access                       # waiting requests with their codes, and decided chats
+personagent access approve CODE          # or: decline CODE
+personagent access admin CODE            # this is my own account
+personagent access undo ID               # forget an approval or a decline
+personagent access policy telegram open  # answer without approval; approve asks again
+```
 
-On a server without a display, connect the platforms personagent connects
-itself from a terminal with `personagent connect <platform>`, for example
-`personagent connect telegram`. The command performs the same steps and checks
-as the page and saves the values in the same form. QQ and WeChat print their
-QR code in the terminal, and Twitch prints a link and a code. With
-`--no-input` and every value given as an option, it asks nothing and exits
-with code 2 when a required value is missing. `personagent up` then starts
-personagent with its connected platforms. The user guide describes
-[the command and its options](guide.md#connect-a-platform-in-the-terminal).
+A request expires after 3 days. The **Allow list** in **Settings > Access** names groups and people that need no approval; where approval is off, only those listed for the platform are answered. Your own accounts stand under your name in **People**. **Mute this group**, in the **More** menu of a group under **Chats**, stops it in one group, and **Pause**, in the **More** menu at the top right, stops it everywhere.
 
-**Connected by personagent itself.** QQ, personal WeChat, Telegram,
-Discord, Matrix, Twitch, IRC, Zulip, VK and Stoat run in one "direct"
-process, with no AstrBot and no NapCat. A platform that cannot be loaded is
-skipped, and the others still start. The table covers the first four; the
-user guide lists [what the other six need and their limits](guide.md#platforms-personagent-connects-itself).
+### Which account the bot uses
 
-| Platform | What you do | Limits |
+| Connection | What it logs in as | What to observe |
 |---|---|---|
-| QQ (official bot) | Scan a QR code with mobile QQ, which creates a bot or picks one you made. Pasting the AppID and AppSecret is the fallback. | Until the bot is certified, QQ lets it join only groups you own. In a group it receives only messages that @ it, unless the group owner turns on receiving all messages on the bot's profile in that group; until then it cannot join in unprompted. |
-| Personal WeChat | Scan with WeChat (Tencent's iLink bot API). | One-to-one chats only. WeChat gives such bots no group messages. |
-| Telegram | Paste the token from @BotFather. | |
-| Discord | Paste the bot token, with Message Content Intent on. | |
+| QQ, WeChat, Telegram, Discord, Zulip, VK, Stoat and most platforms through AstrBot | A bot of the platform, through the interface made for bots | The platform's developer terms and limits |
+| Matrix, Twitch, IRC | An ordinary account that you create for the bot | The rules of the server and the channel. Libera.Chat, for example, requires the permission of a channel's operators for an AI bot |
+| OneBot v11 (NapCat, LLBot, Lagrange); WhatsApp, Signal and others through mautrix bridges | A personal account driven by an unofficial client | The platform can restrict or ban the account. Use a secondary account, never your main one |
 
-**Through the managed AstrBot.** Every other platform goes through an AstrBot
-that personagent downloads, together with its own Python 3.12 runtime, and
-runs headless. It has no dashboard and needs no second login. KOOK,
-Feishu/Lark (long connection), DingTalk (Stream mode), Slack (Socket Mode,
-and the guide link pre-fills the app), WeCom AI bot (long connection),
-Mattermost and Misskey ask for one or two values. The Advanced group needs a
-public address or other software: WeCom app, WeChat Official Account, QQ
-webhook, OneBot v11 (NapCat) and Satori. LINE is not offered.
+Tell the people in a chat that they are talking to an AI. The guide describes [what leaves the computer](guide.md#privacy-and-consent).
 
-On both paths, a platform connected from the page or with `personagent
-connect <platform>` asks for approval of new chats: the character answers the
-admin and the people and groups the admin approved, and anyone else gets one
-fixed message with a short code and waits under **Connect apps** or in
-`personagent access` (see [Keeping it in check](#keeping-it-in-check)). A home
-set up before this version, or a platform switched to **Answer new chats
-without approval**, answers every group and DM the platform delivers to the
-bot. To limit it, use **Reply only in these groups** on the
-page. The page saves it as
-`ACCESS_GROUPS`, and `ACCESS_DM_USERS` does the same for private messages;
-once either lists an entry for a platform, that platform is restricted to its
-entries (see [personagent's own allowlists](#through-an-astrbot-you-already-run)). Ids
-arrive as `<platform>:<id>`, for example `qq_official:<openid>`,
-`weixin_oc:<id>`, `telegram:<id>` and `discord:<id>`. The official QQ bot
-sees openids, not QQ numbers. Connecting a platform directly removes an
-AstrBot connection for the same platform.
+### Platforms that need a public address or other software
 
-## Keeping it in check
+The first three receive messages on a callback port, which can be changed when connecting and must be reachable from the internet, usually through a reverse proxy with HTTPS.
 
-Everything below is done on the local page. The settings are under
-**Character & settings** → **Advanced settings** and apply when you click
-**Save advanced settings**. Each control's setting in `.env` is named in brackets; a change
-made in `.env` itself takes effect after personagent restarts.
+| Platform | What you need | Default port or address |
+|---|---|---|
+| WeCom app | Corp ID, Secret, callback token, EncodingAESKey. Private chats only | 6195 |
+| WeChat Official Account | AppID, AppSecret, Token, EncodingAESKey. Private chats only | 6194 |
+| QQ (webhook) | AppID, AppSecret. Most bots should use the QR code under QQ instead, which needs no public address | 6196 |
+| OneBot v11 | A program such as NapCat with a secondary QQ account; see [below](#qq-through-napcat-onebot) | `ws://127.0.0.1:6199/ws` |
+| Satori | A Satori server, such as Koishi | `http://localhost:5140/satori/v1` |
 
-- **Approve new chats.** On a platform listed in
-  `ACCESS_APPROVAL_PLATFORMS` (every platform connected from this version
-  on), a chat in neither list below gets no reply from the model. A private
-  message receives one fixed line with a six-character code, at most once a
-  day; an unapproved group hears at most one line a day, and only when
-  someone addresses the character. The request waits on **Connect apps**
-  with **Approve**, **Decline** and, for a private message, **This is me**,
-  which makes the account an admin once you type the code your own chat
-  received. On a server, `personagent access` lists the requests and
-  `personagent access approve CODE` (or `decline`, `admin`) decides one.
-  Approved and declined chats are kept in `approvals.json` in the runtime
-  folder, which the running service reads at once; they are added to
-  `ADMIN_IDS`, `ACCESS_DM_USERS` and `ACCESS_GROUPS` whether those come from
-  `.env` or the environment, and never change them. A declined chat stays
-  unanswered whatever the policy. Requests expire after three days; at most
-  twenty direct messages and ten groups wait per platform. A platform asks
-  only when it is connected for the first time with no decision recorded and
-  no chats yet. `personagent access policy <platform> open` (or
-  **Answer new chats without approval** on the page) turns approval off for
-  a platform.
-- **Make yourself the admin.** Send the character one private message, then
-  under **Replies, admin and access** click **Choose from recent chats** and click
-  **This is me** (`ADMIN_IDS`) next to your account. This is the way on the official QQ
-  bot, which sees an openid instead of your QQ number.
-- **Reply only in some groups.** In the same list, tick **Reply in this
-  group** for each group to keep, or enter the ids under **Reply only in
-  these groups** (`ACCESS_GROUPS`). Once one group of a platform is listed, the character no
-  longer replies in that platform's other groups. A group that reaches the
-  official QQ bot connected by QR code has an id of the form
-  `qq_official:<id>`, which QQ itself does not show: mention the bot once in
-  that group, then pick the group with **Choose from recent chats**.
-- **Pause all replies.** Turn off **Reply to messages** (`AGENT_ENABLED`), the first setting
-  under **Replies, admin and access**. The character stays connected and
-  replies to nothing until you turn it back on. Saving asks first.
-- **Pause some groups only.** Tick **Stay silent here** next to a group in
-  the same list, or enter its id under **Stay silent in these groups** (`ACCESS_PAUSED_GROUPS`). The
-  character replies to nothing there, not even when addressed, and a
-  platform's own bot stays quiet too; it keeps replying everywhere else.
-  Messages in a paused group are neither kept nor learned from. Remove the
-  group to resume.
-- **Reply only when addressed.** Turn on **In groups, reply only when
-  addressed** (`CHAT_ONLY_WHEN_CALLED`) under **Speaking and reply style**. In groups the character
-  then answers only when someone uses its name, mentions it or replies to
-  its message, and never joins in or starts a conversation by itself.
-  Private chats are not affected.
-- **Let only you teach it.** Turn on **Learn only from the admin's
-  corrections** (`REACT_LEARN_ADMIN_ONLY`) under **Learning**. Reactions from anyone not under **Your
-  accounts** are still recorded, but nothing they suggest is put into use.
-  List your accounts first; with none listed, only corrections made under
-  **Chat** on this page teach it.
-- **Undo something it learned.** In **Activity**, pick the chat and click
-  **Undo** next to the item, or run `personagent learned rollback <id>`.
-- **Remove it from a group.** Remove the bot in the platform itself.
-  Disconnecting it under **Connect apps** only ends personagent's
-  connection; the bot stays a member of its groups.
-- **When it is removed or restricted.** A group that removed the bot simply
-  sends it nothing more, and there is nothing to reconnect. When the platform
-  bans the bot or takes it offline, the connection of a platform personagent
-  connects itself stops, and **Connect apps** shows the reason.
+In Docker, publish the callback port as well, for example `-p 6195:6195`.
 
-## Through an AstrBot you already run
+### Through an AstrBot you already run
 
-AstrBot, NapCat (OneBot), Koishi (through the
-[Satori connector](../integrations/satori/README.md)) and Matrix (through the
-[Matrix connector](../integrations/matrix/README.md) and mautrix bridges) are
-third-party bridges that personagent works with. None of them is needed for
-the platforms personagent connects itself.
-
-AstrBot hands messages to personagent through a plugin in
-`integrations/astrbot/astrbot_plugin_personagent/`. The plugin posts each
-message to `POST /v1/events` and relays the replies in the response. It also
-pulls personagent's outbox (`outbox_enabled`, on by default), so the persona
-can speak first wherever the platform lets a bot do that. The plugin README
-has the table. The managed AstrBot gets the plugin automatically. For your
-own AstrBot, start it once so it creates its data folder (the one holding
-`cmd_config.json`, `plugins/` and `config/`), then run:
+If you already run AstrBot, personagent can answer through it. On the same computer:
 
 ```
-personagent connect astrbot                       # asks, and finds AstrBot's folder itself
-personagent connect astrbot <AstrBot data dir>    # asks nothing
+personagent connect astrbot                 # asks for the folder, the groups and the people
+personagent connect astrbot <data folder>   # asks nothing
 ```
 
-The command copies the plugin into `<data dir>/plugins/` and writes one
-`CONNECTOR_TOKEN` to both `.env` and the plugin config. It sets
-`personagent_url` to `http://127.0.0.1:<SERVER_PORT>` unless the plugin
-already has a URL it accepts (a loopback URL, tunnels included, or HTTPS).
+This installs the plugin and writes the same `CONNECTOR_TOKEN` on both sides. Restart AstrBot, start personagent, and list the chats to forward in the plugin's `groups` and `dm_users`; while both are empty, nothing is forwarded. Run the command again after each update of personagent.
 
-For an AstrBot on another machine, download `astrbot_plugin_personagent.zip`
-from the [latest release](https://github.com/wangkant/personagent/releases/latest)
-and upload it under **Install from File** on AstrBot's plugin page. Set its
-`connector_token` to the `CONNECTOR_TOKEN` in personagent's `.env`, and set
-`personagent_url` to an HTTPS address for personagent (see
-[Exposing the endpoints](#exposing-the-endpoints)).
+For AstrBot on another computer or in a container, install `astrbot_plugin_personagent.zip` from the [latest release](https://github.com/wangkant/personagent/releases/latest) in AstrBot. Set its `personagent_url` to an HTTPS address of personagent and its `connector_token` to `CONNECTOR_TOKEN`; plain HTTP works only within one computer. See [Exposing the endpoints](#exposing-the-endpoints). In a container on the same computer, host networking works too, as the plugin's README describes.
 
-After upgrading personagent, rerun `connect astrbot` or upload the new zip.
-AstrBot 4.29 and later replace the installed copy. On older versions,
-uninstall it first and leave **Also delete plugin configuration file**
-unticked.
-
-Options for `connect astrbot`:
-
-- `--qq` takes `aiocqhttp` out of `excluded_platforms`, and `--no-qq` puts it
-  back. With neither, QQ routing stays as it is. `CONNECTOR_QQ_PLATFORMS`
-  follows whatever the plugin ends up doing.
-- `--platform qq_official|telegram|discord|slack|kook|lark --token <token>`
-  also switches that adapter on in AstrBot's own config. Slack also takes
-  `--app-token`, and Lark and QQ take `--app-id` and `--app-secret`. An
-  adapter entry that already exists keeps its other settings (proxy, base
-  URL, polling) and gets only the new credentials.
-- `--url https://...` sets an HTTPS address for the plugin to post to.
-- `--install` downloads a managed AstrBot instead, and `--start` starts it.
-
-The first run leaves the allowlists empty. A rerun keeps them, along with any
-other excluded platforms.
-
-The plugin denies by default. Fill in `groups`, and `dm_users` for DMs, in
-AstrBot's WebUI, or answer the questions `connect` asks. DMs are forwarded
-once `dm_users` is not empty. The
-[plugin README](../integrations/astrbot/astrbot_plugin_personagent/README.md)
-lists every key. The managed AstrBot opens each platform you connect with
-`<platform>:*`. After the plugin is installed, restart AstrBot or reload
-plugins in its WebUI. On the personagent side:
-
-- `CONNECTOR_TOKEN` authenticates each request. The request carries the
-  `X-Personagent-Token` header plus an HMAC-SHA256, keyed with the token, over
-  `timestamp.nonce.body`, and a replay guard rejects reused nonces. A captured
-  request cannot be replayed or altered. The token is also the signing key,
-  so keep it out of logs and rotate it if it leaks. It is optional on one
-  host and required across hosts.
-- `ADMIN_IDS` lists the admin's accounts as `<platform>:<id>`
-  (`telegram:12345`, `discord:4242`). A bare id or `qq:<id>` is a QQ number.
-  `ADMIN_NAME` sets the admin's name. Every account listed belongs to one
-  person, who gets the closer persona in groups and DMs, may manage what the
-  bot remembers about a group, and may teach it alone. Through AstrBot, the
-  platform is the adapter name AstrBot shows, and `/sid` in a chat shows an
-  id.
-- `ACCESS_GROUPS` and `ACCESS_DM_USERS` let personagent gate a platform
-  itself, in the same `<platform>:<id>` form. Each platform is gated
-  separately. A platform with no entries is left to the connector, and a
-  single entry restricts that platform to its entries. A turn personagent
-  refuses goes back unclaimed, so AstrBot's own model may answer it.
-- `ACCESS_APPROVAL_PLATFORMS` names the platforms (AstrBot's adapter names
-  here) where the two lists apply even while they have no entries for the
-  platform. A chat in neither is held for the admin's approval and claimed,
-  so AstrBot's own model stays quiet too; the plugin's `groups` and
-  `dm_users` still decide first what reaches personagent.
-
-For AstrBot in Docker or on another host, see
-[the user guide](guide.md#bridges-you-run-yourself).
+The [plugin's README](../integrations/astrbot/astrbot_plugin_personagent/README.md) lists all options. Koishi and other Satori servers can also use the [Satori connector](../integrations/satori/README.md). Encrypted Matrix rooms and mautrix bridges need the [Matrix connector](../integrations/matrix/README.md).
 
 ### QQ through NapCat (OneBot)
 
-This path uses a personal QQ account instead of an official bot. You need a
-second QQ account in the target groups, not your own (see
-[DISCLAIMER.md](DISCLAIMER.md)). It logs in, usually by QR code and in a
-session that survives restarts, to a OneBot v11 implementation connected to
-AstrBot's `aiocqhttp` adapter. [NapCat](https://github.com/NapNeko/NapCatQQ)
-is tested and attaches to the QQ NT desktop client. LLOneBot and Lagrange
-are other OneBot v11 implementations. Add that account to each group
-yourself: until it is a member, no message from the group reaches the
-character.
+The official QQ bot, connected by QR code, needs nothing in this section. NapCat signs in to a secondary personal QQ account instead; the risk is described [above](#which-account-the-bot-uses).
 
-On the managed AstrBot, add **Advanced > OneBot v11 (NapCat)** on the local
-page and point NapCat at `ws://127.0.0.1:6199/ws`. The
-[Chinese guide](deploy.zh-CN.md) walks through it step by step. With your own
-AstrBot, remove `aiocqhttp` from the plugin's `excluded_platforms`, set
-`CONNECTOR_QQ_PLATFORMS=aiocqhttp` (`--qq` does both), and set `QQ_BOT_ID`
-(`personagent connect astrbot` asks for it).
+NapCat was discontinued in November 2026 and can no longer be downloaded, so the steps are for a copy you already have. [LLBot](https://luckylillia.com/guide/install_astrbot) and Lagrange speak the same protocol, OneBot v11; personagent has not been tested with them.
 
-**`CONNECTOR_QQ_PLATFORMS` is required here.** Without it, QQ ids arrive
-namespaced (`aiocqhttp:123456`) and every conversation looks new. Memory,
-history and learned examples are keyed by the bare id, and the ledgers derive
-row ids from the conversation id, so the split cannot be repaired afterwards.
+1. Sign in to NapCat with the secondary account. Add that account to the groups yourself.
+2. Under **Chat apps**, connect **OneBot v11** and keep port 6199.
+3. In NapCat's web interface, add a WebSocket client with the URL `ws://127.0.0.1:6199/ws` and enable it.
+4. Enter the account's number as `QQ_BOT_ID` in `.env` and restart personagent.
 
-Bare ids carry QQ authority, so the QQ entries of `ADMIN_IDS`,
-`ACCESS_GROUPS` and `ACCESS_DM_USERS` apply on top of the plugin's
-allowlists. A QQ DM must be in `dm_users` *and* come from the admin or an
-`ACCESS_DM_USERS` entry. When `ACCESS_GROUPS` lists QQ groups, a QQ group
-must be in both. List a platform in `CONNECTOR_QQ_PLATFORMS` only if you
-trust its connector with that authority.
+With your own AstrBot, run `personagent connect astrbot <data folder> --qq` instead of step 2. Both ways set `CONNECTOR_QQ_PLATFORMS=aiocqhttp`, which stores QQ numbers without a prefix. Keep that setting: memory is filed by these IDs, and without it every chat starts anew.
 
-**NapCat's HTTP server** (`QQ_ONEBOT_URL`, blank by default) is optional on
-this path. personagent also sends messages on its own initiative:
+`QQ_ONEBOT_URL`, the address of NapCat's HTTP server, is optional. With it, personagent also answers mentions of the last hour that it missed while it was offline.
 
-- proactive messages (`PROACTIVE_ENABLED`, off by default);
-- the question asked two minutes after a rejection (`REACT_ELICIT_ENABLED`);
-- the excuse sent in a group when the model call fails.
-
-These go back through the plugin's outbox while the plugin is pulling it.
-When it is not, they go to `QQ_ONEBOT_URL` if the URL is set. Only the sweep
-for @-mentions missed while offline needs the server, together with
-`QQ_BOT_ID`. The sweep runs at startup and then every 30 minutes. It covers
-the QQ groups in `ACCESS_GROUPS` plus any group with traffic since the last
-restart, and replays @-mentions under an hour old. With the URL blank,
-`personagent doctor` shows the OneBot bridge as "not configured".
-
-**Lost on every connector path** (direct, AstrBot or another connector), with
-no setting to bring it back:
-
-- the OCR fallback for images that no vision model described;
-- quote lookup through NapCat. Quotes resolve from personagent's own index of
-  recent messages, and from the quoted text a connector sends with the quote.
-
-New stickers are collected on every path, as on QQ: from pictures posted in
-groups that arrive inline or marked as stickers. A photo that a connector
-sends only as a link is not collected.
+NapCat posting directly to `/v1/onebot` is deprecated and stays available through 1.x. It needs `QQ_BOT_ID` and `QQ_ONEBOT_URL`, and `QQ_ONEBOT_SECRET` when NapCat runs on another computer. Do not use it together with AstrBot for the same account, or every message arrives twice.
 
 ## More than one platform
 
-Several connectors can run side by side against one personagent, because
-each names its platform (`telegram:-1001234`, `matrix:!room:example.org`).
-The direct process, AstrBot, Satori and Matrix can all run at once. Do not
-bring one chat in through two connectors, or every message arrives twice.
-Namespaced ids never collide with a bare QQ number.
+All platforms share one character. Each chat keeps its own memory; what you tell the character in private is shared between the accounts listed as yours. Do not bring the same chat in through two connections, or every message is answered twice.
 
-Messages nobody asked for reach a platform through a connector that pulls
-personagent's outbox. These are proactive openers, the question asked after a
-rejection, and the excuse when the model call fails in a group. A DM's excuse
-goes back in the response to the request that brought the message.
-
-The direct process and the three connectors here all pull the outbox, on
-platforms where a bot may send first. QQ rate-limits an official bot's
-unprompted messages, and a person can switch them off. A connector of your
-own sends `connector_id`, `reply_handle` and `"capabilities": ["outbox"]`
-with its events and long-polls `/v1/outbox` (see
-[the connector protocol](connectors.md)). Without such a connector,
-personagent speaks only inside the request that brought a message. The
-proactive loops skip those conversations, and the question and the excuse
-are not sent.
-
-The local page also pulls the outbox, for its own chat only. An event from a
-program that does not pull the outbox, such as a coding assistant speaking
-in a chat, does not take that chat away from a connector that pulls it (see
-[the connector protocol](connectors.md#outbox-post-v1outbox)).
-
-`PROACTIVE_PLATFORMS` limits where the proactive loop may speak first.
-`PROACTIVE_PLATFORMS=qq_official` keeps it on the official QQ bot, and `qq`
-on QQ through NapCat. `CONNECTOR_OUTBOX_ENABLED=false` turns the outbox off
-altogether.
-
-To speak first in a DM without the outbox, your own scheduler (an AstrBot
-plugin task, a cron entry) can post a DM event marked `"proactive": true`.
-See [Speaking first without the outbox](connectors.md#speaking-first-without-the-outbox).
+The character can write first where the platform lets a bot do so. `PROACTIVE_PLATFORMS=qq_official`, for example, limits this to the official QQ bot. QQ allows only a few such messages, and users can turn them off.
 
 ## Exposing the endpoints
 
-Keep `SERVER_HOST=127.0.0.1` when the connector and personagent share a
-machine. A container counts as the same machine only with the host's network
-namespace or host networking. The agent started by the local page or
-`personagent up` always binds to `127.0.0.1`; the page itself follows
-`PAGE_HOST` ([The page from another device](#the-page-from-another-device)). Otherwise:
+`personagent up` keeps the character's own endpoints on this computer. Only a connector on another computer needs them:
 
-1. Set `SERVER_HOST=0.0.0.0` (or `--host 0.0.0.0`) and `CONNECTOR_TOKEN`.
-   Startup refuses a network bind without the token. It does not require
-   `QQ_ONEBOT_SECRET`, but without it the deprecated `/v1/onebot` is off on a
-   network bind. Every request to it gets 403 `onebot_disabled`, and the log
-   says why once.
-2. Put an HTTPS reverse proxy or a private tunnel in front. Every connector
-   here posts only to loopback, or to HTTPS with a token set. The AstrBot
-   plugin logs anything else as `refusing unsafe personagent_url`, and the
-   Satori and Matrix connectors refuse to start.
-3. Keep the body byte-for-byte intact, because the signature covers it, and
-   keep the clocks within five minutes of each other.
+1. Make sure that `CONNECTOR_TOKEN` in `.env` is set. The page and `personagent up` create one; for `personagent run`, enter a long random value.
+2. Place an HTTPS reverse proxy on the same computer and forward to `127.0.0.1:8080`; `personagent up` can keep running. Only for a proxy on another computer, set `SERVER_HOST=0.0.0.0` and start with `personagent run`, because `up` ignores `SERVER_HOST`. The connectors send only to their own computer, or to HTTPS with the token.
+3. Pass the body on unchanged, because it is signed, and keep both clocks within five minutes of each other.
 
-With a credential blank, its endpoint serves only local programs that call
-`http://127.0.0.1` or `http://localhost` directly. A request gets 403
-`non_local_request` if it has any of the following:
+Set the token before adding any proxy, even on a single computer: a proxy can make a request from outside look local.
 
-- an `Origin` header;
-- a `Sec-Fetch-Site` other than `none`;
-- a `Host` other than `localhost`, `127.0.0.1` or `::1`;
-- a proxy header: `X-Forwarded-For`, `Forwarded`, `X-Real-IP`,
-  `CF-Connecting-IP`, `Via`, `X-Forwarded-Host`, `X-Forwarded-Proto`,
-  `X-Forwarded-Port`, `True-Client-IP`, `X-Client-IP` or
-  `X-Original-Forwarded-For`.
+| Endpoint | Purpose |
+|---|---|
+| `POST /v1/events`, `POST /v1/outbox` | Messages in, and messages the character sends on its own out; see the [connector protocol](connectors.md) |
+| `GET /health` | Whether the service runs; open to anyone and free |
+| `GET /health/details` | Also asks the model and the other services, at most once a minute, with a few small requests. Send the token as `X-Personagent-Token`. Status 503 when the model does not answer |
 
-A proxy on the same host that adds none of these still looks local. Set
-`CONNECTOR_TOKEN` (and `QQ_ONEBOT_SECRET` if you use `/v1/onebot`) before you
-add any proxy or tunnel, even on one host.
+<a id="tuning-settings"></a>
 
-## Health endpoints
+## Settings
 
-- `GET /health` is free and open, and calls nothing.
-- `GET /health/details` probes the upstream services (cached for 60 s). With
-  `CONNECTOR_TOKEN` blank, it answers local requests only. With a token set,
-  it answers **only** requests carrying a matching `X-Personagent-Token`
-  header, even from loopback. It returns 503 when a critical probe fails or
-  cannot run. The critical probes are the chat models, and the OneBot bridge
-  when QQ uses the direct OneBot ingress (`QQ_BOT_ID` and `QQ_ONEBOT_URL` set,
-  `CONNECTOR_QQ_PLATFORMS` not set).
-- `personagent doctor [--json]` runs the same probes plus the settings check,
-  and exits non-zero in the same case. When the last update check is a day
-  old, it also asks pypi.org for the newest version
-  (`UPDATE_CHECK_ENABLED=false` skips that).
+Every setting, with its default. Names ending in `_S` are in seconds. The first setup fills in what is needed; the rest can stay as it is. [`.env.example`](../.env.example) explains the common ones in more detail.
 
-## Costs
+| Setting | Default | Meaning |
+|---|---|---|
+| **Model** | | |
+| `LLM_API_KEY` | | Key of the model service |
+| `LLM_BASE_URL` | `https://api.deepseek.com` | Address of any OpenAI-compatible service, also a local one. The setup writes the service you choose |
+| `LLM_MODEL` | `deepseek-flash` | Model name at that service |
+| `LLM_DM_MODEL` | `LLM_MODEL` | Another model for private chats |
+| `LLM_JUDGE_MODEL` | backup model, else `LLM_MODEL` | Low-cost model for quick decisions and for tidying memory |
+| `LLM_FALLBACK_MODEL` | | Backup model for when the main one is busy or fails |
+| `LLM_FALLBACK_BASE_URL`, `LLM_FALLBACK_API_KEY` | main model's | Service and key of the backup model |
+| `LLM_FALLBACK_THINKING` | `false` | Sends DeepSeek's `thinking` field to the backup service without testing first |
+| `LLM_FALLBACK_DURATION_S` | `180` | How long the backup stands in, and how long a failed model is skipped |
+| `LLM_RATE_THRESHOLD`, `LLM_RATE_WINDOW_S` | `30`, `120` | After this many requests within this time, replies nobody asked for use the backup model |
+| `LLM_RATE_LIMIT_COOLDOWN_S` | `20` | How long a model is skipped after status 429 |
+| `LLM_TIMEOUT_S` | `120` | Time limit of one request; one turn may take 1.5 times as long |
+| `LLM_MAX_RETRIES` | `2` | Retries after a temporary error |
+| **Character** | | |
+| `PERSONA_NAME` | | The name; the character answers to it |
+| `PERSONA_FILE` | `persona.txt` | The persona, in the personagent folder |
+| `PERSONA_CARD_FILE` | `persona.card.json` | The reply style, in the personagent folder |
+| `PERSONA_AVATAR` | | Picture on the page: the key of a ready character, such as `deepseek`, or `own` for your own picture in the personagent folder (`avatar.png`, `.jpg` or `.webp`) |
+| `PERSONA_VERSION` | | A new label sets aside what was learned from corrections; the old label brings it back |
+| `PERSONA_TZ_OFFSET_HOURS` | this computer's; `8` for Chinese | Hours ahead of UTC, from `-12` to `14` |
+| `AGENT_LANG` | `en` | `en`, `zh`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR` or `ru` |
+| **Access** | | IDs are written `platform:id`, separated by commas |
+| `ADMIN_IDS` | | Your own accounts |
+| `ADMIN_NAME`, `ADMIN_RELATIONSHIP` | | What the character calls you, and your relationship to it |
+| `ACCESS_APPROVAL_PLATFORMS` | | Platforms where new chats wait for approval |
+| `ACCESS_GROUPS`, `ACCESS_DM_USERS` | | Groups and people it answers; an entry limits its platform to the entries |
+| `ACCESS_PAUSED_GROUPS` | | Groups that are muted |
+| `AGENT_ENABLED` | `true` | `false` answers nothing |
+| **Conversation** | | |
+| `CHAT_ONLY_WHEN_CALLED` | `false` | In groups, replies only when addressed |
+| `CHAT_TRIGGER_COUNT` | `30` | Messages in a group before it considers joining in |
+| `CHAT_FOLLOWUP_WINDOW_S` | `120` | How long after a reply it follows the conversation |
+| `CHAT_CONTEXT_MESSAGES` | `120` | Recent messages kept per chat; a reply reads at most 60 |
+| `PROACTIVE_ENABLED` | `false`; the setup writes `me` | Writes first: `false` (never), `me` (only to you, in private) or `true` (also in approved chats) |
+| `PROACTIVE_PLATFORMS` | all | Platforms where it may write first |
+| `PROACTIVE_INTERVAL_S` | `1500` | How often it considers this |
+| `PROACTIVE_MIN_SILENCE_S`, `PROACTIVE_DM_MIN_SILENCE_S` | `2700`, `14400` | Silence required first, in a group and in private |
+| `PROACTIVE_COOLDOWN_S`, `PROACTIVE_DM_COOLDOWN_S` | `10800`, `86400` | Least time between two such messages, in a group and in private |
+| `PROACTIVE_PROB`, `PROACTIVE_DM_PROB` | `0.25`, `0.2` | Chance at each check, in a group and in private |
+| **Memory** | | |
+| `MEMORY_SHARE_ROOMS` | `false` | Uses what one group knows about a person in other groups |
+| `MEMORY_CALLS_PER_DAY` | `40` | Model requests a day for tidying memory; `0` turns it off |
+| `MEMORY_KEEP_RECENT` | `true` | Keeps recent messages for 72 hours across restarts |
+| `MEMORY_LOG_DAYS` | `30` | Days the chat record is kept; `0` keeps none and deletes it |
+| `MEMORY_MAX_PER_CONVERSATION`, `MEMORY_EPISODES_MAX` | `50`, `120` | Facts and events kept per chat |
+| `MEMORY_PROMPT_CHARS` | `2400` | Characters of memory in one reply |
+| `MEMORY_TIDY_EVERY` | `8` | New notes that start a tidying; `0` turns tidying off |
+| `MEMORY_FILE` | `memory.json` | File for facts, in `AGENT_RUNTIME_DIR` |
+| **Search and images** | | |
+| `TAVILY_API_KEY` | | Searches with Tavily; blank uses DuckDuckGo and other search engines |
+| `VISION_MODEL`, `VISION_BASE_URL`, `VISION_API_KEY` | | Picture model, its service and its key; blank: pictures are not read |
+| `VISION_MAX_IMAGE_BYTES` | `5000000` | Largest image |
+| `EMBEDDING_MODEL` | | Finds memories by meaning as well as by words |
+| `EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY` | main model's | Service and key of the embedding model |
+| **Learning from corrections** | | |
+| `REACT_LEARN_ENABLED` | `true` | Reads reactions to its replies |
+| `REACT_LEARN_ADMIN_ONLY` | `false` | Learns only from you |
+| `REACT_ELICIT_ENABLED` | `true` | Asks once what was wrong after a rejection |
+| `REACT_ELICIT_DELAY_S`, `REACT_ELICIT_COOLDOWN_S` | `120`, `3600` | Wait before asking, and between two questions |
+| `REACT_TTL_S`, `REACT_MAX_PENDING` | `900`, `4` | How long a reply waits for a reaction, and how many replies wait at once |
+| `REACT_FIX_WINDOW_S` | `600` | How long after a correction the next reply counts as the improved one |
+| `REACT_MODEL` | `LLM_JUDGE_MODEL` | Model that reads reactions |
+| `PROMOTE_AUTO_ENABLED` | `true` | `false`: nothing newly learned is used |
+| `PROMOTE_MIN_EVENTS`, `PROMOTE_MIN_STRONG`, `PROMOTE_MIN_SPEAKERS` | `2`, `1`, `1` | Agreeing reactions required, clear ones among them, and different people. The defaults are also the lowest values |
+| `PROMOTE_REQUIRE_SAME_CONVERSATION` | `true` | Adds up only reactions from the same chat |
+| `PROMOTE_EVIDENCE_MAX_AGE_DAYS`, `PROMOTE_OBSERVE_MAX_DAYS` | `30`, `30` | Days until a reaction stops counting, and until an open case is dropped; `0` is never |
+| `PROMOTE_JUDGE_ENABLED` | `true` | The character decides cases that reactions leave open |
+| `PROMOTE_JUDGE_MODEL` | `REACT_MODEL` | Model for these decisions |
+| `PROMOTE_JUDGE_INTERVAL_S`, `PROMOTE_JUDGE_BATCH` | `900`, `5` | How often it decides, and how many cases at once |
+| `PROMOTE_MAX_EXAMPLES`, `PROMOTE_MAX_FEEDBACK` | `500`, `500` | Learned replies and corrections in use; `0` is no limit |
+| **Page and service** | | |
+| `PAGE_HOST`, `PAGE_PORT`, `PAGE_PASSWORD`, `PAGE_ALLOWED_HOSTS` | | See [The page from another device](#the-page-from-another-device) |
+| `SERVER_HOST`, `SERVER_PORT` | `127.0.0.1`, `8080` | Where the character's endpoints listen; `SERVER_HOST` applies to `personagent run` only |
+| `SERVER_MAX_BODY_BYTES` | `8000000` | Largest request |
+| `SERVER_LOG_FILE` | | Also writes the log to this file; it can contain conversations |
+| `UPDATE_CHECK_ENABLED` | `true` | Looks for updates once a day |
+| `PERSONAGENT_MIRROR` | `auto` | Mirrors in mainland China for the AstrBot download: `auto`, `cn` or `off` |
+| `AGENT_HOME` | `~/personagent` | The personagent folder; in a clone, the clone itself |
+| `AGENT_RUNTIME_DIR` | `runtime` | Folder for memory and logs, inside the personagent folder |
+| `DASHBOARD_ENABLED` | `true` | With `false`, the page cannot change the memory while the character runs |
+| **Connectors** | | |
+| `CONNECTOR_TOKEN` | generated | Secret shared with the connectors |
+| `CONNECTOR_QQ_PLATFORMS` | | Connector platforms whose IDs are QQ numbers, such as `aiocqhttp` |
+| `CONNECTOR_OUTBOX_ENABLED` | `true` | Sends what the character says on its own through the connector |
+| `CONNECTOR_MAX_EVENT_AGE_S` | `86400` | Older messages are refused |
+| `CONNECTOR_MAX_INFLIGHT` | `64` | Messages handled at once |
+| **QQ through NapCat** | | |
+| `QQ_BOT_ID` | | The bot account's QQ number |
+| `QQ_ONEBOT_URL` | | Address of NapCat's HTTP server |
+| `QQ_ONEBOT_IMAGE_DIR` | | NapCat's image folder, when it passes file paths |
+| `QQ_ONEBOT_SECRET` | | Secret of the deprecated `/v1/onebot` |
+| `QQ_ONEBOT_MAX_INFLIGHT` | `64` | Requests to `/v1/onebot` handled at once |
+| **Maintenance** | | |
+| `LEDGER_EVIDENCE_WARN_BYTES`, `LEDGER_CANDIDATES_WARN_BYTES` | `50000000` | Size at which the learning files give a warning |
+| `BENCH_JUDGE_MODEL`, `BENCH_JUDGE_BASE_URL`, `BENCH_JUDGE_API_KEY` | | Judge for [`tools/behavior_eval.py`](connectors.md#scripts-in-tools) |
 
-- **Probes spend credit.** `personagent doctor` and `/health/details` send one
-  tiny chat completion for each job they check, not one for each model:
-  private replies, group replies, the web search decision and the reaction
-  judge (while `REACT_LEARN_ENABLED` is on) send one each, even when they
-  share a model. With the default settings that is four requests to
-  `LLM_MODEL` on every run. On a free model they count toward the daily
-  limit, which is 50 requests on OpenRouter's free models, and the model-use
-  tally below does not include them. Learning decisions (while
-  `PROMOTE_JUDGE_ENABLED` and `PROMOTE_AUTO_ENABLED` are on) and the review
-  of its own replies (while `EVOLVE_AUTO_ENABLED` is on) send one more each
-  only when no reply, reaction or learning check before them has asked the
-  same model. Self-review (while `EVAL_ENABLED` is on) and vision, when it is
-  set up, send one each. A run also sends one embedding if `EMBEDDING_MODEL`
-  is set, and one Tavily search if `TAVILY_API_KEY` is set. `/health` and the
-  settings and ledger checks are free.
-- **Model use is counted.** Every model request is tallied per model and per
-  day from the usage the provider reports, with the cost where the provider
-  reports it. `personagent doctor` prints today and the last 7 days, and the
-  App view of the local page shows the same. The tally file is written in the
-  background, at most every 5 seconds and once more at shutdown. A request is
-  one model call, and one message usually leads to several; the App view also
-  splits today's requests by purpose. A forced stop, such as quitting the app on
-  Windows, can lose the counts of the last 5 seconds.
-- **Learning and memory.** The character's own learning decisions cost one
-  call each on `PROMOTE_JUDGE_MODEL`, at most `PROMOTE_JUDGE_BATCH` every
-  `PROMOTE_JUDGE_INTERVAL_S`. Memory consolidation costs one call per stretch
-  of a chat on `LLM_JUDGE_MODEL`, at most 16 per chat and
-  `MEMORY_CALLS_PER_DAY` (40) for all chats together each day.
-  `PROMOTE_JUDGE_ENABLED=false` and `MEMORY_CALLS_PER_DAY=0` turn them off.
-- **The scripts in `tools/`** differ. Some are free and some call a model.
-  The table in [tools.md](tools.md) says which.
-- **`personagent eval`** calls the model for every case, except in the
-  `memory` suite, which runs offline with scripted answers. The persona and
-  learning suites also need a second model as judge (`BENCH_JUDGE_MODEL`).
-- **Memory.** Past 256 namespaced (non-QQ) conversations, the least recently
-  active idle one is dropped from memory and loses its pending reactions.
-  Its unconsolidated messages are consolidated first, and its recent
-  messages stay in `runtime/recent.json` for 72 hours unless
-  `MEMORY_KEEP_RECENT=false`. Facts, events, core notes and ledgers stay. A
-  conversation in the middle of a request is never evicted. Long-term
-  memories are loaded from disk at startup and are not bounded by this cap.
-- **Disk.** The evidence log and candidate ledger in `runtime/` are
-  append-only and never truncated. `personagent doctor` flags either one past
-  50 MB (`LEDGER_EVIDENCE_WARN_BYTES`, `LEDGER_CANDIDATES_WARN_BYTES`). The
-  memory files stay small: `recent.json` keeps chats active in the last 72
-  hours, and `memory_trash.jsonl` keeps removed items for at most 30 days.
-  Before the first change of each day, `memory.json`, `core_memory.json` and
-  `episodes.json` are copied to a file of the same name ending in `.bak`,
-  and the first start of this version keeps the old memory file as
-  `memory.json.pre-v2`. After **Forget this chat** or a forget asked for in
-  chat, the `.bak` copies are written again from the current files and
-  `memory.json.pre-v2` loses what was forgotten, so no copy of the memory
-  files keeps it; a backup made earlier still does, and so does the page's
-  own chat (`runtime/desktop/browser-chat.json`) until **New chat** or
-  **Forget this page's chats**, except what a forget asked for in that chat
-  removed from it. Back up `runtime/`, because it holds
-  everything the bot has learned and remembers.
-- **Chat record.** Each chat's record in `runtime/log/` keeps its lines for
-  `MEMORY_LOG_DAYS` (30) days and at most 5,000 lines, and is pruned once a
-  day. It has no `.bak` copy, is never put in a backup, and every kind of
-  forgetting reaches it. A backup does hold `recent.json` and
-  `pending_reactions.json`, which keep recent chat text. Reviewing facts against it rides on consolidation
-  calls, and a quiet chat gets at most one review-only call a day, inside
-  `MEMORY_CALLS_PER_DAY`.
+<a id="files-in-the-home"></a>
+
+## Files in the personagent folder
+
+| File or folder | Holds | Private |
+|---|---|---|
+| `.env` | Settings and keys in plain text | Keys |
+| `persona.txt`, `persona.card.json` | The persona and the reply style | |
+| `data/` | Your own background notes, word filters and example dialogues | |
+| `platforms/` | Logins of the platforms, and the AstrBot that personagent runs | Logins |
+| `runtime/` | Memory, recent messages, what was learned from corrections, approvals; the chat record in `log/`, logs in `desktop/` | Conversations |
+| `stickers/` | Pictures collected from chats | Pictures |
+| `backups/` | Backups, not encrypted | Keys, logins, conversations |
+
+These files can be written by hand and apply after a restart:
+
+- **`persona.card.json`** holds nicknames that call the character, and two rules for its replies: `{"aliases": ["Lu"], "reply_style": {"emoji": true, "max_chars": 320}}`.
+- **`data/lorebook.<lang>.json`, `data/output_filter.<lang>.json` and `data/examples.<lang>.jsonl`** are the background notes, the word filters and the example dialogues. `<lang>` is `zh` for Chinese and `en` for every other language. Only filters are shipped, and a file of your own replaces them. A filter's `pattern` is a Python regular expression; the action `replace` exchanges the match, `reject` drops the whole reply. One example of each, in this order:
+
+  ```json
+  {"entries": [{"keywords": ["gym", "the cave"], "content": "The group calls the gym on Fifth Street the cave.", "priority": 100}]}
+  {"filters": [{"name": "no_em_dash", "pattern": "—", "action": "replace", "replacement": ", "}]}
+  {"context": ["alex: the most cursed way to make instant noodles"], "reply": "watching cooking crimes at midnight is a choice"}
+  ```
+- **A `[style]` block in `persona.txt`** changes how the character behaves in private chats:
+
+  ```text
+  [style]
+  length: medium
+  vent: ask
+  [/style]
+  ```
+
+  The first value is the default: `length` (`short`, `medium`, `long`), `vent`, when someone vents (`hold`, `ask`, `solve`), `recs`, when someone asks for a recommendation (`ask_back`, `offer`), `good_news` (`cheer`, `deadpan`), `particles`, filler words (`capped`, `free`, `none`), and `fatigue`, when it has had enough (`stock`, `own`).
+
+<a id="costs"></a>
+
+## Costs and backup
+
+- **Model requests.** One message usually takes one or two requests; quick decisions, learning and memory use the model too. **Settings > Model** and `personagent doctor` show the requests of today and of the last 7 days. How well the character talks depends mainly on the model.
+- **Checks.** `personagent doctor` and `/health/details` send a few small requests. On a free model they count toward its daily limit, which is 50 at OpenRouter.
+- **Spending less.** Set a low-cost `LLM_JUDGE_MODEL`, turn on `CHAT_ONLY_WHEN_CALLED` or lower `MEMORY_CALLS_PER_DAY`.
+- **Backup.** Stop personagent and copy the personagent folder, or save a backup in **Settings > Data**. A backup made on the page contains keys, logins and the latest messages of each chat, but not the full chat record (`runtime/log/`) or the logs.
 
 ## When the bot goes quiet
 
-The causes are listed with the most common first. When the local page runs
-the agent, [Activity](guide.md#activity) shows whether messages arrive
-and why it stayed quiet. On a server, read the service log, and use
-`personagent learned` for what it has learned.
+Run `personagent doctor` first; it names most causes and their remedy. Then check, in this order:
 
-If no chat platform is connected and you use only the local page or
-`personagent chat`, start with [Troubleshooting](guide.md#troubleshooting) in
-the user guide instead.
+| Symptom | Cause and remedy |
+|---|---|
+| Nothing arrives | The platform is not connected: see **Chat apps**, `direct.log` or `astrbot.log`. WeChat never delivers groups. A QQ bot receives only the group messages that mention it, unless the group's owner allows all |
+| A new chat gets a code, or a line that it is not approved yet | It waits for approval, at the top of **Chats** or in `personagent access` |
+| `personagent run` or the log shows `OFF:` | The key is missing (`LLM_API_KEY`), or replies are turned off (`AGENT_ENABLED`) |
+| No chat gets a reply, and the page shows **Paused** | Select **Start** |
+| The log says that the model refused the key or that the balance is used up | Correct the key or the balance at the model service. `LLM_FALLBACK_MODEL` covers short failures |
+| It answers in private but not in a group | The line in the group under **Chats** gives the reason. Usually it was not addressed, the group is not in `ACCESS_GROUPS`, or it is muted (`ACCESS_PAUSED_GROUPS`) |
+| It rarely joins in at night | From 02:00 to 07:00 on its clock it mostly speaks only when addressed. Check `PERSONA_TZ_OFFSET_HOURS` |
+| Messages sent during a restart get no reply | Group messages older than 10 minutes are read, not answered |
+| AstrBot's own model answers | The plugin did not reach personagent; AstrBot's log states why. `403`: the tokens differ or the clocks are more than five minutes apart. `refusing unsafe personagent_url`: use the address of the same computer, or HTTPS. `timed out`: raise `timeout_s` above three times `LLM_TIMEOUT_S`, because a message may first wait for the one before it |
+| Mentions through NapCat are not noticed | `QQ_BOT_ID` is missing or wrong |
+| What it learned is gone | Another persona was chosen or `PERSONA_VERSION` changed, or `CONNECTOR_QQ_PLATFORMS` is missing for NapCat |
+| personagent does not start | It prints the reason: a taken port, a damaged memory file and the copy to restore, a second personagent on the same folder, or setting names from before 1.0, which `personagent doctor --fix` renames |
 
-1. **Nothing reaches it.** On the local page, check that the platform is
-   listed as connected, and read `runtime/desktop/direct.log` or
-   `astrbot.log`. The QQ official bot must be in the group, and QQ decides
-   which group messages it receives. A personal WeChat bot never receives
-   groups. In an AstrBot you run, fill in the plugin's `groups` (and
-   `dm_users` for DMs), and for NapCat take `aiocqhttp` out of
-   `excluded_platforms`. The Satori and Matrix connectors have their own
-   allowlists in their `.env`. See their READMEs. In this case the chat
-   never appears in Activity.
-2. **The agent is off.** The `agent:` line of the `personagent run` banner
-   reads `OFF:`, followed by the reason and the fix. With no `LLM_API_KEY`,
-   add a key on the local page (or set `LLM_API_KEY`) and restart. With
-   `AGENT_ENABLED=false`, set it to `true` in `<home>/.env` and restart. Until
-   then every event gets `owned: false`, and the first one logs a single
-   ERROR line with the same advice.
-3. **AstrBot's own model answers instead.** The plugin fell back because the
-   request failed, personagent turned the message away (item 5), or the
-   agent is off (item 2). AstrBot's log shows `refusing unsafe
-   personagent_url`, `agent refused the request (403): <message>` (or another
-   status, see the table below), or `timed out waiting for the agent`.
-   `timeout_s` must cover the debounce and the turn's model calls, and also
-   the turn that was thinking when the message arrived. A turn's model calls
-   share 1.5 × `LLM_TIMEOUT_S`, in a group and in a DM alike, so keep
-   3 × `LLM_TIMEOUT_S` under it. Its default (420) covers the agent's
-   default (3 × 120 = 360 s). Raise it when you raise `LLM_TIMEOUT_S`.
-4. **It was not called.** In a group it answers its name (`PERSONA_NAME`) or
-   an @. Otherwise it waits for enough conversation (`CHAT_TRIGGER_COUNT`, 30
-   messages by default) and may still pass. From 02:00 to 07:00 in its time
-   zone, it mostly stays out of chats it was not called into. The time zone
-   is `PERSONA_TZ_OFFSET_HOURS`. Left blank, it is UTC+8 when `AGENT_LANG` is
-   `zh` or `zh-TW` and this machine's offset otherwise. A group message that
-   arrives more than 10 minutes after it was sent, within two minutes of its
-   platform's first message since the start, is a backlog: it is kept as
-   context and not answered, and the service log says so. Activity shows the reason for each
-   recent turn. To watch the same decision offline, run
-   `personagent chat --trigger 4`.
-5. **personagent's allowlists.** `ACCESS_GROUPS` and `ACCESS_DM_USERS` apply
-   on every path, and a bare-id QQ DM also needs the admin or an entry. A
-   message they turn away goes back unclaimed, so through AstrBot its own
-   model may answer it. personagent logs each refused conversation once, at
-   INFO, with the setting that refused it. On a platform listed in
-   `ACCESS_APPROVAL_PLATFORMS`, a chat in neither list waits for approval
-   instead: `personagent access` lists it, and the log says "waiting for the
-   admin's approval".
-6. **The model call fails.** A rejected key (401 or 403) or an empty balance
-   (402 or an exhausted quota) logs one ERROR line naming the provider host
-   and the setting to fix. Run `personagent doctor`. It sends a few tiny
-   requests (see [Costs](#costs)) and shows each status, which also catches a
-   wrong `LLM_BASE_URL` or `LLM_MODEL`. When the main model times out or the
-   connection drops and `LLM_FALLBACK_MODEL` names a different model, the
-   call moves to the fallback at once, so the turn is still answered within
-   its time budget. An error that a provider sends inside a normal response,
-   such as OpenRouter's upstream failures, is handled like the matching HTTP
-   error. While the model is down, the persona sends a short in-character
-   excuse when it is called, at most once per conversation every five
-   minutes; Activity shows the turn as "the model did not answer".
-7. **A misspelled setting.** The startup log and `personagent doctor` list every key that
-   `.env.example` does not know, and any value that starts with `#`.
-8. **A BOM on `.env`.** The first setting's name carries the BOM and never
-   reaches the process. Startup
-   and `personagent doctor` report it. Re-save the file as UTF-8 without a
-   BOM.
-9. **`QQ_BOT_ID` unset or wrong with NapCat.** Through AstrBot, @-mentions
-   still work, but the missed-mention sweep matches on it. On the direct
-   OneBot ingress an @-mention is never recognised. The bot starts cleanly,
-   logs nothing, and never answers one. `personagent doctor` warns when
-   `QQ_BOT_ID` is empty and other QQ settings are set. The official QQ bot
-   does not use it.
-10. **It answers, but has forgotten what it learned.** Either NapCat QQ is
-    arriving without `CONNECTOR_QQ_PLATFORMS=aiocqhttp`, or `PERSONA_NAME` or
-    `PERSONA_VERSION` changed, which starts a new character. The log warns
-    when the old character's promoted material is refused as a whole. Editing
-    `persona.txt`, including in the page's Persona box, does not start a new
-    character. Its revisions under one `PERSONA_VERSION` share a learning
-    scope (`runtime/persona_lineage.json`). To fold in rows learned under a
-    persona hash the lineage does not list, run
-    `personagent learned lineage adopt <hash>`, then
-    `personagent learned rebuild`. The hash is in the candidate's scope in
-    `personagent learned show <id>`. Moving `AGENT_LANG` between Chinese and any
-    other language also switches to the other learned files in `runtime/`.
-
-If none of these is the cause,
-[open an issue](https://github.com/wangkant/personagent/issues/new/choose):
-"Bug report" when something does not work, "Question" when you are not sure
-it is a bug. Include the output of `personagent doctor`, and check it for
-keys and account ids before you paste it.
-
-Errors from `/v1/events` are listed below. The AstrBot plugin logs the
-message, and `code` is the stable field a client can branch on.
-
-| Status | `code` | Message in AstrBot's log | Cause |
-|---|---|---|---|
-| 403 | `unauthenticated` | authentication required | no `CONNECTOR_TOKEN`, and the caller is not on this machine |
-| 403 | `non_local_request` | no credential is configured; only local requests accepted | no `CONNECTOR_TOKEN`, and the request came through a browser, a proxy or another host name |
-| 403 | `invalid_envelope` | invalid request envelope: … | missing or wrong token, headers or signature, clocks over 5 min apart, a reused nonce, or a full replay guard (`connector replay guard full` in the agent's log) |
-| 403 | `stale_event` | stale or invalid sent_at | `sent_at` differs from now by more than `CONNECTOR_MAX_EVENT_AGE_S` (24 h), including future or millisecond timestamps |
-| 400 | `invalid_schema` | invalid event schema: … | a required field is missing: `platform`, `conversation_type`, `sender_id`, `message_id`, `sent_at`, and `conversation_id` for groups |
-| 400 | `client_disconnected` | client disconnected | the caller hung up while sending |
-| 408 | `body_timeout` | request body not received in time | the body took more than 30 s to arrive |
-| 413 | `body_too_large` | request body too large | over `SERVER_MAX_BODY_BYTES` (8 MB), usually an inline image |
-| 429 | `capacity_exceeded` | webhook capacity exceeded | over `CONNECTOR_MAX_INFLIGHT` turns in flight; retry after 3 s |
-
-## Legacy: the direct OneBot ingress
-
-NapCat's webhook can still post events to `POST /v1/onebot`, and personagent
-replies through `QQ_ONEBOT_URL`. This route is deprecated and stays through
-1.x. Use the official QQ bot connection instead, or NapCat through AstrBot
-with `CONNECTOR_QQ_PLATFORMS=aiocqhttp`. The route warns once at first use
-and marks every response `Deprecation: true`.
-
-To move to NapCat through AstrBot, add OneBot v11 (NapCat) on the local page,
-or run `personagent connect astrbot <AstrBot data dir> --qq` for your own
-AstrBot and fill in the allowlists. Point NapCat's WebSocket client at it,
-and turn off NapCat's HTTP client (keep its HTTP server). Memory and learning
-carry over, because `CONNECTOR_QQ_PLATFORMS` keeps the ids.
-
-If you still run the legacy route:
-
-- Set up both directions as
-  [NapCat's documentation](https://napneko.github.io/) describes. You need an **HTTP server** at
-  `QQ_ONEBOT_URL` for sending, and an **HTTP client** posting to
-  `http://127.0.0.1:8080/v1/onebot` (`SERVER_HOST`, `SERVER_PORT`).
-  `QQ_ONEBOT_URL` is blank by default, so write it in `.env`. Without it the
-  bot receives but never replies. Preflight and `personagent doctor` warn
-  when this route looks configured (`QQ_BOT_ID` or `QQ_ONEBOT_SECRET` set,
-  `CONNECTOR_QQ_PLATFORMS` empty) and `QQ_ONEBOT_URL` is blank.
-- If NapCat is on another machine, set `QQ_ONEBOT_SECRET` to the HTTP
-  client's `secret`. Otherwise anyone who can reach the port can forge
-  events. Bodies must then carry `x-signature: sha1=<hex>` (403
-  `bad_signature`), and events timestamped more than five minutes off get
-  403 `stale_event`. Without the secret, the route answers only programs on
-  this host, and on a network bind it is off (403 `onebot_disabled`).
-- With AstrBot on the same account, keep `aiocqhttp` in
-  `excluded_platforms`, or every message arrives twice.
-
-Check sending with `curl http://127.0.0.1:3000/get_login_info`. Check
-receiving by watching personagent's log while you message the bot in a group.
+If none of these applies, [open an issue](https://github.com/wangkant/personagent/issues/new/choose) with the output of `personagent doctor`. Remove keys and account IDs first.

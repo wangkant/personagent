@@ -1,6 +1,6 @@
 # Connector SDK
 
-English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
+English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português (Brasil)](README.pt-BR.md) | [Русский](README.ru.md)
 
 `personagent_connector.py` is the client side of the
 [connector protocol](../../docs/connectors.md) in one file. It signs each
@@ -11,9 +11,11 @@ your connector and `pip install httpx`. It is not published as a package.
 ## Example
 
 This program is a complete connector for a stand-in platform, the terminal:
-each line you type reaches the character as a direct message, and its
-replies are printed. Start the agent with `personagent run --port 8080`,
-then run the program from the folder that holds `personagent_connector.py`.
+each line you type reaches the character as a private message, and its
+replies are printed. Start personagent with `personagent up`, or
+`personagent run` for the character alone, then run the program from the
+folder that holds `personagent_connector.py`. The port is `SERVER_PORT` in
+personagent's `.env`.
 
 ```python
 import asyncio
@@ -23,7 +25,7 @@ import uuid
 from personagent_connector import Connector
 
 BASE_URL = "http://127.0.0.1:8080"
-TOKEN = ""  # the agent's CONNECTOR_TOKEN; blank works only on the same machine
+TOKEN = ""  # CONNECTOR_TOKEN from .env in the personagent folder; blank only while it is blank there
 
 
 def show(item: dict) -> None:
@@ -35,8 +37,8 @@ def show(item: dict) -> None:
 
 
 async def deliver(delivery: dict) -> tuple[str, int]:
-    # An outbox delivery: a message nobody asked for. A real connector reaches
-    # the conversation through delivery["reply_handle"].
+    # An outbox delivery: a message the character sends on its own. A real
+    # connector reaches the conversation through delivery["reply_handle"].
     for item in delivery["items"]:
         show(item)
     return "sent", len(delivery["items"])
@@ -59,7 +61,6 @@ async def chat(conn: Connector) -> None:
             "message_id": uuid.uuid4().hex,
             "sent_at": int(time.time()),
             "addressed": True,
-            "text": text,
             "segments": [{"type": "text", "text": text}],
             "reply_handle": "me",
             "capabilities": ["outbox"],
@@ -67,7 +68,7 @@ async def chat(conn: Connector) -> None:
         for item in answer["replies"]:
             show(item)
         if not answer["owned"]:
-            print("(the agent did not take this message)")
+            print("(personagent did not take this message)")
 
 
 async def main() -> None:
@@ -94,8 +95,12 @@ delivery as `expired` when its time ran out before `deliver` was called.
 
 ## Errors
 
+`send_event` hands over the events of one chat in the order of the calls.
+While personagent cannot be reached, as during a restart, it sends an event
+again for up to ten minutes (`resend_s`).
+
 `send_event` raises `httpx.HTTPStatusError` for an error status.
-`error_code(exc.response)` returns the agent's stable `code`, such as
+`error_code(exc.response)` returns personagent's stable `code`, such as
 `invalid_schema` or `invalid_envelope`; the
 [error table](../../docs/connectors.md#errors) explains each one.
 `run_outbox` never raises for a refused pull. It logs the status and the

@@ -1,12 +1,12 @@
 # コネクター SDK
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · 日本語 · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português (Brasil)](README.pt-BR.md) | [Русский](README.ru.md)
 
-`personagent_connector.py` は、[コネクタープロトコル](../../docs/connectors.ja.md)のクライアント側を 1 ファイルにまとめたものです。各リクエストに署名し、安全でないベース URL を拒否し、配信を最大 1 回に保ちつつ ack を返すアウトボックスのループを実行します。必要なのは `httpx` だけです。このファイルをコネクターの隣にコピーし、`pip install httpx` を実行してください。パッケージとしては公開していません。
+`personagent_connector.py` は、[コネクタープロトコル](../../docs/connectors.ja.md)のクライアント側を 1 つのファイルにまとめたものです。各リクエストに署名し、安全でないベース URL を拒否します。アウトボックスのループは、各配信を 2 回以上送信することはなく、結果を報告します。必要なのは `httpx` だけです。ファイルをコネクターと同じ場所にコピーし、`pip install httpx` を実行してください。パッケージとしては公開していません。
 
 ## 例
 
-このプログラムは、端末を代わりのプラットフォームとする完全なコネクターです。入力した各行が DM としてキャラクターに届き、その返信が表示されます。まず `personagent run --port 8080` でエージェントを起動し、`personagent_connector.py` のあるフォルダーでこのプログラムを実行してください。
+次のプログラムは、ターミナルをプラットフォームに見立てた、そのまま動作するコネクターです。入力した各行が DM としてキャラクターに届き、返信が表示されます。`personagent up`、またはキャラクターのみを動かす `personagent run` で personagent を起動してから、`personagent_connector.py` のあるフォルダーでこのプログラムを実行してください。ポートは、personagent の `.env` の `SERVER_PORT` です。
 
 ```python
 import asyncio
@@ -16,11 +16,11 @@ import uuid
 from personagent_connector import Connector
 
 BASE_URL = "http://127.0.0.1:8080"
-TOKEN = ""  # the agent's CONNECTOR_TOKEN; blank works only on the same machine
+TOKEN = ""  # personagent フォルダーの .env にある CONNECTOR_TOKEN。空欄にするのは .env でも空欄の場合のみ
 
 
 def show(item: dict) -> None:
-    # A real connector sends each item to the platform as one message.
+    # 実際のコネクターは、各項目を 1 件のメッセージとしてプラットフォームに送信します。
     if item.get("type") == "text":
         print("character:", item["text"])
     else:
@@ -28,8 +28,8 @@ def show(item: dict) -> None:
 
 
 async def deliver(delivery: dict) -> tuple[str, int]:
-    # An outbox delivery: a message nobody asked for. A real connector reaches
-    # the conversation through delivery["reply_handle"].
+    # アウトボックスの配信：キャラクターが自分から送信するメッセージ。実際の
+    # コネクターは delivery["reply_handle"] でチャットを特定します。
     for item in delivery["items"]:
         show(item)
     return "sent", len(delivery["items"])
@@ -52,7 +52,6 @@ async def chat(conn: Connector) -> None:
             "message_id": uuid.uuid4().hex,
             "sent_at": int(time.time()),
             "addressed": True,
-            "text": text,
             "segments": [{"type": "text", "text": text}],
             "reply_handle": "me",
             "capabilities": ["outbox"],
@@ -60,7 +59,7 @@ async def chat(conn: Connector) -> None:
         for item in answer["replies"]:
             show(item)
         if not answer["owned"]:
-            print("(the agent did not take this message)")
+            print("(personagent did not take this message)")
 
 
 async def main() -> None:
@@ -79,8 +78,10 @@ except KeyboardInterrupt:
     pass
 ```
 
-`deliver` は `(status, sent_items)` を返します。status はプロトコルの ack の表と同じく `sent`、`partial`、`failed`、`refused`、`unsupported` のいずれかです。一部の項目だけ送れたときは `("partial", n)` を返してください。ループは各配信の ack を次の取得で返し、同じ配信を 2 度送ることはありません。`deliver` を呼ぶ前に期限が切れた配信は `expired` として報告します。
+`deliver` は `(status, sent_items)` を返します。status は、プロトコルの結果の表と同じ `sent`、`partial`、`failed`、`refused`、`unsupported` のいずれかです。一部の項目だけを送信できた場合は、`("partial", n)` を返してください。ループは、各配信の結果を次の取得のときに報告し、同じ配信を 2 回送信することはありません。`deliver` を呼び出す前に期限が切れた配信は、`expired` として報告します。
 
 ## エラー
 
-`send_event` はエラーのステータスに対して `httpx.HTTPStatusError` を送出します。`error_code(exc.response)` は、`invalid_schema` や `invalid_envelope` のようなエージェントの変わらない `code` を返します。各コードの意味は[エラーの表](../../docs/connectors.ja.md#エラー)にあります。`run_outbox` は取得が拒否されても例外を送出しません。ステータスとコードをログに残し、最長 1 分まで少しずつ延ばした間隔で再試行します。`404` の後は 10 分待ちます。
+`send_event` は、1 つのチャットのイベントを呼び出された順序で送信します。再起動中など、personagent に接続できない間は、最長 10 分間イベントを再送します（`resend_s`）。
+
+`send_event` は、エラーのステータスに対して `httpx.HTTPStatusError` を送出します。`error_code(exc.response)` は、`invalid_schema` や `invalid_envelope` など、personagent の変わらない `code` を返します。それぞれの意味は、[エラーの表](../../docs/connectors.ja.md#エラー)を参照してください。`run_outbox` は、取得が拒否されても例外を送出しません。ステータスとコードをログに記録し、間隔を最長 1 分まで延ばしながら再試行します。`404` の後は 10 分待ちます。

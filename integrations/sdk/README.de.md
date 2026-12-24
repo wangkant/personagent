@@ -1,12 +1,12 @@
 # Konnektor-SDK
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · Deutsch · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | Deutsch | [Português (Brasil)](README.pt-BR.md) | [Русский](README.ru.md)
 
-`personagent_connector.py` ist die Client-Seite des [Konnektor-Protokolls](../../docs/connectors.de.md) in einer Datei. Es signiert jede Anfrage, lehnt eine unsichere Basis-URL ab und führt die Outbox-Schleife mit höchstens einmaliger Zustellung und Acks aus. Es benötigt nur `httpx`: Kopieren Sie die Datei neben Ihren Konnektor und führen Sie `pip install httpx` aus. Als Paket wird es nicht veröffentlicht.
+`personagent_connector.py` ist die Client-Seite des [Konnektor-Protokolls](../../docs/connectors.de.md) in einer einzigen Datei. Sie signiert jede Anfrage, lehnt eine unsichere Basis-URL ab, fragt die Outbox ab, stellt jede Nachricht höchstens einmal zu und bestätigt sie. Erforderlich ist nur `httpx`: Kopieren Sie die Datei neben Ihren Konnektor und führen Sie `pip install httpx` aus. Als Paket wird sie nicht veröffentlicht.
 
 ## Beispiel
 
-Dieses Programm ist ein vollständiger Konnektor für eine Ersatzplattform, das Terminal: Jede eingegebene Zeile erreicht die Figur als Direktnachricht, und ihre Antworten werden ausgegeben. Starten Sie den Agenten mit `personagent run --port 8080` und führen Sie das Programm dann in dem Ordner aus, der `personagent_connector.py` enthält.
+Dieses Programm ist ein vollständiger Konnektor; als Plattform dient das Terminal: Jede eingegebene Zeile erreicht die Figur als private Nachricht, und ihre Antworten werden ausgegeben. Starten Sie personagent mit `personagent up` oder, nur für die Figur, mit `personagent run`, und führen Sie das Programm dann in dem Ordner aus, der `personagent_connector.py` enthält. Den Port gibt `SERVER_PORT` in der `.env` von personagent an.
 
 ```python
 import asyncio
@@ -16,11 +16,11 @@ import uuid
 from personagent_connector import Connector
 
 BASE_URL = "http://127.0.0.1:8080"
-TOKEN = ""  # the agent's CONNECTOR_TOKEN; blank works only on the same machine
+TOKEN = ""  # CONNECTOR_TOKEN aus .env im personagent-Ordner; nur leer, wenn es auch dort leer ist
 
 
 def show(item: dict) -> None:
-    # A real connector sends each item to the platform as one message.
+    # Ein echter Konnektor sendet jedes Element als eigene Nachricht an die Plattform.
     if item.get("type") == "text":
         print("character:", item["text"])
     else:
@@ -28,8 +28,8 @@ def show(item: dict) -> None:
 
 
 async def deliver(delivery: dict) -> tuple[str, int]:
-    # An outbox delivery: a message nobody asked for. A real connector reaches
-    # the conversation through delivery["reply_handle"].
+    # Eine Zustellung aus der Outbox: eine Nachricht, die die Figur von sich aus sendet.
+    # Ein echter Konnektor findet den Chat über delivery["reply_handle"].
     for item in delivery["items"]:
         show(item)
     return "sent", len(delivery["items"])
@@ -52,7 +52,6 @@ async def chat(conn: Connector) -> None:
             "message_id": uuid.uuid4().hex,
             "sent_at": int(time.time()),
             "addressed": True,
-            "text": text,
             "segments": [{"type": "text", "text": text}],
             "reply_handle": "me",
             "capabilities": ["outbox"],
@@ -60,7 +59,7 @@ async def chat(conn: Connector) -> None:
         for item in answer["replies"]:
             show(item)
         if not answer["owned"]:
-            print("(the agent did not take this message)")
+            print("(personagent did not take this message)")
 
 
 async def main() -> None:
@@ -79,8 +78,10 @@ except KeyboardInterrupt:
     pass
 ```
 
-`deliver` gibt `(status, sent_items)` zurück; status ist `sent`, `partial`, `failed`, `refused` oder `unsupported`, wie in der Ack-Tabelle des Protokolls. Wenn nur einige Einträge hinausgingen, geben Sie `("partial", n)` zurück. Die Schleife bestätigt jede Zustellung bei der nächsten Abfrage, sendet keine zweimal und meldet eine Zustellung als `expired`, deren Frist abgelaufen war, bevor `deliver` aufgerufen wurde.
+`deliver` gibt `(status, sent_items)` zurück; status ist `sent`, `partial`, `failed`, `refused` oder `unsupported`, wie in der Tabelle der Bestätigungen im Protokoll. Wurden nur einige Elemente gesendet, geben Sie `("partial", n)` zurück. `run_outbox` bestätigt jede Zustellung bei der nächsten Abfrage, sendet keine zweimal und meldet eine Zustellung als `expired`, wenn ihre Frist vor dem Aufruf von `deliver` abgelaufen ist.
 
 ## Fehler
 
-`send_event` löst bei einem Fehlerstatus `httpx.HTTPStatusError` aus. `error_code(exc.response)` liefert den stabilen `code` des Agenten, etwa `invalid_schema` oder `invalid_envelope`; die [Fehlertabelle](../../docs/connectors.de.md#fehler) erklärt jeden davon. `run_outbox` löst bei einer abgewiesenen Abfrage nie eine Ausnahme aus: Es protokolliert Status und Code und versucht es mit wachsender Pause von bis zu einer Minute erneut; nach einem `404` wartet es zehn Minuten.
+`send_event` übergibt die Ereignisse eines Chats in der Reihenfolge der Aufrufe. Solange personagent nicht erreichbar ist, etwa während eines Neustarts, sendet es ein Ereignis bis zu zehn Minuten lang erneut (`resend_s`).
+
+`send_event` löst bei einem Fehlerstatus `httpx.HTTPStatusError` aus. `error_code(exc.response)` gibt den gleichbleibenden `code` von personagent zurück, etwa `invalid_schema` oder `invalid_envelope`; die [Fehlertabelle](../../docs/connectors.de.md#fehler) erklärt jeden davon. `run_outbox` löst bei einer abgelehnten Abfrage nie eine Ausnahme aus. Es protokolliert den Status und den Code und versucht es erneut, wobei die Pausen bis auf eine Minute anwachsen; nach einem `404` wartet es zehn Minuten.

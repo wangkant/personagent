@@ -1,12 +1,12 @@
 # SDK для коннекторов
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (Brasil)](README.pt-BR.md) · Русский
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português (Brasil)](README.pt-BR.md) | Русский
 
-`personagent_connector.py` — клиентская сторона [протокола коннекторов](../../docs/connectors.ru.md) в одном файле. Он подписывает каждый запрос, отказывается работать с небезопасным базовым URL и выполняет цикл исходящей очереди с доставкой не более одного раза и подтверждениями. Ему нужен только `httpx`: скопируйте файл рядом со своим коннектором и выполните `pip install httpx`. Пакетом он не публикуется.
+`personagent_connector.py` — это клиентская сторона [протокола коннекторов](../../docs/connectors.ru.md) в одном файле. Он подписывает каждый запрос, отклоняет небезопасный базовый URL и выполняет цикл исходящей очереди с доставкой не более одного раза и подтверждениями. Ему нужен только `httpx`: скопируйте файл в папку своего коннектора и выполните `pip install httpx`. В виде пакета он не публикуется.
 
 ## Пример
 
-Эта программа — полный коннектор для платформы-заменителя, терминала: каждая введённая строка доходит до персонажа как личное сообщение, а его ответы выводятся на экран. Запустите агент командой `personagent run --port 8080`, затем запустите программу из папки, где лежит `personagent_connector.py`.
+Эта программа — полный коннектор, в котором платформу заменяет терминал: каждая введённая строка поступает персонажу как личное сообщение, а его ответы выводятся на экран. Запустите personagent командой `personagent up` или, если нужен только персонаж, `personagent run`, а затем запустите программу из папки, в которой лежит `personagent_connector.py`. Порт задаёт `SERVER_PORT` в `.env` personagent.
 
 ```python
 import asyncio
@@ -16,11 +16,11 @@ import uuid
 from personagent_connector import Connector
 
 BASE_URL = "http://127.0.0.1:8080"
-TOKEN = ""  # the agent's CONNECTOR_TOKEN; blank works only on the same machine
+TOKEN = ""  # CONNECTOR_TOKEN из .env в папке personagent; пусто, только если он пуст и там
 
 
 def show(item: dict) -> None:
-    # A real connector sends each item to the platform as one message.
+    # Настоящий коннектор отправляет каждый элемент на платформу отдельным сообщением.
     if item.get("type") == "text":
         print("character:", item["text"])
     else:
@@ -28,8 +28,8 @@ def show(item: dict) -> None:
 
 
 async def deliver(delivery: dict) -> tuple[str, int]:
-    # An outbox delivery: a message nobody asked for. A real connector reaches
-    # the conversation through delivery["reply_handle"].
+    # Доставка из исходящей очереди: сообщение, которое персонаж отправляет по своей
+    # инициативе. Настоящий коннектор находит чат по delivery["reply_handle"].
     for item in delivery["items"]:
         show(item)
     return "sent", len(delivery["items"])
@@ -52,7 +52,6 @@ async def chat(conn: Connector) -> None:
             "message_id": uuid.uuid4().hex,
             "sent_at": int(time.time()),
             "addressed": True,
-            "text": text,
             "segments": [{"type": "text", "text": text}],
             "reply_handle": "me",
             "capabilities": ["outbox"],
@@ -60,7 +59,7 @@ async def chat(conn: Connector) -> None:
         for item in answer["replies"]:
             show(item)
         if not answer["owned"]:
-            print("(the agent did not take this message)")
+            print("(personagent did not take this message)")
 
 
 async def main() -> None:
@@ -79,8 +78,10 @@ except KeyboardInterrupt:
     pass
 ```
 
-`deliver` возвращает `(status, sent_items)`, где status — `sent`, `partial`, `failed`, `refused` или `unsupported`, как в таблице подтверждений протокола. Если ушла только часть элементов, верните `("partial", n)`. Цикл подтверждает каждую доставку при следующем опросе, ни одну не отправляет дважды и сообщает как `expired` доставку, срок которой истёк до вызова `deliver`.
+`deliver` возвращает `(status, sent_items)`, где status равен `sent`, `partial`, `failed`, `refused` или `unsupported`, как в таблице подтверждений протокола. Если отправлена только часть элементов, верните `("partial", n)`. Цикл подтверждает каждую доставку при следующем запросе, ни одну не отправляет дважды и сообщает о доставке как `expired`, если её срок истёк до вызова `deliver`.
 
 ## Ошибки
 
-`send_event` выбрасывает `httpx.HTTPStatusError` при статусе ошибки. `error_code(exc.response)` возвращает стабильный `code` агента, например `invalid_schema` или `invalid_envelope`; каждый из них объяснён в [таблице ошибок](../../docs/connectors.ru.md#ошибки). `run_outbox` никогда не выбрасывает исключение из-за отклонённого опроса: он записывает в журнал статус и код и повторяет попытку с растущей паузой до одной минуты; после `404` он ждёт десять минут.
+`send_event` передаёт события одного чата в порядке вызовов. Пока personagent недоступен, например во время перезапуска, событие отправляется повторно в течение не более десяти минут (`resend_s`).
+
+При коде ошибки `send_event` вызывает исключение `httpx.HTTPStatusError`. `error_code(exc.response)` возвращает постоянный `code` personagent, например `invalid_schema` или `invalid_envelope`; каждый из них объяснён в [таблице ошибок](../../docs/connectors.ru.md#ошибки). `run_outbox` никогда не вызывает исключение из-за отклонённого запроса: он записывает в журнал код HTTP и `code` и повторяет попытку с растущей паузой, не превышающей одной минуты; после `404` он ждёт десять минут.

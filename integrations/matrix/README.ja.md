@@ -1,54 +1,53 @@
 # Matrix コネクター
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · 日本語 · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語 | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português (Brasil)](README.pt-BR.md) | [Русский](README.ru.md)
 
+このコネクターは、[personagent](https://github.com/wangkant/personagent) を Matrix のルームに接続します。[mautrix ブリッジ](https://docs.mau.fi/bridges/)を介して、WhatsApp、Signal、Messenger、Instagram、Google Messages などのネットワークにも接続できます。ブリッジはサードパーティのソフトウェアで、自分で管理するホームサーバー上で、自分で運用します。personagent のページから連携するプラットフォームには、ブリッジは必要ありません。
 
-このコネクターは [personagent](https://github.com/wangkant/personagent) を Matrix のルームに、さらに [mautrix ブリッジ](https://docs.mau.fi/bridges/)を通じて WhatsApp、Signal、Messenger、Instagram、Google Messages などのネットワークに置きます。ブリッジはサードパーティのソフトウェアで、自分で管理するホームサーバー上で運用します。personagent がローカルページから接続するプラットフォームには必要ありません。
+personagent は、このコネクターを使わずに Matrix に直接接続することもできます。ページの **チャットアプリ** または `personagent connect matrix` で、ホームサーバーのアドレス、ボットのアカウントのパスワードまたはアクセストークン、自分の Matrix ID を入力します。この組み込みの接続では、エンドツーエンド暗号化を使わないルームだけを読み、その Matrix ID から招待したルームにだけ参加します。暗号化されたルームを読む場合、ブリッジのポータルや他の人に招待されたルームで返信する場合、または返信するルームと相手を許可リストで指定する場合は、このコネクターを使用してください。
 
-personagent はこのコネクターを使わずに Matrix に直接接続することもできます。ローカルページの「プラットフォーム連携」画面、または `personagent connect matrix` で、ホームサーバーのアドレス、ボットアカウントのアクセストークン、ご自身の Matrix ID を入力します。この組み込みの連携はエンドツーエンド暗号化のないルームだけを読み、その Matrix ID から招待したルームにだけ参加します。ボットが暗号化されたルームを読む必要がある場合、ブリッジのポータルや他の人に招待されたルームで返信する必要がある場合、またはルームと人を許可リストで指定したい場合は、代わりにこのコネクターを使ってください。
+コネクターは、[matrix-nio](https://github.com/matrix-nio/matrix-nio) を使用した小さな独立したプロセスです。matrix-nio は、libolm なしでエンドツーエンド暗号化に対応しています。コネクターは通常の Matrix ユーザーとしてホームサーバーにログインし、許可されたルームの各メッセージを共通形式のイベントとして personagent の `POST /v1/events` に転送し（[docs/connectors.md](../../docs/connectors.ja.md)）、返信をルームに投稿します。アウトボックスもポーリングするため、先に話しかけるメッセージ、確認の質問、失敗を伝えるメッセージも Matrix に届きます。
 
-コネクターは [matrix-nio](https://github.com/matrix-nio/matrix-nio) で作られた小さな独立プロセスで、libolm なしでエンドツーエンド暗号化に対応します。普通の Matrix ユーザーとしてホームサーバーにログインし、許可されたルームの各メッセージをプラットフォーム中立のイベントとしてエージェントの `POST /v1/events` に転送し（[docs/connectors.md](../../docs/connectors.ja.md)）、エージェントの返信をルームに投稿します。エージェントのアウトボックスもポーリングするので、予定された話しかけ、追加の質問、言い訳も Matrix に届きます。
+## 機能
 
-## 何をするか
+受信（許可されたルームのメッセージごと）：
 
-受信時、許可されたルームの各メッセージについて：
+- イベントのプラットフォームは `matrix` で、元の Matrix ID を使用します。personagent には `matrix:@alex:example.org` や `matrix:!room:example.org` として保存されます。
+- ボットの `m.direct` に含まれるルームと、ボットと `MATRIX_IGNORE_USERS` のユーザーを除くメンバーが 1 人だけのルームは、DM として扱います。DM は相手ごと、グループはルームごとに区別します。`MATRIX_GROUPS` に ID で登録したルームは、常にグループです。
+- メッセージがボットへのメンションまたは返信である場合と、ボットのメッセージのスレッドにある場合、`addressed` は true です。メンションは `m.mentions` で判定します。`m.mentions` を送信しない古いクライアントでは、本文中のピルまたはボットのユーザー ID で判定します。
+- 返信には、引用されたメッセージの送信者とテキストが付きます。コネクターは最近のイベントのキャッシュを使用するか、親のイベントを取得します。古いクライアントが先頭に付ける引用（`> <@alex:example.org> ...`）は取り除くため、他の人の言葉が送信者の言葉として読まれることはありません。
+- 4 MB までの画像とスタンプはダウンロードし、暗号化されたルームでは復号して、バイト列で personagent に送信します。音声メッセージ、動画、ファイル、ダウンロードできない画像は `media` セグメントとして送信し、ファイルには名前を付けます。暗号化されていないルームの 4 MB を超える画像については、代わりにホームサーバーのプレビューを送信します。
+- 1 つのルームのメッセージは、送信された順序で personagent に届きます。画像の後のメッセージは、画像のダウンロードが完了するまで待ちます。personagent は複数の返信を同時に処理できます。
+- 時刻には、ホームサーバーの `origin_server_ts` を使用します。
+- ボット自身のメッセージ、`m.notice` のメッセージ（ボットが送信する種類）、編集、リアクション、`MATRIX_IGNORE_USERS` のメッセージ、起動時の最初の同期で返される過去のメッセージ、`MATRIX_MAX_EVENT_AGE_S` より古いメッセージ（ブリッジが新しいルームに追加する履歴など）は無視します。
 
-- イベントはプラットフォーム `matrix` と生の Matrix ID を使うので、エージェントは `matrix:@alex:example.org` と `matrix:!room:example.org` を保存します。
-- ボットの `m.direct` に載っているルーム、またはボットと `MATRIX_IGNORE_USERS` のユーザーを除いてメンバーがちょうど 1 人のルームはダイレクトチャットとして扱います。ダイレクトチャットは人ごと、グループはルームごとに区別します。`MATRIX_GROUPS` に ID で書いたルームは常にグループです。
-- メッセージがボットをメンションするかボットのメッセージに返信すると、`addressed` は true です。メンションとは `m.mentions`、または `m.mentions` を送れない古いクライアントからのピルやテキスト内のボットのユーザー ID です。
-- 返信には引用されたメッセージの送信者とテキストが付きます。コネクターは最近のイベントのキャッシュから取るか、親イベントを取得します。古いクライアントが先頭に付ける返信のフォールバック（`> <@alex:example.org> ...`）は取り除くので、エージェントがほかの人の言葉を送信者の言葉として読むことはありません。
-- 4 MB までの画像とスタンプはダウンロードされ、暗号化ルームでは復号されて、バイト列としてエージェントに送られます。音声メッセージ、動画、ファイル、ダウンロードできない画像は `media` セグメントとして送り、ファイルには名前を添えます。
-- ルームのメッセージは送信順にエージェントに届きます。画像の後に送られたメッセージは、画像のダウンロードが終わるまで待ちます。エージェントは複数のターンを同時に処理できます。
-- タイムスタンプはホームサーバーの `origin_server_ts` です。
-- コネクターは、ボット自身のメッセージ、`m.notice` メッセージ（ボットが送る種類）、編集、リアクション、`MATRIX_IGNORE_USERS` からのメッセージ、起動時の最初の同期が返すバックログ、`MATRIX_MAX_EVENT_AGE_S` より古いもの（ブリッジが新しいルームに埋め戻す履歴など）をスキップします。
+送信：
 
-送信時：
-
-- テキストの返信は `m.text` です。エージェントがグループで誰かをメンションするよう求めると、返信はピルで始まり、その人を `m.mentions` に載せます。ほかの返信はすべて空の `m.mentions` を持つので、どのクライアントもテキスト内の名前を通知に変えません。
-- 画像の返信はアップロードされ、暗号化ルームでは暗号化されます。
-- エージェントがターンを処理している間は入力中の通知が出ます。
-- スレッド内のメッセージにはそのスレッドで答えます。
-- エージェントが会話を引き受けると、ボットはメッセージを既読にします（`MATRIX_READ_RECEIPTS_ENABLED`）。ブリッジ経由では、相手のネットワークで既読マークとして表示されます。
-- アウトボックスの配信は、会話が最後に来たルームに届きます。イベントの `reply_handle` がルーム ID です。
+- テキストの返信は `m.text` です。グループで誰かをメンションする場合、返信はピルで始まり、その相手を `m.mentions` に含めます。その他の返信の `m.mentions` は空であるため、本文中の名前がクライアントで通知になることはありません。
+- 画像の返信はアップロードし、暗号化されたルームでは暗号化します。
+- DM またはボット宛てのメッセージを処理している間は、入力中の表示を送信します。
+- スレッドのメッセージには、そのスレッドで返信します。
+- personagent がメッセージを引き受けると、ボットはメッセージを既読にします（`MATRIX_READ_RECEIPTS_ENABLED`）。ブリッジを介している場合は、相手のネットワークで既読として表示されます。
+- アウトボックスのメッセージは、その会話のメッセージが最後に届いたルームに送信します。イベントの `reply_handle` はルーム ID です。
 
 ## インストール
 
-動いている personagent と、ボット用の Matrix アカウントが必要です。人と共有せず、専用のアカウントを作ってください。
+動作中の personagent と、ボット用の Matrix アカウントが必要です。人が使用しているアカウントと共用せず、専用のアカウントを作成してください。
 
-コネクターはこのリポジトリのスクリプトなので、リポジトリのコピー（クローンまたは GitHub の ZIP）と専用の Python 環境が必要です。`matrix-nio` は personagent の依存関係ではないためです。personagent の `.venv` があるクローンでは、その環境にインストールします。
+コネクターはこのリポジトリのスクリプトです。`matrix-nio` は personagent の依存関係に含まれていないため、リポジトリのコピー（クローンまたは GitHub の ZIP）と、専用の Python 環境が必要です。personagent の `.venv` があるクローンでは、その環境にインストールします。
 
 ```bash
 .venv/bin/python -m pip install -r integrations/matrix/requirements.txt
 ```
 
-PyPI から pip で personagent をインストールした場合や uvx で実行している場合は、コピーの隣に別の venv を作ります。
+personagent を PyPI から pip でインストールした場合や、uvx で実行している場合は、コピーと同じ場所に別の venv を作成します。
 
 ```bash
 python -m venv connector-venv
 connector-venv/bin/python -m pip install -r integrations/matrix/requirements.txt
 ```
 
-Windows のインタープリターは `.venv\Scripts\python.exe` または `connector-venv\Scripts\python.exe` です。次に設定ファイルをコピーします。
+Windows のインタープリターは、`.venv\Scripts\python.exe` または `connector-venv\Scripts\python.exe` です。次に、設定ファイルをコピーします。
 
 ```bash
 cp integrations/matrix/.env.example integrations/matrix/.env
@@ -65,59 +64,61 @@ MATRIX_DM_USERS=@alex:example.org
 PERSONAGENT_URL=http://127.0.0.1:8080
 ```
 
-そして同じインタープリターで、エージェントの隣でコネクターを起動します。
+personagent と同じコンピューターで、同じインタープリターを使用してコネクターを起動します。
 
 ```bash
 .venv/bin/python integrations/matrix/matrix_connector.py
 # or: .venv/bin/python integrations/matrix/matrix_connector.py --config /path/to/matrix.env
 ```
 
-`MATRIX_GROUPS` に載っているルームにボットを招待すると参加します。Element では、ルーム ID はルーム設定の詳細にあります。
+`MATRIX_GROUPS` に登録したルームにボットを招待すると、ボットが参加します。Element では、ルーム ID はルーム設定の詳細に表示されます。
 
 ### ログイン
 
-パスワードログインが最も簡単な始め方です。コネクターは得たセッション（ユーザー ID、デバイス ID、アクセストークン）を `MATRIX_STORE_DIR/session.json` に保存して次の起動で再利用するので、再起動で新しいデバイスは作られません。そのファイルを削除すると再度ログインします。
+最も簡単なのは、パスワードでログインする方法です。コネクターは、取得したセッション（ユーザー ID、デバイス ID、アクセストークン）を `MATRIX_STORE_DIR/session.json` に保存し、次の起動時に再利用します。そのため、再起動しても新しいデバイスは作成されません。もう一度ログインするには、このファイルを削除します。
 
-既存のアクセストークンを使うには `MATRIX_ACCESS_TOKEN` を設定します。コネクターはホームサーバーにトークンのアカウントを問い合わせます。自分で使っているセッションのトークンは使わないでください。そのセッションからログアウトするとボットもログアウトします。
+既存のアクセストークンを使用するには、`MATRIX_ACCESS_TOKEN` を設定します。コネクターは、トークンのアカウントをホームサーバーに問い合わせます。自分が使用しているセッションのトークンは使用しないでください。そのセッションからログアウトすると、ボットもログアウトします。
 
-ホームサーバーがボットをログアウトさせると（`M_UNKNOWN_TOKEN`）、コネクターはその旨のエラーで停止します。パスワードログインなら、再度起動すればログインし直します。`MATRIX_ACCESS_TOKEN` の場合は、先に新しいトークンを設定してください。ほかの同期失敗は、最大 1 分まで倍々に延びる遅延の後に再試行します。
+ホームサーバーがボットをログアウトさせると（`M_UNKNOWN_TOKEN`）、コネクターはその内容を示すエラーで停止します。パスワードでログインしている場合は、もう一度起動するとログインし直します。`MATRIX_ACCESS_TOKEN` を使用している場合は、先に新しいトークンを設定してください。その他の理由で同期に失敗した場合は、間隔を 2 倍ずつ、最長 1 分まで延ばしながら再試行します。
 
-### エージェントを動かせる場所
+### personagent を動かせる場所
 
-規則はプロトコルで決まっています。`PERSONAGENT_URL` はループバックアドレスか、`CONNECTOR_TOKEN` をエージェントの `CONNECTOR_TOKEN` に設定した HTTPS でなければなりません。それ以外ではコネクターは起動を拒否します。1 台のホストでも、エージェントの前にプロキシやトンネルを置く前に、両側でトークンを設定してください。
+この規則はプロトコルで定められています。`PERSONAGENT_URL` は、ループバックアドレス、または `CONNECTOR_TOKEN` に personagent の `CONNECTOR_TOKEN` と同じ値を設定した HTTPS でなければなりません。それ以外の場合、コネクターは起動しません。1 台のコンピューターだけで使用する場合も、プロキシやトンネルを設置する前に、両方にトークンを設定してください。
 
 ## 設定
 
-[.env.example](.env.example) にすべての設定があります。リストはカンマ区切りでグロブを使えるので、`@*:example.org` はサーバー全体に一致します。空のリストは誰にも答えません。単独の `*` は全員に一致し、イベントに `prefiltered: false` を付けます。すると判断はエージェント自身の `ACCESS_GROUPS` / `ACCESS_DM_USERS` だけに委ねられ、そこにエントリーのないプラットフォームは拒否されます。
+すべての設定は [.env.example](.env.example) に記載しています。リストはカンマで区切ります。グロブを使用でき、`@*:example.org` はサーバー全体に一致します。空のリストでは、誰にも返信しません。単独の `*` は全員に一致し、イベントに `prefiltered: false` を付けます。この場合は、personagent の `ACCESS_GROUPS` と `ACCESS_DM_USERS` だけで判断し、登録のないプラットフォームには返信しません。
 
-| 設定 | 意味 |
-|---|---|
-| `MATRIX_GROUPS` | 答えるグループルームのルーム ID。`*` はボットが参加しているすべてのルームです。 |
-| `MATRIX_DM_USERS` | ダイレクトチャットでボットと話せる人。`*` は全員です。 |
-| `MATRIX_INVITE_FROM` | ボットが招待を受ける相手。`MATRIX_GROUPS` のルームへの招待と `MATRIX_DM_USERS` からのダイレクトチャットの招待は常に受けます。ほかの招待は保留のままです。 |
-| `MATRIX_IGNORE_USERS` | 決して答えず、ダイレクトチャットとグループを見分けるときのメンバーにも数えません。 |
-| `MATRIX_E2EE_ENABLED` | エンドツーエンド暗号化。下記を参照してください。 |
-| `MATRIX_TIMEOUT_S` | 1 ターンにかけられる時間。エージェントの 3 × `LLM_TIMEOUT_S` より大きくしてください。 |
-| `MATRIX_OUTBOX_ENABLED` | エージェントのアウトボックスをポーリングします。 |
+| 設定 | 既定値 | 意味 |
+|---|---|---|
+| `MATRIX_GROUPS` | | 返信するグループのルーム ID。`*` は、ボットが参加しているすべてのルームです。 |
+| `MATRIX_DM_USERS` | | DM でボットと会話できる相手。`*` は全員です。 |
+| `MATRIX_INVITE_FROM` | | 招待を受け入れる相手。`MATRIX_GROUPS` に登録したルームへの招待と、`MATRIX_DM_USERS` の相手からの DM への招待は、常に受け入れます。その他の招待は保留されます。 |
+| `MATRIX_IGNORE_USERS` | | 返信しない相手。DM とグループを区別するときのメンバーにも数えません。 |
+| `MATRIX_E2EE_ENABLED` | `false` | エンドツーエンド暗号化。[エンドツーエンド暗号化](#エンドツーエンド暗号化)を参照してください。 |
+| `MATRIX_TIMEOUT_S` | `420` | 1 回の返信の制限時間。personagent の `LLM_TIMEOUT_S` の 3 倍より大きくしてください。 |
+| `MATRIX_OUTBOX_ENABLED` | `true` | personagent のアウトボックスをポーリングします。 |
+| `MATRIX_READ_RECEIPTS_ENABLED` | `true` | personagent がメッセージを引き受けると、既読にします。 |
+| `MATRIX_MAX_EVENT_AGE_S` | `300` | これより古いメッセージを無視します。 |
 
 ## ブリッジ：WhatsApp、Signal、Messenger、Instagram など
 
-mautrix ブリッジは別のネットワークにそのネットワークのアカウントとしてログインし、チャットをポータルと呼ばれる Matrix ルームにミラーします。向こう側の全員が `@whatsapp_4912345:example.org` のようなゴーストユーザーとして Matrix に現れます。ブリッジにログインしているのがボットの Matrix アカウントなら、ペルソナはそのネットワーク上で活動します。WhatsApp の連絡先がペルソナの番号に書き込むと、ブリッジがメッセージをポータルルームに投稿し、このコネクターが転送し、返信は同じ道を戻ります。
+mautrix ブリッジは、他のネットワークにそのネットワークのアカウントでログインし、チャットをポータルと呼ばれる Matrix のルームに反映します。相手は全員、`@whatsapp_4912345:example.org` のようなゴーストユーザーとして Matrix に表示されます。ボットの Matrix アカウントでブリッジにログインすると、キャラクターがそのネットワークで会話できます。例えば、WhatsApp の相手がキャラクターの番号にメッセージを送信すると、ブリッジがポータルのルームに投稿し、このコネクターが転送します。返信は同じ経路で戻ります。
 
 | ネットワーク | ブリッジ |
 |---|---|
 | WhatsApp | [mautrix-whatsapp](https://github.com/mautrix/whatsapp) |
 | Signal | [mautrix-signal](https://github.com/mautrix/signal) |
 | Facebook Messenger、Instagram の DM | [mautrix-meta](https://github.com/mautrix/meta) |
-| Google Messages（Android スマートフォン経由の RCS と SMS） | [mautrix-gmessages](https://github.com/mautrix/gmessages) |
-| Google Voice、LinkedIn、Twitter/X の DM、Bluesky の DM、Google Chat、iMessage | ほかの [mautrix ブリッジ](https://github.com/mautrix) |
-| Telegram、Discord、Slack、Zulip、IRC | ブリッジはありますが、これらのネットワークにはブリッジなしで接続できます。personagent は Telegram、Discord、Zulip、IRC に自分で接続し、Slack にはローカルページが動かす AstrBot 経由で接続します。 |
+| Google Messages（Android スマートフォンを介した RCS と SMS） | [mautrix-gmessages](https://github.com/mautrix/gmessages) |
+| Google Voice、LinkedIn、Twitter/X の DM、Bluesky の DM、Google Chat、iMessage | その他の [mautrix ブリッジ](https://github.com/mautrix) |
+| Telegram、Discord、Slack、Zulip、IRC | ブリッジもありますが、ブリッジなしで接続できます。personagent は、Telegram、Discord、Zulip、IRC には直接、Slack にはページから実行する AstrBot を介して接続します。 |
 
-セットアップ手順：
+設定手順：
 
-1. 自分で管理するホームサーバー（Synapse、またはアプリケーションサービスに対応した別のサーバー）を動かし、[そのドキュメント](https://docs.mau.fi/bridges/)に従ってブリッジをインストールします。ブリッジの `permissions` でボットのアカウントに `user` 権限レベルを与えます。
-2. ボットとして Element にサインインし、ブリッジボット（たとえば `@whatsappbot:example.org`）とのチャットを開いて `login` を送ります。ペルソナが使うネットワークアカウントをリンクします。WhatsApp、Signal、Google Messages ではペルソナのスマートフォンで QR コードをスキャンします。Messenger と Instagram では Meta のログイン情報を渡します。[ブリッジの使い方](https://docs.mau.fi/bridges/general/using-bridges.html)を参照してください。
-3. コネクターをポータルに参加させ、ブリッジ自身のメッセージを除外します。
+1. 自分で管理するホームサーバー（Synapse など、アプリケーションサービスに対応したサーバー）を用意し、[ドキュメント](https://docs.mau.fi/bridges/)に従ってブリッジをインストールします。ブリッジの `permissions` で、ボットのアカウントに `user` の権限を設定します。
+2. Element にボットとしてサインインし、ブリッジのボット（例：`@whatsappbot:example.org`）とのチャットを開いて、`login` を送信します。キャラクターが使用するネットワークのアカウントを連携します。WhatsApp、Signal、Google Messages では、キャラクター用のスマートフォンで QR コードをスキャンします。Messenger と Instagram では、Meta のログイン情報を入力します。[ブリッジの使い方](https://docs.mau.fi/bridges/general/using-bridges.html)を参照してください。
+3. コネクターがポータルに参加し、ブリッジ自身のメッセージを無視するように設定します。
 
    ```ini
    MATRIX_INVITE_FROM=@whatsappbot:example.org
@@ -126,41 +127,41 @@ mautrix ブリッジは別のネットワークにそのネットワークのア
    MATRIX_GROUPS=!groupPortal:example.org
    ```
 
-   `MATRIX_IGNORE_USERS` の 2 番目のエントリーは、ペルソナ自身の番号のブリッジ上のゴーストです。[ダブルパペッティング](https://docs.mau.fi/bridges/general/double-puppeting.html)がないと、ペルソナのスマートフォンで打ったメッセージがそのゴーストから Matrix に届き、ボットが自分自身のメッセージに返信することになります。`MATRIX_GROUPS=*` はボットがいるすべてのグループポータルを転送し、personagent は `ACCESS_GROUPS` に `matrix:!room:server` として載っているルームだけで答えます。ここにルーム ID を書けば、コネクター側でルームを選べます。
+   `MATRIX_IGNORE_USERS` の 2 番目の項目は、キャラクター自身の番号に対応するブリッジのゴーストです。[ダブルパペッティング](https://docs.mau.fi/bridges/general/double-puppeting.html)を使用しない場合、キャラクター用のスマートフォンで入力したメッセージがこのゴーストから Matrix に届き、ボットが自分自身に返信してしまいます。`MATRIX_GROUPS=*` では、ボットが参加しているすべてのグループのポータルを転送し、personagent は `ACCESS_GROUPS` に `matrix:!room:server` として登録したルームだけに返信します。コネクター側でルームを選択するには、ここにルーム ID を登録します。
 
-### パペッティング
+### ブリッジでのアカウントの扱い
 
-- ブリッジはそのネットワークの非公式クライアントで、普通のユーザーアカウント（リンクされたデバイスや Web セッション）としてログインします。ボット API は使わず、ネットワーク上でアカウントがボットと示されることもありません。
-- ペルソナには専用のアカウントが必要で、普通は専用の電話番号を持ち、スマートフォンは接続可能でなければなりません。WhatsApp はスマートフォンが約 2 週間オフラインだとリンクされたデバイスを切断し、Google Messages は Android スマートフォンがオンラインの間だけ動きます。
-- グループチャットでは、ペルソナのアカウントはほかのメンバーと同じに見えます。相手がボットであることを伝えてください。
-- リアクション、編集、削除、投票、通話はエージェントに転送されません。
+- ブリッジは、そのネットワークの非公式のクライアントです。通常のユーザーアカウントで（リンクされたデバイスまたは Web セッションとして）ログインします。ボット用の API は使用せず、アカウントがボットであることもネットワークには表示されません。
+- キャラクターには専用のアカウントが必要です。通常は専用の電話番号も必要で、スマートフォンを接続できる状態に保つ必要があります。WhatsApp は、スマートフォンが約 2 週間オフラインになると、リンクされたデバイスを切断します。Google Messages は、Android スマートフォンがオンラインの間だけ動作します。
+- グループチャットでは、キャラクターのアカウントは他のメンバーと同じように表示されます。参加者には、相手がボットであることを伝えてください。
+- リアクション、編集、削除、投票、通話は personagent に転送されません。
 
 ### 各ネットワークの規約
 
-接続する前に各ネットワークの規約を読んでください。
+接続する前に、各ネットワークの規約を確認してください。
 
-- [WhatsApp](https://www.whatsapp.com/legal/terms-of-service) は自動メッセージ送信を許可されない通信に挙げ、許可していない非個人的な利用を禁じ、いずれかを行うアカウントを停止できます。認められた自動化の手段は WhatsApp Business Platform で、ブリッジはこれを使いません。
-- [Signal](https://signal.org/legal/) も自動メッセージ送信を許可されないものに挙げています。
-- [Facebook](https://www.facebook.com/terms.php) と [Instagram](https://help.instagram.com/581066165581870) は Meta の許可のない自動アクセスを禁じており、Meta は認識しないクライアントからログインしたアカウントをロックすることがあります。
-- Google Messages は [Google の規約](https://policies.google.com/terms)と、SMS と RCS に関する携帯電話会社の規約の対象で、自動メッセージに料金や制限が課される場合があります。
+- [WhatsApp](https://www.whatsapp.com/legal/terms-of-service) は、自動メッセージの送信を認められない通信として挙げ、許可していない個人以外の利用を禁止しています。違反したアカウントは停止されることがあります。自動化のために認められている手段は WhatsApp Business Platform で、ブリッジはこれを使用しません。
+- [Signal](https://signal.org/legal/) も、自動メッセージの送信を認めていません。
+- [Facebook](https://www.facebook.com/terms.php) と [Instagram](https://help.instagram.com/581066165581870) は、Meta の許可のない自動アクセスを禁止しています。Meta は、認識できないクライアントからログインしたアカウントをロックすることがあります。
+- Google Messages には、[Google の利用規約](https://policies.google.com/terms)と、SMS と RCS に関する携帯電話会社の規約が適用されます。自動メッセージに料金や制限が課されることがあります。
 
-失っても構わない専用のアカウントを使い、相手がボットだと知っている会話でのみ使い、[DISCLAIMER.md](../../docs/DISCLAIMER.ja.md) を読んでください。
+失っても問題のない専用のアカウントを使用し、相手がボットであることを知っている会話だけで使用してください。[ボットが使用するアカウント](../../docs/deploy.ja.md#ボットが使用するアカウント)も参照してください。
 
 ## エンドツーエンド暗号化
 
-`MATRIX_E2EE_ENABLED=false`（既定）では、ボットは暗号化されていないルームだけを読みます。暗号化ルームでは復号できないとログに記録し、そこに平文の返信を送ることはありません。
+`MATRIX_E2EE_ENABLED=false`（既定値）の場合、ボットは暗号化されていないルームだけを読みます。暗号化されたルームでは、メッセージを復号できないことをログに記録し、暗号化されていない返信を送信することはありません。
 
-`MATRIX_E2EE_ENABLED=true` では：
+`MATRIX_E2EE_ENABLED=true` の場合：
 
-- `MATRIX_STORE_DIR`（既定はスクリプトの隣の `runtime/` で、git は無視します）がデバイスの鍵と同期トークンを保持します。このディレクトリは残してください。失うと、ボットは新しいデバイスになり、それ以前の暗号化された内容を読めません。
-- デバイスは再起動の前後で同じでなければなりません。パスワードログインは保存されたセッションで維持します。アクセストークンの場合は、`MATRIX_DEVICE_ID` をトークンのデバイスに設定します。
-- ボットは検証の有無にかかわらず、ルームのすべてのデバイスと鍵を共有します。対話的に自己検証できないので、ほかの人にはデバイスが未検証と表示されます。鍵のバックアップもクロス署名もありません。
-- 鍵が届いていないメッセージはログに記録してスキップし、再試行しません。
-- mautrix ブリッジはポータルを暗号化できます（[エンドツーブリッジ暗号化](https://docs.mau.fi/bridges/general/end-to-bridge-encryption.html)）。ブリッジはその鍵をあなたのサーバーに保持するので、保護はそこで終わり、相手のネットワークは独自の暗号化でメッセージを運びます。ブリッジがポータルを暗号化するなら、`MATRIX_E2EE_ENABLED` をオンにしてください。
+- `MATRIX_STORE_DIR`（既定ではスクリプトと同じ場所の `runtime/`。Git の対象外です）に、デバイスの鍵と同期トークンを保存します。このフォルダーは削除しないでください。失うと、ボットは新しいデバイスになり、それ以前に暗号化された内容を読めなくなります。
+- 再起動しても同じデバイスを使用する必要があります。パスワードでログインしている場合は、保存されたセッションによって維持されます。アクセストークンを使用している場合は、`MATRIX_DEVICE_ID` にトークンのデバイスを設定します。
+- ボットは、検証済みかどうかにかかわらず、ルームのすべてのデバイスと鍵を共有します。対話形式の検証はできないため、他の参加者にはデバイスが未検証と表示されます。鍵のバックアップとクロス署名はありません。
+- 鍵が届いていないメッセージは、ログに記録して無視します。再試行はしません。
+- mautrix ブリッジは、ポータルを暗号化できます（[エンドツーブリッジ暗号化](https://docs.mau.fi/bridges/general/end-to-bridge-encryption.html)）。鍵はサーバー上のブリッジが保持するため、この暗号化による保護はブリッジまでです。その先では、相手のネットワーク独自の暗号化が使用されます。ブリッジがポータルを暗号化している場合は、`MATRIX_E2EE_ENABLED` をオンにしてください。
 
 ## テスト
 
-`tests/test_matrix_connector.py` は Matrix クライアントとエージェントを模擬するので、matrix-nio もネットワークもなしで動きます。
+`tests/test_matrix_connector.py` は、Matrix のクライアントと personagent を模擬します。matrix-nio とネットワークなしで実行できます。
 
 ```bash
 python -m pytest tests/test_matrix_connector.py

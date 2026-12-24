@@ -1,12 +1,12 @@
-# 聯結器 SDK
+# 連接器 SDK
 
-[English](README.md) · [简体中文](README.zh-CN.md) · 繁體中文 · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | 繁體中文 | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português (Brasil)](README.pt-BR.md) | [Русский](README.ru.md)
 
-`personagent_connector.py` 是[聯結器協定](../../docs/connectors.zh-TW.md)用戶端的單一檔案實作。它會簽署每個請求、拒絕不安全的基礎 URL，並執行 outbox 迴圈，確保每次投遞最多傳送一次並完成確認。它只需要 `httpx`：將這個檔案複製到聯結器旁邊，再執行 `pip install httpx` 即可。它並未以套件形式發布。
+`personagent_connector.py` 以單一檔案實作[連接器通訊協定](../../docs/connectors.zh-TW.md)的用戶端。此模組會為每個請求加上簽章、拒絕不安全的基底 URL，並執行寄件匣迴圈，確保每次投遞最多傳送一次並加以確認。此模組僅需要 `httpx`：將檔案複製到連接器旁，再執行 `pip install httpx`。此模組未發布為套件。
 
 ## 範例
 
-下面的程式是一個完整的聯結器，以終端機作為替代平台：你輸入的每一行都會作為私訊送到角色那裡，角色的回覆會列印出來。先以 `personagent run --port 8080` 啟動 agent，再於存放 `personagent_connector.py` 的資料夾中執行此程式。
+此程式是一個完整的連接器，以終端機代替聊天平台：你輸入的每一行會以私訊送達角色，角色的回覆則會顯示於終端機。請先以 `personagent up` 啟動 personagent，或以 `personagent run` 僅執行角色，再從 `personagent_connector.py` 所在的資料夾執行此程式。連接埠為 personagent 的 `.env` 中的 `SERVER_PORT`。
 
 ```python
 import asyncio
@@ -16,11 +16,11 @@ import uuid
 from personagent_connector import Connector
 
 BASE_URL = "http://127.0.0.1:8080"
-TOKEN = ""  # the agent's CONNECTOR_TOKEN; blank works only on the same machine
+TOKEN = ""  # personagent 資料夾中 .env 的 CONNECTOR_TOKEN；僅在該處為空時留空
 
 
 def show(item: dict) -> None:
-    # A real connector sends each item to the platform as one message.
+    # 實際的連接器會將每個項目當作一則訊息傳送至平台。
     if item.get("type") == "text":
         print("character:", item["text"])
     else:
@@ -28,8 +28,8 @@ def show(item: dict) -> None:
 
 
 async def deliver(delivery: dict) -> tuple[str, int]:
-    # An outbox delivery: a message nobody asked for. A real connector reaches
-    # the conversation through delivery["reply_handle"].
+    # 寄件匣的傳送項目：角色主動傳送的訊息。實際的連接器
+    # 透過 delivery["reply_handle"] 找到對應的聊天。
     for item in delivery["items"]:
         show(item)
     return "sent", len(delivery["items"])
@@ -52,7 +52,6 @@ async def chat(conn: Connector) -> None:
             "message_id": uuid.uuid4().hex,
             "sent_at": int(time.time()),
             "addressed": True,
-            "text": text,
             "segments": [{"type": "text", "text": text}],
             "reply_handle": "me",
             "capabilities": ["outbox"],
@@ -60,7 +59,7 @@ async def chat(conn: Connector) -> None:
         for item in answer["replies"]:
             show(item)
         if not answer["owned"]:
-            print("(the agent did not take this message)")
+            print("(personagent did not take this message)")
 
 
 async def main() -> None:
@@ -79,8 +78,10 @@ except KeyboardInterrupt:
     pass
 ```
 
-`deliver` 傳回 `(status, sent_items)`，其中 status 為 `sent`、`partial`、`failed`、`refused` 或 `unsupported`，與協定中的確認表一致。只送出部分項目時，傳回 `("partial", n)`。迴圈會在下一次拉取時確認每次投遞，任何投遞都不會傳送兩次；如果呼叫 `deliver` 之前投遞已逾期，則回報為 `expired`。
+`deliver` 傳回 `(status, sent_items)`，其中 status 為 `sent`、`partial`、`failed`、`refused` 或 `unsupported`，與通訊協定中的確認狀態表相同。僅傳送部分項目時，請傳回 `("partial", n)`。迴圈會在下一次請求時確認每次投遞，不會重複傳送；如果在呼叫 `deliver` 之前投遞已逾期，則回報為 `expired`。
 
 ## 錯誤
 
-`send_event` 遇到錯誤狀態碼時會擲出 `httpx.HTTPStatusError`。`error_code(exc.response)` 傳回 agent 穩定的 `code`，例如 `invalid_schema` 或 `invalid_envelope`；各錯誤碼的含義見[錯誤表](../../docs/connectors.zh-TW.md#錯誤)。拉取遭拒時，`run_outbox` 從不擲出例外，而是記錄狀態碼和錯誤碼，並以逐漸延長、最長一分鐘的間隔重試；遇到 `404` 時等候十分鐘。
+`send_event` 會依呼叫順序送出同一聊天的事件。無法連線至 personagent 時（例如重新啟動期間），會重新傳送事件，最長持續十分鐘（`resend_s`）。
+
+收到錯誤狀態碼時，`send_event` 會擲回 `httpx.HTTPStatusError`。`error_code(exc.response)` 會傳回 personagent 固定不變的 `code`，例如 `invalid_schema` 或 `invalid_envelope`；各代碼的說明請參閱[錯誤表](../../docs/connectors.zh-TW.md#錯誤)。`run_outbox` 不會因請求遭拒而擲回例外；它會記錄狀態碼與 `code`，並以逐漸延長的間隔再次嘗試，最長一分鐘；收到 `404` 後則會等待十分鐘。
