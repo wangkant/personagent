@@ -9,12 +9,12 @@ concern:
 - decision   whether to speak, the gate, then the reply
 - dm         the one-on-one turn
 - llm        model calls: endpoints, retries, fallback, probes
-- prompts    the persona contract (style guide, output protocol, intent rules)
+- prompts    how the character talks: one page for every chat, and the answer format
 - textproc   pure text: tokenising, sanitising, whitelist validator, splitting,
              the prompt's data frames
 - ingestion  links, share cards, images, OCR, vision, with the SSRF guard
 - transport  throttling, chunking, typing simulation, sends, conversation LRU
-- learning   self-eval, reaction adjudication, the EVOLVE_AUTO_ENABLED loop
+- learning   reaction adjudication and the character's own decisions
 
 Learning is three layers, so recording something and being changed by it are
 separate acts:
@@ -26,7 +26,6 @@ separate acts:
 Supporting modules, pure logic with no agent state:
 
 - reactions  reaction attribution and adjudicator prompts
-- evolution  eval -> feedback conversion, dedup, pool trimming
 - endpoints  which endpoint serves a model name
 - connector  platform-neutral inbound event schema and reply sink
 - channels   conversation / memory / learning keys derived from an event
@@ -35,10 +34,10 @@ Supporting modules, pure logic with no agent state:
 - health     startup / runtime environment checks
 - config_env the one way to read a setting out of the environment
 
-Entry points are the `personagent` command (cli.py): init, chat, demo, run,
-connect, doctor, learned, eval.
-Read-only seed datasets ship with the package (paths.seed_file); everything
+Entry points are the `personagent` command (cli.py): init, chat, run,
+connect, doctor, learned.
+Read-only data ships with the package (paths.resolve_seed_lang_file); everything
 the agent learns at runtime goes to <home>/runtime/ (paths.ROOT is the home).
 """
 
-__version__ = "1.6.0"
+__version__ = "1.7.0"

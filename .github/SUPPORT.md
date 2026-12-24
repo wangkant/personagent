@@ -2,7 +2,7 @@
 
 ## Check first
 
-On the local page, open **App** and select **Run check**. In a terminal, run
+On the page, run the check in **Settings** > **General**. In a terminal, run
 `personagent doctor`. If you run personagent with uvx and did not install
 it, put `uvx` in front: `uvx personagent doctor`. Both name what is not
 working.

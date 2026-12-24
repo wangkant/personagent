@@ -170,7 +170,8 @@ class InstallerSyntaxTests(unittest.TestCase):
             own = local / "personagent" / "uv"
             usual.mkdir()
             own.mkdir(parents=True)
-            source = (f"$PersonagentInstallLib = $true; . '{PS1}'; "
+            source = ("[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; "
+                      f"$PersonagentInstallLib = $true; . '{PS1}'; "
                       # Stand-ins: a copy says itself how old it is, and fetching only names its folder.
                       "function Test-PaUvRecent { param([string]$Exe) "
                       "return ((Get-Content -LiteralPath $Exe -Raw) -like 'new*') }; "

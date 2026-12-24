@@ -307,7 +307,7 @@ main() {
     printf '\n'
     say "personagent is installed." "personagent 已安装。"
     say "  Open it:    run \`personagent\` in a new terminal" "  打开：在新终端中运行 personagent"
-    say "  Update it:  the App view of the page, or run this installer again" "  更新：在页面的「应用」视图中更新，或重新运行此安装命令"
+    say "  Update it:  run this installer again" "  更新：重新运行此安装命令"
     say "  Remove it:  uv tool uninstall personagent" "  卸载：uv tool uninstall personagent"
     printf '\n'
 

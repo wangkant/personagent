@@ -126,7 +126,7 @@ jobs:
           from persona_agent.agent import Agent
           assert persona_agent.__version__ == md.version('personagent'), persona_agent.__version__
           assert not home.is_checkout(), home.CHECKOUT
-          for shipped in ('.env.example', 'data/persona.example.en.txt', 'data/evals/speak.en.jsonl',
+          for shipped in ('.env.example', 'data/persona.example.en.txt',
                           'integrations/astrbot/astrbot_plugin_personagent/metadata.yaml'):
               assert home.resource(*shipped.split('/')).is_file(), shipped
           assert (home.PACKAGE_DIR / 'py.typed').is_file(), 'py.typed missing from the wheel'

@@ -39,9 +39,8 @@ of them is a vulnerability.
 - **Local-only endpoints.** With no credential set, the endpoints answer
   only programs on the same machine. The server refuses a request that
   carries `Origin`, a `Sec-Fetch-Site` other than `none`, a foreign `Host`,
-  or a proxy header. The proxy headers include `X-Forwarded-For`,
-  `Forwarded`, `Via`, `X-Real-IP` and the others listed in
-  [docs/deploy.md](../docs/deploy.md#exposing-the-endpoints). This keeps
+  or a proxy header such as `X-Forwarded-For`, `Forwarded`, `Via` or
+  `X-Real-IP`. This keeps
   web pages and tunnels from reaching the endpoints. A blank `SERVER_HOST`
   means `127.0.0.1`. A network bind (`SERVER_HOST=0.0.0.0`) will not start
   without `CONNECTOR_TOKEN`. On such a bind the deprecated `/v1/onebot`
@@ -49,7 +48,7 @@ of them is a vulnerability.
 - **The SSRF guard.** Every fetch of a link, share card or image goes
   through one guard. It allows public addresses only, checks every address
   a name resolves to, and checks redirects at each hop.
-- **The local page.** `personagent start` serves it on 127.0.0.1 unless
+- **The page.** `personagent start` serves it on 127.0.0.1 unless
   `PAGE_HOST` says otherwise. From this computer, its API requires the
   token in the link the command opens, which is new on each run, and
   refuses an `Origin` other than the page's own. A request that names a
@@ -64,8 +63,8 @@ of them is a vulnerability.
   It will not start there without a password of at least 12 characters, 5
   of them different. Until it gives the password, a caller that is not
   this computer gets the sign-in page in place of the page, and no `/api/`
-  call is answered. The page's own scripts, styles, text and shipped
-  portraits hold no data and are served without it, as is `/health`, which
+  call is answered. The page's own scripts, styles, text, typeface and shipped
+  pictures hold no data and are served without it, as is `/health`, which
   says only that the page answers. The session cookie is HttpOnly
   and SameSite=Strict, lasts 7 days, and ends when the password changes or
   personagent restarts. The API accepts a session only with the page's own
@@ -77,8 +76,7 @@ of them is a vulnerability.
   `personagent page password` saves only a hash. What acts on the computer
   itself is refused to another device: opening a folder, the desktop icon,
   start at sign-in, the app window, quitting, updating, saving a character
-  card to a folder, connecting a coding assistant or an AstrBot folder, and
-  adding an MCP server that is a program or sits at a local address.
+  card to a folder, and connecting an AstrBot folder.
 - **Approval of new chats.** On a platform listed in
   `ACCESS_APPROVAL_PLATFORMS`, a direct message from someone who is neither
   an admin nor listed, and a group that is not listed, get no model request
@@ -86,20 +84,9 @@ of them is a vulnerability.
   Making an account the admin from the page needs the code that was sent to
   that account's own chat. Getting a model request, an approval or admin
   rights without the admin's decision is in scope.
-- **Tools from MCP servers.** A tool is offered only for a message from
-  someone allowed to cause its use: the admin only, which is how every tool
-  starts, or anyone the character answers. A server program starts without
-  personagent's own settings and without any environment variable named
-  like a key, token, secret or password. The `env` and `headers` values in
-  `mcp.json` are secrets, never logged and never returned to the page.
-- **The OpenAI-compatible API.** `GET /v1/models` and
-  `POST /v1/chat/completions` are off unless `CHAT_API_ENABLED` is on.
-  With `CHAT_API_KEY` set, every call needs it as a bearer header. With it
-  blank, only programs on the same machine may call, judged as the
-  local-only endpoints above are, and a network bind will not start.
-- **The Activity API.** The agent service serves no page. `GET /` answers
+- **The page's data API.** The agent service serves no page. `GET /` answers
   a plain-text note, and the JSON API under `/api/dashboard/` feeds the
-  local page's Activity view. Every call needs the
+  page. Every call needs the
   `X-Personagent-Dashboard-Token` header with the token stored owner-only
   in `<runtime>/dashboard.token`, which the service creates when it starts.
   No link, query string or cookie carries the token. `CONNECTOR_TOKEN` does
@@ -109,13 +96,13 @@ of them is a vulnerability.
   service's own origin. Responses carry a strict content security policy,
   never include a value whose name ends in `_KEY`, `_TOKEN`, `_SECRET` or
   `PASSWORD`, and mask credentials in the URLs of the startup checks. The
-  local page reads the token file on the same machine and calls the API
+  page reads the token file on the same machine and calls the API
   from its own process, so the token never reaches the browser.
   `DASHBOARD_ENABLED=false` removes the API.
-- **Secrets in the home folder.** API keys, tokens and the page password
+- **Secrets in the personagent folder.** API keys, tokens and the page password
   live in `.env`; `personagent page password` stores the password as a
   hash. The credentials of the platforms personagent connects itself live
-  in `platforms/direct.json`, and the secrets of MCP servers in `mcp.json`.
+  in `platforms/direct.json`.
   The files are made owner-only where the operating system allows it.
   Anything that leaks them to a log, a response, a connector or another
   user is a vulnerability.
@@ -135,8 +122,8 @@ of them is a vulnerability.
   connector that already holds the token.
 - Denial of service by a connector that holds the token.
 - Flaws in a chat platform's API, in third-party bridges such as AstrBot,
-  NapCat, Koishi or mautrix, in an MCP server you added, in a model
-  provider or in another dependency. Report those upstream.
+  NapCat, Koishi or mautrix, in a model provider or in another dependency.
+  Report those upstream.
 
 ## Running it safely
 

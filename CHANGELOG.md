@@ -4,51 +4,73 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.7.0] — 2026-12-24
 
-The checks on a reply let through what people ordinarily write; until now many short or everyday answers were never sent. When something is wrong, the message names the cause: an empty account, a file that cannot be read. A restore puts back the whole backup or changes nothing.
+personagent now does one thing: a character that talks like a person in the chats you use. The page is new, the character remembers people and stands by what it has said, and what served other purposes is gone.
+
+### Breaking changes
+
+- **Coding assistants are no longer connected.** `personagent connect claude-code`, `codex` and `dsh`, `personagent mcp` and `personagent hook` are gone. An assistant that is still connected finds no tools and reports no error; `personagent connect claude-code --remove`, likewise `codex` and `dsh`, takes the entry out.
+- **The API for other software and tools from MCP servers are gone,** with `CHAT_API_*`, `personagent connect api`, `personagent tools` and `mcp.json`. The character still searches the web and reads links.
+- **The Practice view and `personagent demo` are gone.** `personagent chat` remains for trying a character in the terminal.
+- **The character no longer scores its own replies** (`EVAL_*`, `EVOLVE_*`), and learned items are no longer put into use by hand. It learns from people's reactions as before, and each item can still be taken out of use. `personagent eval` is now `tools/behavior_eval.py` in the repository.
+- **The example dialogues, corrections and lorebook entries that used to ship are gone.** They pulled every character towards the same voice.
+- **The character starts when personagent opens,** also with an AstrBot of your own. If "Reply to messages" was off, it opens paused.
+- **An AstrBot of your own needs the plugin of this version.** NapCat was discontinued in November 2026; the deployment guide says what applies to an existing one.
+- **1.6.0 and earlier cannot restore a backup made by this version.** Going back to 1.6.0 itself keeps settings, chats and memory. If the character writes first only to you, 1.6.0 reads that as off, and it shows an empty message for each new chat begun on the page.
+
+### Updating from 1.6.0
+
+- **Your settings, character, memory and sign-ins stay.** A value in `.env` counts also when the page no longer offers it. `personagent doctor` names settings that no longer exist; they can be deleted, as can `mcp.json`, which may hold keys.
+- **`persona.txt` is not changed.** If it is the unchanged text of a ready character, the page offers the new version and keeps the old text as `persona.txt.bak`.
+- **Lorebook is now called background notes.** Your own files in `data/` are used as before.
+
+### Added
+
+- **A new page with five views:** Chats, People, Character, Chat apps and Settings, in ten languages. The character you chose is shown beside the chat and gives the page its colour, and personagent has a new icon.
+- **Every chat in one list.** Groups and private chats of all connected apps can be read beside your own, as far back as the chat record is kept. Where the character stayed quiet, a line names the reason. New chats that ask for approval are at the top. A group on Telegram or Discord has a link that opens it there.
+- **People.** The page shows what the character remembers about everybody it has met and how the two get on. An entry can be corrected, removed and restored, and a person can be forgotten altogether.
+- **Pause and mute.** Pause stops the character everywhere until you select Start, also when personagent is closed in between. A single group can be muted without a restart.
+- **Pictures in your own chat.** Once the character can read pictures, you can add, paste or drop them there.
+- **Access from other devices is set up on the page.** Under Settings > Access you allow it, choose a password and see who is signed in. Before, this needed an entry in `.env` and a restart.
+- **The character stands by what it says about itself.** A cat or a class it mentions is still true next week, in every chat. What it says to one person or promises somebody stays in that chat.
+- **It keeps its word and knows how long it has known somebody.** What it promised for a day comes up when the day arrives, and it notices how long it has been since the last time.
+- **More from the chat apps.** The character sees pictures on WeChat and sends stickers on WeChat and the official QQ bot. The typing sign shows on every app personagent connects itself, except Twitch, as far as the app allows it, and on Mattermost. The page names a chat that the character cannot serve, such as an encrypted Matrix room or a group in which it may not write.
 
 ### Changed
 
-- **A "hope this helps" at the end no longer costs the whole reply.** When it is a sentence or the last clause, it is cut in all ten languages and the rest is sent. A reply that is nothing else, or has it woven into a longer sentence, is still dropped, as is a provider's refusal.
-- **The notice for a reply that was not sent says where the reason is.** The page names Activity, which lists it, instead of advising a different topic. `personagent chat --dm` says that the output filter or the character check stopped the reply, as the group chat already did.
-- **Names are kept up to 32 characters.** The character saw only the first 8, so Christopher was Christop.
-- **The Logs view keeps what matters.** The page's and the platforms' idle polls are no longer written to `agent.log`; they had filled it, and after a quiet night the character's own lines were out of reach. Its lines now carry the date.
-- **A backup holds the character's picture and the tool servers (`mcp.json`).** A character moved to another computer used to arrive without both. personagent 1.6.0 and earlier cannot restore a backup that contains them. Reset all deletes both, and the tokens that signed-in platforms keep; these and the tool servers' keys used to stay behind. After a restore that follows, Twitch has to be connected again.
-- **The sticker library no longer keeps chat lines it does not need.** The few messages before a sticker's uses are deleted once its meaning is known, by a forget asked for in the chat, by Forget this chat and by Clear memory; they used to stay in `runtime/stickers.json` and in every backup.
+- **It talks more like a person.** About 3,000 characters of guidance replace some 25,000, and your persona takes precedence over them. Each reply needs far fewer input tokens. In Chinese and Japanese, the punctuation follows the sample lines of the persona. Names of up to 32 characters are read in full, instead of the first 8.
+- **The seven ready characters are new, and drawn as one set.** Each has a place to live, people around it, opinions and matters that go on.
+- **It decides for itself whether to join in,** from its character and the conversation.
+- **Writing first is one choice:** never, to you, or to anyone it may chat with. It writes at most once a day to a person, never at night, and not again before the person has answered.
+- **The first run asks for the language, the character and the model.** The character can be a ready one, a character card or a sentence of your own, or everything comes back from a backup.
+- **Background notes can always be on,** also those a character card marks so. The page tells when a note was last used, and a changed note counts from the next message.
+- **The settings are few and saved together.** A refused value is named, and the character restarts at most once. Limits and timings are no longer on the page; the deployment guide lists them.
+- **New chat keeps the earlier chat** for as long as the chat record is kept.
+- **Asked what it has learned, the character answers in plain sentences.** A new name keeps what it learned.
+- **From another device,** a character card can be downloaded, and the model's key is no longer shown in full.
+- **The chat apps are connected by the rules they have today,** and the steps match what each app's site shows. Lark, outside China, can be connected with its own server address. An IRC network is told that this is a bot and, if you enter your nickname, who runs it, as Libera.Chat requires.
+- **Replies stay where the question was asked,** in topics of Telegram and Zulip and threads of Matrix, Slack and Mattermost. On Feishu / Lark they no longer each quote the message they answer, and on DingTalk they are plain text without the title "AstrBot". A Discord thread is approved with its channel. Other bots are not answered on IRC, Zulip, KOOK, Mattermost and Misskey.
 
 ### Fixed
 
-- **An answered private message is no longer answered again after a restart.** It could be saved as still waiting, and the next reply then answered it a second time.
-- **Everyday sentences pass the built-in word filters.** In Chinese, `你好，我是…`, `你说的对` and `刚刷完碗`, and in English "it came out today", "this movie is a mess" and "let me know if you need anything" dropped the whole reply. The rules for opinions, films just watched and releases of the day are gone, and those for introductions, plot summaries and sign-offs are narrower. A filter file of your own is not changed.
-- **An answer that is only a price, a temperature, opening hours or a sum is sent:** `$50`, `30°`, `10:00-18:00`, `2+3=5`, `99+`.
-- **One ordinary symbol no longer drops the reply.** `<3`, `>_<`, `3 > 2`, `≥18`, units such as `㎡`, `㎏`, `μm` and `kΩ`, and the ordinals in `3º andar` and `2ª feira` are sent. Tags, role markers and template tokens are refused as before.
-- **A reply says what the model wrote.** `25℃` is sent as `25°C`, `①` as `(1)`, and an arrow between words as a comma; all three used to vanish. `5 * 3 and 2 * 4` keeps its asterisks, and `;)` and a link with a semicolon arrive as written.
-- **A tool that timed out or reported an error is no longer described as having done nothing.** The character is told that the outcome is not known, so it does not invite a second booking or note.
-- **Portuguese notes with `resenha` or `desenha` are kept.** They were taken for a password because both words contain `senha`.
-- **An account without balance is no longer reported as a network problem or a wrong key.** Verify & start chatting, the backup model and drafting a character all say that the service reports an exhausted quota, and a wrong Gemini key is named as the key.
-- **The page waits for a slow model.** It gave up after 2 minutes, although a reply may take longer, and the finished reply was never shown there. It now waits 7 minutes, as the other platforms do, and so does the `talk` tool in a coding assistant; reconnect Codex or DSH for the new limit.
-- **Closing the window ends personagent at once.** While a reply was still under way it kept running unseen, and opening it again led to a page about to stop.
-- **A `persona.txt` that is not saved as UTF-8 is named in one sentence** by every command and by the dialog of the desktop icon. The app stopped with a traceback, and `doctor` reported nothing.
-- **After a mistake in `persona.card.json`, App names the file and the place** instead of "Application startup failed".
-- **A data folder that refuses writes no longer freezes the character on Windows.** It ran at full CPU without a word; now the message is reported as not answered and the log has the reason.
-- **Model use counts short sessions.** The count was saved once a minute, and quitting on Windows lost the rest; it is now saved every 5 seconds.
-- **A restore puts back everything or nothing.** One damaged file in a backup, or a sticker or memory file open in another program, deleted the memory and the stickers and left a character that knew nothing. The backup is now unpacked first, and when a file cannot be replaced, all of them return to their places. A damaged backup is reported as damaged, and a file marked read-only does not stop a restore.
-- **A restored character is the one in the backup.** Lorebooks, learned examples, nicknames and platform logins that the backup does not have used to stay and mix with it. The memory goes where this home keeps it, also when the backup comes from a home with another `AGENT_RUNTIME_DIR`.
-- **A backup leaves out the chat record also when `AGENT_RUNTIME_DIR` lies inside `data/` or `stickers/`.**
-- **Clear memory keeps who may chat.** It deleted the approvals, so people already approved had to be approved again and declined ones could ask again.
-- **Stickers work again after Reset all,** which kept the pictures but deleted the list that says what they show.
-- **A bot that is refused no longer replaces the one that worked.** When the new login failed as it connected, the earlier login was already gone; it now runs again.
-- **A key or token pasted with other words around it is named as wrong.** The terminal setup spoke of a network problem, and the page only said that the setup had failed.
-- **A character card applied without its name speaks with one name.** The persona was written for the card's name and the examples for yours.
-- **Ctrl+C at the last step of `personagent init --terminal` keeps the character as it was.** The new name was already saved with the old persona.
-- **The sticker import and the history bootstrap refuse to run beside a running personagent,** which overwrote what they had written.
-- **Running the Windows installer again while personagent is open no longer breaks the installation.** It says what to quit before it changes anything.
-- **The Windows installer works with a user name that is not ASCII,** where it stopped after installing and made no icon, and its Chinese text is readable throughout.
-- **The Windows installer no longer reports a pip or pipx installation that is not there.** With another uv tool installed it said so on each run and reinstalled everything. Its line on removing personagent also removes the icons.
-- **"Update and reopen" no longer reports success when nothing was updated,** as with an installation held at one version.
-- **The README's steps for a server leave the page reachable.** `PAGE_HOST` goes into `.env`, where the installed service reads it.
-- **In the guide,** the example persona follows the sentence that introduces it, and the Japanese memory commands in the Traditional Chinese guide work. Two terminal errors that were always in English are translated.
+- **A message can no longer stop the character.** A row of `@` before its name, or a long run of spaces, kept it busy for minutes or for good. A character card with long gaps in its text did the same to the page.
+- **Nobody gets past the approval of new chats.** An app whose connecting was cancelled stayed connected and answered everybody, and on Windows this could also happen for an instant while the settings were saved. An IRC name that the network does not confirm cannot be made your account, since anybody can take it.
+- **The latest messages are no longer lost on Windows** when personagent quits, updates or saves a setting.
+- **No gap in the chat record.** A private chat that began with a memory command after some quiet days was not recorded for a while, and after a long silence a note could show the wrong messages as its source.
+- **What is forgotten stays forgotten, and nothing else goes with it.** A forget works in more languages and also on a full disk; when it is unclear which note is meant, the character asks. "Do not keep" also deletes the latest messages of the chat apps, which stayed on disk before.
+- **A restore puts back the whole backup or changes nothing.** The backup now holds the character's picture. Who may open the page, and the password for it, stay as they are on this computer. Clear memory keeps who may chat, and stickers work again after Delete everything; only Twitch has to be connected again after a restore from there.
+- **Replies that were never sent.** Everyday sentences, prices, times, sums, `<3`, `25℃` and units such as `㎡` pass the filters or are written out. A closing "hope this helps" is cut instead of costing the whole reply.
+- **Messages around a restart are answered,** once and in the order they were written, on more apps than before. Adding or removing an app waits for the replies under way, and the apps start again by themselves after a crash.
+- **Errors are named as what they are,** such as an empty account, a wrong key, an unknown model, a damaged file or a full disk. After a failed reply the character asks to be written to again, and the page waits 7 minutes for a slow model instead of 2.
+- **Memory commands are read in more forms:** with the character's `@name` in front on Telegram, IRC and the official QQ bot, and with Spanish vos (`anotá`, `olvidate de`). Somebody mentioned in a command keeps their name. ID and account numbers of more countries are not saved as notes, while order and phone numbers are no longer taken for one.
+- **More of a message is understood,** such as quotes, forwarded messages, polls, places and QQ faces. Discord pictures arrive through a proxy, Telegram admins who post anonymously are answered, and a Telegram group that becomes a supergroup keeps its approval and its memory. On Matrix no message of a burst is missed, and the character follows you to an upgraded room.
+- **More replies arrive.** The official QQ bot also sends one when the message it answers is too old or was answered too often. A picture that is refused no longer costs the words on Discord and Stoat. A message whose connection never opened is sent once more.
+- **An app can be set up again without typing everything once more,** also IRC while it is connected. A bot that is refused no longer replaces the one that worked, a banned or renamed Twitch channel no longer stops the others, and a WeChat sign-in that asks for digits can be finished.
+- **Through AstrBot and Satori.** A message that only mentions the character is answered at once; AstrBot waited a minute and took whatever was said next as the call. The Satori connector keeps trying for as long as its server is away.
+- **The key of a new model service is no longer sent to the backup model's old address.**
+- **Windows.** The installer works with a user name that is not ASCII and says what to quit when personagent is running. A folder that refuses writes no longer freezes the character, and closing the window ends personagent at once.
+- **An update that changed nothing is no longer reported as done,** and model use counts short sessions.
 
 ## [1.6.0] — 2026-12-21
 
@@ -711,7 +733,7 @@ Protocol (docs/connectors.md), where the signing scheme, the segments and every 
 - **`personagent demo [quiet|teach|troll|all]`** plays three scenes on a scripted model with the real ledger and promotion code: which group lines it answers or skips and why, a correction that holds up, and a stranger's planted instruction that changes nothing. It is the same on every machine and costs nothing; `--online` plays it on your configured model. It runs a built-in character in a temporary folder and never reads your persona or touches your `runtime/`.
 - **A local dashboard at `http://127.0.0.1:<SERVER_PORT>/`**, served by `personagent run` with nothing loaded from the internet. It shows the service, its connectors and outbox, and preflight's findings, and draws each conversation as the chat: where the bot stayed quiet and why, corrected replies with what was learned from them, the full evidence chain, and proposals with each promotion rule ticked or crossed. Promote, Reject, Roll back and Replace write to the same ledger as `personagent learned`. English and Chinese, light and dark, and it works on a phone.
 
-  It opens only through its private link, which the startup banner and `personagent doctor` print. The token is kept in `<runtime>/dashboard.token`, and opening the link sets an HttpOnly, `SameSite=Strict` cookie. A request without the token gets 401, a wrong token 403, and a host name other than `localhost`, an IP address or `SERVER_HOST` 403, which blocks DNS rebinding. `CONNECTOR_TOKEN` does not open it, and `DASHBOARD_ENABLED=false` removes it. The [deployment guide](docs/deploy.md#activity) has the details.
+  It opens only through its private link, which the startup banner and `personagent doctor` print. The token is kept in `<runtime>/dashboard.token`, and opening the link sets an HttpOnly, `SameSite=Strict` cookie. A request without the token gets 401, a wrong token 403, and a host name other than `localhost`, an IP address or `SERVER_HOST` 403, which blocks DNS rebinding. `CONNECTOR_TOKEN` does not open it, and `DASHBOARD_ENABLED=false` removes it. The [deployment guide](https://github.com/wangkant/personagent/blob/v1.6.0/docs/deploy.md#activity) has the details.
 - **`start.bat`**: double-click it to start personagent on Windows.
 - **A startup banner** with the version, the address, the home folder, the dashboard's link, and whether the agent is on, or off with the cause and the fix. The log also names the reply and gate models, and suggests a cheaper `LLM_JUDGE_MODEL` when they are the same.
 - **`personagent doctor --fix`** renames the settings 1.0 retired in `<home>/.env`, keeping values and comments and saving the old file as `.env.bak`. `personagent doctor` and `doctor --json` report retired settings (`retired_settings`) and exit 1 while any remain.
@@ -736,7 +758,7 @@ Protocol (docs/connectors.md), where the signing scheme, the segments and every 
 - **A note records who saved it and who it is about.** A note about a member reaches the prompt while they are present and can be read or forgotten only by them, its saver and the admin; anything else is a note for the whole group, labelled with its saver in recall.
 - **"What have you learned" says what each proposal waits for**, and why the latest promotion passed, naming only people from the asking chat. It never calls a model and is at most four lines.
 - **`PROMOTE_*` settings behave like every other setting.** An invalid or below-floor value logs a warning and uses the default or the floor (`PROMOTE_MIN_EVENTS` at least 2, `PROMOTE_MIN_STRONG` and `PROMOTE_MIN_SPEAKERS` at least 1). The defaults are unchanged.
-- **`personagent chat` is a simulated group chat.** Each plain line goes through the live bot's speak-or-stay-quiet decision, which it explains (`(Nova stays quiet: <reason>)`); reactions to its replies are judged and recorded, and `/why`, `/learned` and `/reset` show and clear what the trial learned, kept in `<runtime>/trial/` apart from the live bot's. A failed model call prints one line saying what to check, never a silent persona ([the guide](docs/guide.md#chat-in-the-terminal) has the commands).
+- **`personagent chat` is a simulated group chat.** Each plain line goes through the live bot's speak-or-stay-quiet decision, which it explains (`(Nova stays quiet: <reason>)`); reactions to its replies are judged and recorded, and `/why`, `/learned` and `/reset` show and clear what the trial learned, kept in `<runtime>/trial/` apart from the live bot's. A failed model call prints one line saying what to check, never a silent persona ([the guide](docs/guide.md#terminal-commands) has the commands).
 - **The scripts became `personagent` commands:** `personagent run` (`main.py`), `personagent chat` (`try_chat.py`), `personagent doctor` (`tools/healthcheck.py`), `personagent learned` (`tools/candidates_admin.py`) and `personagent eval` (`tools/behavior_eval.py`). The old scripts keep working with the same flags.
 - **The default model is DeepSeek's `deepseek-flash`** at `https://api.deepseek.com`. DeepSeek retired `deepseek-chat`.
 - **An exhausted balance or quota is fatal and said once.** HTTP 402, or OpenAI's `insufficient_quota` 429, is not retried or failed over; one ERROR line names the provider's host and the settings to check. A rejected key (401/403) gets a similar line. A per-minute 429 is still a rate limit.
@@ -833,7 +855,8 @@ An unsupported character degraded to a missing glyph instead of silencing the re
 
 The first release: learning from real reactions, the JSON reply protocol, the whitelist reply validator, few-shot retrieval over read-only seeds and a learned `runtime/`, the platform-neutral gateway with an AstrBot forwarder, the sticker pipeline, opt-in proactive mode, a cheap gate model before the reply model, and the SSRF guard. 0.1.1 stopped a single positive signal from banking an example and let a rejection withdraw a learned one.
 
-[Unreleased]: https://github.com/wangkant/personagent/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/wangkant/personagent/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/wangkant/personagent/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/wangkant/personagent/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/wangkant/personagent/compare/v1.4.4...v1.5.0
 [1.4.4]: https://github.com/wangkant/personagent/compare/v1.4.3...v1.4.4

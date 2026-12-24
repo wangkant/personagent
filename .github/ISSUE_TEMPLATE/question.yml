@@ -26,5 +26,5 @@ body:
     id: version
     attributes:
       label: Version (optional)
-      description: The output of `personagent --version`. If you run it with uvx and did not install it, put `uvx` in front. The local page shows it under **App** > **Version and updates**.
-      placeholder: personagent 1.6.0
+      description: The output of `personagent --version`. If you run it with uvx and did not install it, put `uvx` in front. The page shows it under **Settings** > **General**.
+      placeholder: personagent 1.7.0

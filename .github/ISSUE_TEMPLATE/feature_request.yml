@@ -35,7 +35,7 @@ body:
       label: The part it concerns
       options:
         - Terminal chat (personagent chat)
-        - The local page
+        - The page
         - Setup and settings
         - A chat platform or connector
         - The persona and how it replies
@@ -46,5 +46,5 @@ body:
     id: version
     attributes:
       label: Version (optional)
-      description: The output of `personagent --version`, so we can tell whether a newer release already has it. If you run it with uvx and did not install it, put `uvx` in front. The local page shows it under **App** > **Version and updates**.
-      placeholder: personagent 1.6.0
+      description: The output of `personagent --version`, so we can tell whether a newer release already has it. If you run it with uvx and did not install it, put `uvx` in front. The page shows it under **Settings** > **General**.
+      placeholder: personagent 1.7.0

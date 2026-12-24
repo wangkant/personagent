@@ -62,8 +62,7 @@ def test_the_workflows_take_pytest_and_ruff_from_the_dev_extra() -> None:
     extra = re.search(r"^dev = \[(.*?)\]", _pyproject(), re.MULTILINE).group(1)
     tools = [re.match(r"[A-Za-z0-9_.-]+", spec).group(0)
              for spec in re.findall(r'"([^"]+)"', extra)]
-    # mcp: the official SDK the tool tests run personagent's own client against.
-    assert tools == ["pytest", "ruff", "mcp"], tools
+    assert tools == ["pytest", "ruff"], tools
     for name in ("ci.yml", "release.yml"):
         text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
         assert 'python -m pip install -e ".[dev]"' in text, name
@@ -113,17 +112,14 @@ def test_a_folder_is_a_home_only_with_its_own_settings(tmp_path: Path) -> None:
 def test_seeds_prefer_the_home_then_fall_back_to_the_shipped_copy(
         monkeypatch, tmp_path: Path) -> None:
     shipped = tmp_path / "shipped"
-    (shipped / "data" / "evals").mkdir(parents=True)
+    (shipped / "data").mkdir(parents=True)
     (shipped / "data" / "lorebook.en.json").write_text("shipped", encoding="utf-8")
     (shipped / "data" / "examples.jsonl").write_text("shipped", encoding="utf-8")
-    (shipped / "data" / "evals" / "speak.en.jsonl").write_text("", encoding="utf-8")
     deployment = tmp_path / "home"
     (deployment / "data").mkdir(parents=True)
     monkeypatch.setattr(paths, "ROOT", deployment)
     monkeypatch.setattr(paths, "resource", lambda *parts: shipped.joinpath(*parts))
 
-    assert paths.seed_file("lorebook.en.json") == shipped / "data" / "lorebook.en.json"
-    assert paths.seed_file("evals") == shipped / "data" / "evals"
     assert (paths.resolve_seed_lang_file("lorebook", "json", "en")
             == shipped / "data" / "lorebook.en.json")
     assert (paths.resolve_seed_lang_file("examples", "jsonl", "zh")
@@ -133,7 +129,8 @@ def test_seeds_prefer_the_home_then_fall_back_to_the_shipped_copy(
     assert (paths.resolve_seed_lang_file("lorebook", "json", "en")
             == deployment / "data" / "lorebook.json"), "the home's own copy wins"
     (deployment / "data" / "lorebook.en.json").write_text("mine", encoding="utf-8")
-    assert paths.seed_file("lorebook.en.json") == deployment / "data" / "lorebook.en.json"
+    assert (paths.resolve_seed_lang_file("lorebook", "json", "en")
+            == deployment / "data" / "lorebook.en.json")
     assert (paths.resolve_seed_lang_file("missing", "json", "en")
             == deployment / "data" / "missing.json")
 
@@ -154,18 +151,9 @@ def test_the_cli_prints_its_version(capsys) -> None:
 def test_the_subcommands_this_package_serves_resolve() -> None:
     import importlib
 
-    for name in ("start", "shortcut", "run", "doctor", "learned", "chat", "eval"):
+    for name in ("start", "shortcut", "run", "doctor", "learned", "chat"):
         module, func, _help = cli.COMMANDS[name]
         assert callable(getattr(importlib.import_module(module), func)), name
-
-
-def test_eval_runs_as_a_subcommand(capsys) -> None:
-    with pytest.raises(SystemExit) as stop:
-        cli.main(["eval", "--help"])
-    assert stop.value.code == 0
-    out = capsys.readouterr().out
-    assert out.startswith("usage: personagent eval")
-    assert "--suite" in out
 
 
 def test_release_notes_come_from_the_changelog_section_of_the_tag() -> None:

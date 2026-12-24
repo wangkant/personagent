@@ -4,25 +4,35 @@ build-backend = "hatchling.build"
 
 [project]
 name = "personagent"
-version = "1.6.0"
-description = "An agent that behaves like a person, on every platform you use: it has a character of its own, remembers, learns from the people it talks to, and judges for itself when to speak."
+version = "1.7.0"
+description = "An agent that behaves like a person, on every platform you use. It has a character of its own, remembers the people it talks to and decides for itself when to speak."
 readme = "README.md"
 requires-python = ">=3.10"
-# The bundled AstrBot plugin and connector SDK are MIT, and the three character
-# portraits are CC BY-NC-SA 4.0 (no commercial use).
-license = "Apache-2.0 AND MIT AND CC-BY-NC-SA-4.0"
-license-files = ["LICENSE", "NOTICE", "integrations/astrbot/astrbot_plugin_personagent/LICENSE", "persona_agent/static/characters/LICENSE.md"]
+# The bundled AstrBot plugin and connector SDK are MIT, the figures of three
+# characters are CC BY-NC-SA 4.0 (no commercial use), the typeface is OFL 1.1.
+license = "Apache-2.0 AND MIT AND CC-BY-NC-SA-4.0 AND OFL-1.1"
+license-files = ["LICENSE", "NOTICE", "integrations/astrbot/astrbot_plugin_personagent/LICENSE", "persona_agent/static/figures/LICENSE.md", "persona_agent/static/fonts/OFL.txt"]
 authors = [{ name = "Qiankang Wang" }]
 keywords = [
-    "llm", "agent", "persona", "chatbot", "multi-platform", "group-chat", "memory", "astrbot", "onebot",
-    "prompt-engineering", "self-evolution", "few-shot", "rag",
+    "agent", "character", "companion", "chatbot", "persona", "memory", "group-chat", "llm",
+    "telegram", "discord", "qq", "wechat", "matrix", "character-card", "astrbot",
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
-    "Environment :: Console",
-    "Framework :: FastAPI",
-    "Intended Audience :: Developers",
+    "Environment :: Web Environment",
+    "Environment :: Win32 (MS Windows)",
     "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Natural Language :: Chinese (Simplified)",
+    "Natural Language :: Chinese (Traditional)",
+    "Natural Language :: Japanese",
+    "Natural Language :: Korean",
+    "Natural Language :: Spanish",
+    "Natural Language :: French",
+    "Natural Language :: German",
+    "Natural Language :: Portuguese (Brazilian)",
+    "Natural Language :: Russian",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
@@ -51,11 +61,11 @@ dependencies = [
     "ddgs>=9,<10",
     # Discord's and QQ's gateways for the platforms personagent connects itself.
     "websockets>=15,<18",
-    # Draws the WeChat login QR code for the local page (with Pillow, above).
+    # Draws the WeChat login QR code for the page (with Pillow, above).
     "qrcode>=7.4,<9",
     # Unseals the bot secret QQ's scan-to-bind flow returns (AES-GCM).
     "cryptography>=44,<52",
-    # Opens the local page in a window of its own. Windows has WebView2 for it;
+    # Opens the page in a window of its own. Windows has WebView2 for it;
     # elsewhere it needs a system toolkit, so it is the `app` extra there.
     "pywebview>=6,<7; sys_platform == 'win32'",
 ]
@@ -65,9 +75,7 @@ dependencies = [
 # pywebview alone brings no toolkit on Linux, so Qt comes with it there.
 app = ["pywebview>=6,<7; sys_platform != 'linux'", "pywebview[qt]>=6,<7; sys_platform == 'linux'"]
 # What CI installs on top of the runtime dependencies.
-# mcp: the official SDK, only so the tests can run personagent's own MCP client
-# against its servers; it supports Python 3.10 to 3.14, the same range as here.
-dev = ["pytest>=8,<10", "ruff>=0.6,<1", "mcp>=2.3,<3"]
+dev = ["pytest>=8,<10", "ruff>=0.6,<1"]
 
 [project.scripts]
 personagent = "persona_agent.cli:main"
@@ -89,8 +97,8 @@ only-include = ["persona_agent", "data", ".env.example",
 [tool.hatch.build.targets.wheel]
 core-metadata-version = "2.4"
 only-include = ["persona_agent", "data", "integrations/astrbot/astrbot_plugin_personagent"]
-# README illustrations: linked from published READMEs, read by nothing installed.
-exclude = ["persona_agent/static/*.webp"]
+# Linked from published READMEs, read by nothing installed.
+exclude = ["persona_agent/static/*.webp", "persona_agent/static/characters"]
 # An editable install imports the checkout itself, which reads these files in place.
 dev-mode-dirs = ["."]
 

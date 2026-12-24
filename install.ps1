@@ -238,7 +238,7 @@ function Install-Personagent {
     # uv cannot replace a running personagent.exe, and deletes the rest of the installation when it fails.
     # A window opened from the icon would stay on the old version.
     if (Get-Process personagent, pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -in $exe, $quiet }) {
-        Write-PaLine 'personagent is running. Quit it and any coding assistant that uses it, then run this again.' 'personagent \u6b63\u5728\u8fd0\u884c\u3002\u8bf7\u5148\u9000\u51fa personagent \u548c\u6b63\u5728\u4f7f\u7528\u5b83\u7684\u7f16\u7a0b\u52a9\u624b\uff0c\u7136\u540e\u91cd\u65b0\u8fd0\u884c\u3002' Red
+        Write-PaLine 'personagent is running. Quit it and any program that started it, then run this again.' 'personagent \u6b63\u5728\u8fd0\u884c\u3002\u8bf7\u5148\u9000\u51fa personagent \u548c\u542f\u52a8\u4e86\u5b83\u7684\u5176\u4ed6\u7a0b\u5e8f\uff0c\u7136\u540e\u91cd\u65b0\u8fd0\u884c\u3002' Red
         return $false
     }
 
@@ -295,7 +295,7 @@ function Install-Personagent {
     Write-Host ''
     Write-PaLine 'personagent is installed.' 'personagent \u5df2\u5b89\u88c5\u3002' Green
     Write-PaLine '  Open it:    the personagent icon on the desktop, or `personagent` in a new terminal' '  \u6253\u5f00\uff1a\u53cc\u51fb\u684c\u9762\u4e0a\u7684 personagent \u56fe\u6807\uff0c\u6216\u5728\u65b0\u7ec8\u7aef\u4e2d\u8fd0\u884c personagent'
-    Write-PaLine '  Update it:  the App view of the page, or run this installer again' '  \u66f4\u65b0\uff1a\u5728\u9875\u9762\u7684\u300c\u5e94\u7528\u300d\u89c6\u56fe\u4e2d\u66f4\u65b0\uff0c\u6216\u91cd\u65b0\u8fd0\u884c\u6b64\u5b89\u88c5\u547d\u4ee4'
+    Write-PaLine '  Update it:  run this installer again' '  \u66f4\u65b0\uff1a\u91cd\u65b0\u8fd0\u884c\u6b64\u5b89\u88c5\u547d\u4ee4'
     Write-PaLine '  Remove it:  personagent shortcut --remove; uv tool uninstall personagent' '  \u5378\u8f7d\uff1apersonagent shortcut --remove; uv tool uninstall personagent'
     Write-Host ''
 

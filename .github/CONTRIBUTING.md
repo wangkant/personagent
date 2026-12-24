@@ -20,8 +20,8 @@ Open an issue with one of
 what. What makes each one useful:
 
 - **Bug report**, when something does not work: the output of
-  `personagent doctor`, or what **Copy result** gives after **App** >
-  **Run check** on the local page, and the steps that led there.
+  `personagent doctor`, or the result of the check in **Settings** >
+  **General** on the page, and the steps that led there.
 - **Persona report**, when the bot said the wrong thing: its reply, copied
   exactly, the lines before it, and what a person would have said.
 - **Feature request**, for something it does not do yet: the situation you
@@ -41,32 +41,26 @@ Use the "Persona report" issue form. It asks for three things:
 2. What the bot replied.
 3. What a real person would have said instead.
 
-Together they form the BAD/OK pair the learning loop uses, and they often
-become the fix directly as a row in `data/feedback.en.jsonl` or
-`data/feedback.zh.jsonl`, the two languages that have such a file. Copy the
-shape of an existing row: `context`, `reply`, `better`, and
-`"rating": "better"`. The form also asks for the persona excerpt and the
-model, because both change what a reply looks like.
+The form also asks for the persona excerpt and the model, because both
+change what a reply looks like. The fix is usually a sentence in
+`persona_agent/prompts.py` that holds for every character, or one in the
+persona itself.
 
 ## A small first contribution
 
 These changes need no knowledge of the learning layer and are quick to
 review:
 
-- **A feedback row.** A reply the bot got wrong, with the better one, as a
-  row in `data/feedback.en.jsonl` or `data/feedback.zh.jsonl`.
-  [Reporting a persona bug](#reporting-a-persona-bug) has the shape.
 - **A wording fix in a translation.** The pages are under `docs/`. The
-  sentences the program prints are in `persona_agent/locales/<code>.json`
-  and `persona_agent/locales/terminal/<code>.json`, and the local page's
-  are in `persona_agent/static/welcome/i18n/<code>.json`. English and
-  Simplified Chinese are not in those files, except
-  `persona_agent/locales/terminal/zh.json`: they sit next to each other in
-  the code that prints them, which for the page is
-  `persona_agent/static/welcome/welcome.js` and `panels/*.js` beside it.
-  The `langs.py` row under [Code layout](#code-layout) says what each of
-  the terminal files holds. `python tools/locale_gaps.py` lists what a
-  language in `persona_agent/locales/` still lacks.
+  page's sentences are in `persona_agent/static/welcome/i18n/`, one
+  file for each of the ten languages. The sentences the program prints are
+  in `persona_agent/locales/<code>.json` and
+  `persona_agent/locales/terminal/<code>.json`; their English and Simplified
+  Chinese stand next to each other in the code that prints them, apart from
+  `persona_agent/locales/terminal/zh.json`. The `langs.py` row under
+  [Code layout](#code-layout) says what each of the terminal files holds.
+  `python tools/locale_gaps.py` lists what a language in
+  `persona_agent/locales/` still lacks.
 - **A correction to the docs.** Change the fact in the English page and in
   every translation of it. [Documentation](#documentation) says where each
   one is.
@@ -86,31 +80,28 @@ cd personagent
 python -m venv .venv
 . .venv/bin/activate              # Windows: .venv\Scripts\activate
 python -m pip install -e ".[dev]"
-python -m persona_agent           # opens the local page
+python -m persona_agent           # opens the page
 python -m persona_agent chat
 ```
 
 `python -m persona_agent init --terminal` asks the setup questions in the
-terminal instead of opening the page. In a clone, the home folder is the
+terminal instead of opening the page. In a clone, the personagent folder is the
 clone itself. `.env`, `persona.txt`, `runtime/` and `platforms/` sit next to
 `persona_agent/` and are gitignored. On Windows you can double-click
 `start.bat` instead. It creates `.venv`, installs the package and starts it.
 
 `personagent chat` is a simulated group chat. It runs the persona, the reply
 triggers, the speak-or-stay-quiet gate, example retrieval, generation, the
-character check, the output filters, memory commands and learning from
-reactions, in the same order as a live turn. It skips the allowlists, the
-debounce and real delivery, and turns off self-evaluation and vision. It is
-the fastest way to reproduce a persona bug. Type `/why` to see why it spoke
-or stayed quiet. `personagent demo` runs the same machinery against a
-scripted model and needs no key.
+check for unusual characters, the output filters, memory commands and learning from
+reactions, in the same order as a live turn. It skips the allow lists, the
+debounce and real delivery, and turns off vision. It is the fastest way to
+reproduce a persona bug. Type `/why` to see why it spoke or stayed quiet.
 
 ## Running the tests
 
 With the venv active, run the checks CI runs:
 
 ```bash
-python -m pip install -e ".[dev]"
 python -m pytest -q
 ruff check . --select F401,F811,F821,F841
 python -m compileall -q persona_agent tools tests integrations
@@ -147,11 +138,11 @@ python -m pytest tests/test_outbox.py -k long_poll
 ### The package smoke tests
 
 `tools/package_smoke.py` checks, offline, that an installed `personagent`
-command works with no checkout around it. In a throwaway home it runs
+command works with no checkout around it. In a throwaway folder it runs
 `--version`, `init --no-input`, `chat` against a stand-in model, `run` with
 `GET /health`, and `doctor --json`. `tools/welcome_smoke.py` opens the
-installed local page, saves a key, chats and exits, using only localhost.
-Run both after you change packaging, the CLI, the local page or the files a
+installed page, saves a key, chats and exits, using only localhost.
+Run both after you change packaging, the CLI, the page or the files a
 wheel ships. Pass the version in `pyproject.toml` to `--version`:
 
 ```bash
@@ -187,8 +178,8 @@ the flag can be repeated.
 **Tests must never write the repo's real state files.** Everything mutable
 lives under `runtime/`, and a relative state-file setting such as
 `MEMORY_FILE=memory.json` resolves there. `isolated_agent()`
-redirects every state file into `tmp`. With `seeds=True` it also swaps the
-shipped seed pools for empty ones.
+redirects every state file into `tmp`. With `seeds=True` it also ignores
+the example files of the checkout's own `data/`.
 
 The evidence log, the candidate ledger, both promoted views and the persona
 lineage all live next to `examples_file` (`Agent.learning_dir`), so
@@ -237,26 +228,25 @@ The entry points:
 | Entry | What it is |
 |---|---|
 | `personagent` (`persona_agent/cli.py`) | The command. `COMMANDS` in `cli.py` is the list of subcommands, with the module each one runs, and `personagent --help` prints it. With no subcommand it runs `start` when a person is at the terminal, and prints the help otherwise. Each subcommand imports its module only when it runs, so `--home` is in the environment first. Also `python -m persona_agent` |
-| `persona_agent/welcome.py`, `static/welcome/` | The local page `personagent start` opens, on 127.0.0.1 unless `PAGE_HOST` says otherwise: Chat, Activity, Connect apps, Character & settings, with its JSON API. Its style sheets are `app.css` (the shared sizes and colours, the title strip and the sidebar), `chat.css`, `setup.css` (the settings' sections), `onboard.css` (the three-step first run) and `welcome.css` (the controls and the other views); each panel has its own (next row), and `signin.css` belongs to the password page. Activity reads the agent service's `/api/dashboard/` with the token in `<runtime>/dashboard.token`. A second `start` reuses an open page. `static/characters/` holds the character portraits, under their own `LICENSE.md`. The images at the top of `static/` are illustrations the READMEs of earlier releases still link to; the wheel leaves them out |
-| `persona_agent/panels/` | The parts of the page beyond those four views, one module each (health, tools, approvals, character cards, practice and others). A module adds its routes with `mount(app, workspace, body)`, and its page side is `static/welcome/panels/<name>.js` and `<name>.css` |
+| `persona_agent/welcome.py`, `static/welcome/` | The page `personagent start` opens, on 127.0.0.1 unless `PAGE_HOST` says otherwise: Chats, People, Character, Chat apps and Settings, with its JSON API. It consists of plain ES modules and needs no build step: `index.html` is the frame, `js/app.js` starts it, `js/views/` has one module per view, `css/` one style sheet per view beside `base.css` and `frame.css`, `i18n/<code>.json` holds the texts, and `signin.html` is the password page. It reads the agent service's `/api/dashboard/` with the token in `<runtime>/dashboard.token`, or the files of the home while the character is stopped. A second `start` reuses an open page. `static/figures/` holds the characters as the page and an exported character card show them, one folder with their poses each, and has its own `LICENSE.md`; `static/characters/` keeps only the licence of the portraits of 1.4.0 to 1.6.0. The images at the top of `static/` are illustrations the READMEs of earlier releases still link to; the wheel leaves them and `static/characters/` out |
+| `persona_agent/pagechat.py` | The page's own chat with the character: what was said in it, the pictures, and the way to the character and back |
+| `persona_agent/panels/` | The page's API by subject, one module each: chats, people, memory, settings, approvals, character cards and others. `settings.py` saves every setting of the page in one request, all of it or nothing. A module adds its routes with `mount(app, workspace, body)` |
 | `persona_agent/window.py` | The page in a window of its own, drawn by pywebview: WebView2 on Windows, and what the `app` extra finds on macOS and Linux. Without it, `start` falls back to the browser |
 | `persona_agent/pageaccess.py` | The page from another device: where it listens (`PAGE_HOST`, `PAGE_PORT`), the password that guards it there, the sessions of the callers that signed in, and `personagent page password` |
 | `persona_agent/connections.py` | The catalog of platforms the page can connect, and which go direct or through the managed AstrBot |
 | `persona_agent/direct/` | The ten platforms personagent connects itself, one module each: QQ official bots, personal WeChat, Telegram, Discord, Matrix, Twitch, IRC, Zulip, VK and Stoat. They run in one process (`python -m persona_agent.direct`), with credentials in `platforms/direct.json`, and `base.py` holds what they share. `persona_agent/direct_setup.py` is the sign-in, the check with the platform and the saving that the page and `personagent connect <platform>` share |
-| `persona_agent/astrbot_install.py` | The managed AstrBot for every other platform: downloaded into the home on its own Python 3.12, run headless with no dashboard |
+| `persona_agent/astrbot_install.py` | The managed AstrBot for every other platform: downloaded into the personagent folder on its own Python 3.12, run headless with no dashboard |
 | `persona_agent/services.py` | The processes the page or `up` starts (agent, direct, managed AstrBot): they end with it, and what a crashed run left is stopped at the next start |
 | `persona_agent/service.py`, `shortcut.py` | `service` keeps `personagent up` running after a reboot: a systemd user unit on Linux, a LaunchAgent on macOS, the app's own start at sign-in on Windows. `shortcut` puts the icon on the desktop and in the Start menu, on Windows only |
 | `persona_agent/home.py` | Where a deployment lives (`AGENT_HOME`, the checkout, the working folder, `~/personagent`) and where shipped files are found. Stdlib only |
 | `persona_agent/server.py` | The FastAPI service: `/v1/events`, `/v1/outbox`, `/health`, the deprecated `/v1/onebot`, startup checks. `personagent run` starts it |
 | `persona_agent/setup_wizard.py` | `init --terminal` and `connect`: the terminal questions in the language of the install, the key test, the handshake with an AstrBot you already run. `openrouter_signin.py` is the sign-in with OpenRouter that hands back a key |
-| `persona_agent/character.py`, `charcard.py`, `drafting.py` | `character`: a Tavern character card (V1, V2 or V3, as PNG, JSON or CHARX) read into a home or written out of it, and a persona drafted from a sentence or two by one model request. Card text is untrusted: sizes are bounded, and nothing a card names is fetched or run |
-| `persona_agent/mcp_tools.py`, `mcp_client.py` | `tools`: the MCP servers the admin adds, listed in `<home>/mcp.json`, with each tool's switch and who may cause its use. The service runs the servers. `mcp_client.py` is the client, over stdio and Streamable HTTP |
+| `persona_agent/character.py`, `charcard.py`, `drafting.py` | `character`: a Tavern character card (V1, V2 or V3, as PNG, JSON or CHARX) read into a personagent folder or written out of it, and a persona drafted from a sentence or two by one model request. Card text is untrusted: sizes are bounded, and nothing a card names is fetched or run |
 | `persona_agent/approvals.py` | `access`: new chats waiting for the admin's approval on the platforms in `ACCESS_APPROVAL_PLATFORMS`, and the approved and declined ones, in `<runtime>/approvals.json` |
-| `persona_agent/chat_api.py` | The OpenAI-compatible API, `GET /v1/models` and `POST /v1/chat/completions`, so other software can talk to the character. Off unless `CHAT_API_ENABLED` |
-| `persona_agent/coding.py` | The character inside coding agents: `mcp`, the stdio MCP server Claude Code, Codex or DeepSeek Harness starts, `hook`, the optional Stop hook, and what `connect claude-code`, `connect codex` and `connect dsh` write into the coding agent's configuration |
-| `persona_agent/chat.py`, `demo.py` | The simulated group chat and the scripted demo |
-| `persona_agent/dashboard.py` | The agent service's Activity API under `/api/dashboard/`, its token, and the plain-text note at `/`. `decision_log.py` keeps the recent speak decisions it returns |
-| `persona_agent/doctor.py`, `ledger_admin.py`, `memory_admin.py`, `evals.py` | `doctor`, `learned`, `memory` and `eval` |
+| `persona_agent/coding.py` | What 1.6 and earlier wrote into coding agents: `mcp` answers with no tools, `hook` says nothing and removes itself, and `connect <name> --remove` takes both out |
+| `persona_agent/chat.py` | The simulated group chat |
+| `persona_agent/dashboard.py` | The agent service's API for the page, under `/api/dashboard/`, its token, and the plain-text note at `/`. `decision_log.py` keeps the recent speak decisions, which `personagent chat` shows |
+| `persona_agent/doctor.py`, `ledger_admin.py`, `memory_admin.py` | `doctor`, `learned` and `memory` |
 | `persona_agent/updates.py` | The update notice: asks PyPI for a newer release at most once a day, sending only the version number. `UPDATE_CHECK_ENABLED=false` turns it off. `update_helper.py` runs the update after personagent has quit and opens it again. `mirrors.py` has the mirrors the installers use where PyPI or GitHub cannot be reached |
 | `start.bat`, `start.ps1` | Windows from a source ZIP or a clone: make `.venv`, install, then start |
 
@@ -268,7 +258,7 @@ The rest of the package:
 | `persona_agent/turns.py` | Intake: dedup, admission, debounce and the group turn from message to send |
 | `persona_agent/decision.py` | Whether to speak: a group turn's mode (`choose_group_mode`), pacing skips (`pacing_skip`), the cheap gate model (`_gate`), the turn's model work (`_think`), and the shared reply finalizer (`_final_reply`) |
 | `persona_agent/prompt.py` | What the model reads: `_build_group_prompt`, `_build_dm_prompt` and their context blocks |
-| `persona_agent/retrieval.py` | What past material a turn sees: examples, memories, lorebook entries, and the embeddings fetched for them ahead of the prompt |
+| `persona_agent/retrieval.py` | What past material a turn sees: examples, memories, background notes, and the embeddings fetched for them ahead of the prompt |
 | `persona_agent/ranking.py` | The retrieval score: BM25, embedding similarity, scope and recency, with their weights (pure logic) |
 | `persona_agent/embeddings.py` | The optional `/embeddings` call and its cache, in memory and in `runtime/embeddings.jsonl` |
 | `persona_agent/dm.py` | The one-on-one turn |
@@ -278,28 +268,29 @@ The rest of the package:
 | `persona_agent/usage.py` | What the model calls use, per model and day, from each answer's `usage`: the file the page and `doctor` read |
 | `persona_agent/search.py` | Web search when a turn needs it |
 | `persona_agent/proactive.py` | Speaking first: the proactive loops |
-| `persona_agent/memory.py` | Memory commands, automatic memories, core memory |
+| `persona_agent/memory.py` | Memory commands, automatic memories, the note on how a chat gets on, what the character said about itself |
 | `persona_agent/consolidate.py` | Consolidation: one batched judge-model call that moves a stretch of a chat leaving its window into long-term memory, as the running summary, dated events and facts. Each operation of the answer is checked on its own and fails closed |
 | `persona_agent/memstore.py`, `memstate.py`, `memtrash.py` | The durable memory files (ids, strict loading, the daily copy, the one-time migration of `memory.json`), the bookkeeping in `runtime/memory_state.json`, and what memory removed and can still restore, in `runtime/memory_trash.jsonl`. No model call in any of them |
 | `persona_agent/episodes.py`, `chatlog.py`, `recent.py` | Per chat: its events and running summary (`runtime/episodes.json`), the append-only log of the lines it took in and sent (`runtime/log/`), and the recent lines kept across a restart (`runtime/recent.json`) |
+| `persona_agent/bonds.py` | What the character has said about itself (`runtime/self.json`), how long it has known each person (`runtime/people.json`), and when a plan or promise is due |
 | `persona_agent/people.py` | Who is the same person across chats. Only the operator is linked: every admin account and every page chat |
 | `persona_agent/timewords.py` | Time words in the ten chat languages, such as "last week", read into a time range without a model call |
-| `persona_agent/views.py` | Seed and learned data kept fresh from disk: pools, promoted views, filters, lorebook |
+| `persona_agent/views.py` | Seed and learned data kept fresh from disk: pools, promoted views, filters, background notes |
 | `persona_agent/settings.py` | `AgentSettings`: everything the agent is configured with, built once and passed in |
 | `persona_agent/config_env.py` | The one way to read a setting from the environment (`env_int`, `env_bool`, `env_str`, ...) |
-| `persona_agent/langs.py`, `locales/` | The ten languages personagent speaks to the person running it. English and Chinese sit next to the code that prints them. `locales/<code>.json` holds the other eight for the setup wizard, the terminal chat and the demo, and `locales/terminal/<code>.json` holds every language but English for `--help`, `doctor` and the refusals of a start. Both are keyed by the English sentence. `tools/locale_gaps.py` lists what a language still lacks, and `tests/test_locales.py` fails on a gap |
+| `persona_agent/langs.py`, `locales/` | The ten languages personagent speaks to the person running it. English and Chinese sit next to the code that prints them. `locales/<code>.json` holds the other eight for the setup wizard and the terminal chat, and `locales/terminal/<code>.json` holds every language but English for `--help`, `doctor` and the refusals of a start. Both are keyed by the English sentence. `tools/locale_gaps.py` lists what a language still lacks, and `tests/test_locales.py` fails on a gap |
 | `persona_agent/chatlangs/` | The languages people chat in, one module each: how a memory command in that language is read, and the fixed lines the agent says without the model |
-| `persona_agent/prompts.py` | The persona contract (style guide, output protocol, intent rules) and the `[style]` block parser |
+| `persona_agent/prompts.py` | How the character talks: one page for every chat, the answer format, the gate's question, and the `[style]` block parser |
 | `persona_agent/textproc.py` | Pure text: tokenising, sanitising, the whitelist validator, splitting, the prompt's data frames |
+| `persona_agent/idnumbers.py` | National ID, card and bank account numbers, which are never put in memory |
 | `persona_agent/ingestion.py` | Links, share cards, images, OCR, vision, SSRF guard |
 | `persona_agent/transport.py` | Throttling, chunking, typing simulation, sends, connector conversation LRU |
-| `persona_agent/learning.py` | Self-eval, reaction adjudication, the evolution loop: the glue that records evidence and proposes candidates |
+| `persona_agent/learning.py` | Reaction adjudication: the glue that records evidence and proposes candidates |
 | `persona_agent/evidence.py` | The append-only evidence log: schema, strength classification, idempotent appends (pure logic) |
 | `persona_agent/candidates.py` | Versioned candidates, the append-only lifecycle ledger, the materialized retrieval views (pure logic) |
 | `persona_agent/promotion.py` | The promotion policy: thresholds, scope compatibility, conflicts. `EvidenceIndex` and `retract_example` |
 | `persona_agent/adoption.py` | The character's own judgement on what it learned, for the holds no further reaction can clear: adopt, discard or keep observing (pure logic) |
 | `persona_agent/reactions.py` | Reaction attribution and adjudicator prompts (pure logic) |
-| `persona_agent/evolution.py` | Low-score eval → diagnosis → BAD/OK pair, dedup, pool trimming (pure logic) |
 | `persona_agent/endpoints.py` | Which OpenAI-compatible endpoint serves a model name (the fallback may have its own), and base-URL spelling |
 | `persona_agent/connector.py` | Translating a `/v1/events` event to the internal shape, and the reply sink ([docs/connectors.md](../docs/connectors.md) has the schema) |
 | `persona_agent/outbox.py` | Messages no request is waiting for: each connector conversation's reply handle, and the queue a connector pulls from `/v1/outbox` |
@@ -310,7 +301,7 @@ The rest of the package:
 | `persona_agent/storage.py` | File locks, atomic replace, locked JSONL appends and rotation |
 | `persona_agent/paths.py` | Deployment root (`AGENT_HOME`), runtime-dir isolation, seed lookup, JSONL reading |
 | `persona_agent/health.py`, `preflight.py` | Dependency probes; startup config check (missing or misspelled keys) |
-| `tools/` | Offline scripts that are not part of the package; [docs/tools.md](../docs/tools.md) lists them |
+| `tools/` | Offline scripts that are not part of the package; [docs/connectors.md](../docs/connectors.md#scripts-in-tools) lists them |
 
 New behaviour goes in the module that owns the concern. If a change needs
 state from two mixins, it probably belongs in `agent.py`.
@@ -322,10 +313,12 @@ tested without constructing an `Agent`.
 
 To add a setting, add it to `AgentSettings` in `settings.py` and read it
 with the `config_env` helpers. Settings of the HTTP layer, such as
-`SERVER_HOST`, are read in `server.py`. Then document the setting in
-`.env.example`. Preflight reports any `.env` key that is not in
-`.env.example` as a misspelling, and `tests/test_http.py` fails if a setting
-the code reads is missing from `.env.example`.
+`SERVER_HOST`, are read in `server.py`. Then add its name to `SETTINGS` in
+`preflight.py`: preflight reports any other `.env` key as a misspelling, and
+`tests/test_http.py` fails if a setting the code reads is missing there.
+Document a setting a person decides on in `.env.example`, and one for tuning
+in the table of [docs/deploy.md](../docs/deploy.md#settings) and its
+translations.
 
 ## Style
 
@@ -344,24 +337,24 @@ the code reads is missing from `.env.example`.
 
 The English page is the source of truth. These pages exist in ten
 languages (English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français,
-Deutsch, Português (Brasil) and Русский): `README`, `docs/start`,
-`docs/guide`, `docs/connectors`, `docs/tools`, `docs/DISCLAIMER`, and the
-READMEs of the AstrBot plugin, of the Satori and Matrix connectors and of
-the connector SDK. A translation sits next to its page as
-`<page>.<code>.md`. The README's are
+Deutsch, Português (Brasil) and Русский): `README`, `docs/guide`,
+`docs/deploy`, `docs/connectors`, and the READMEs of the AstrBot plugin, of
+the Satori and Matrix connectors and of the connector SDK. A translation
+sits next to its page as `<page>.<code>.md`. The README's are
 `README.zh-CN.md` at the root and the other eight in `docs/readme/`. A
 translation is written in natural language for its readers rather than
 translated line by line. When you change a fact in the English page, change
 it in every translation.
 
-`docs/deploy.md` has seven translations and no Chinese one.
-`docs/deploy.zh-CN.md` is a separate step-by-step guide in Chinese that
-covers installing, connecting QQ by scan, other platforms, troubleshooting
-and the third-party AstrBot and NapCat route, and closes with the reference
-part of `docs/deploy.md`. `docs/deploy.zh-TW.md` is that guide in
-Traditional Chinese. `docs/setup-for-agents.md` is in English only. Images
-in a README use absolute `raw.githubusercontent.com` URLs so they render on
-PyPI.
+`docs/start`, `docs/tools`, `docs/DISCLAIMER` and `docs/setup-for-agents.md`
+only say where their contents are now. Released versions link to them and to
+the anchors written as `<a id>` in the guides, so keep both.
+
+Write the names of the page's views and buttons as the page does; they are
+in `persona_agent/static/welcome/i18n/<code>.json`. Images in a README use
+absolute `raw.githubusercontent.com` URLs so they render on PyPI. A picture
+of the page keeps its file name when it is replaced, because the READMEs of
+released versions show it too.
 
 ## Releasing
 
@@ -370,23 +363,14 @@ A release is a tag. Only the maintainer cuts one.
 1. Put the version in `pyproject.toml`, `persona_agent/__init__.py`
    (`__version__`) and the plugin's `metadata.yaml`. A test fails if the
    three differ.
-2. Put it in the pages that name a version. No test checks these.
-   - The status line in the last section of `docs/guide.md` and its nine
-     translations ("personagent X.Y.Z is on PyPI").
-   - `docs/setup-for-agents.md` names the oldest release its commands work
-     with in four places: "works with personagent X.Y.Z from PyPI and
-     later" at the top, then `personagent X.Y.Z` in the checklist, in the
-     install check and in the start log. Raise the four when the file uses
-     something the release adds. A step that waits for a release says
-     "newer than A.B.C". Make that line name the release.
-3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] — YYYY-MM-DD`
+2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] — YYYY-MM-DD`
    (an em dash) and put a new, empty `## [Unreleased]` above it. In the link
    list at the end, add
    `[X.Y.Z]: https://github.com/wangkant/personagent/compare/vA.B.C...vX.Y.Z`
    under the `[Unreleased]` line and point that line at `vX.Y.Z...HEAD`. The
    section under the version becomes the release notes.
-4. Merge to `main` and wait for CI to pass.
-5. Tag `main` and push the tag:
+3. Merge to `main` and wait for CI to pass.
+4. Tag `main` and push the tag:
 
    ```bash
    git tag vX.Y.Z

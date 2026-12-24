@@ -115,10 +115,10 @@ def test_a_command_names_a_home_the_bare_command_would_not_find(monkeypatch, tmp
     monkeypatch.setattr(sw.homes, "is_checkout", lambda *a: False)
     monkeypatch.setattr(sw.homes, "default_home", lambda: tmp_path / "personagent")
     cwd_home = sw.Launcher(python="python", home=tmp_path / "somewhere")
-    assert "--home" in " ".join(cwd_home.shown("demo"))
+    assert "--home" in " ".join(cwd_home.shown("chat"))
     assert "--home" in " ".join(cwd_home.argv("chat"))
     usual = sw.Launcher(python="python", home=tmp_path / "personagent")
-    assert "--home" not in " ".join(usual.shown("demo"))
+    assert "--home" not in " ".join(usual.shown("chat"))
 
 
 def test_a_python_path_with_spaces_is_runnable_in_powershell(monkeypatch) -> None:

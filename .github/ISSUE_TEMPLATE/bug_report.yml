@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Read [Troubleshooting](https://github.com/wangkant/personagent/blob/main/docs/guide.md#troubleshooting) in the guide first. If a connected bot does not answer, check [When the bot goes quiet](https://github.com/wangkant/personagent/blob/main/docs/deploy.md#when-the-bot-goes-quiet) as well; most silent bots are one of its ten items.
+        Thanks for reporting. Read [Troubleshooting](https://github.com/wangkant/personagent/blob/main/docs/guide.md#troubleshooting) in the guide first. If a connected bot does not answer, check [When the bot goes quiet](https://github.com/wangkant/personagent/blob/main/docs/deploy.md#when-the-bot-goes-quiet) as well.
 
         If the bot **said the wrong thing**, use the "Persona report" form instead. If you want something it **does not do yet**, use "Feature request". If you have a **question**, use "Question".
 
@@ -14,8 +14,8 @@ body:
     id: version
     attributes:
       label: Version
-      description: The output of `personagent --version`. If you run it with uvx and did not install it, put `uvx` in front. The local page shows it under **App** > **Version and updates**.
-      placeholder: personagent 1.6.0
+      description: The output of `personagent --version`. If you run it with uvx and did not install it, put `uvx` in front. The page shows it under **Settings** > **General**.
+      placeholder: personagent 1.7.0
     validations:
       required: true
   - type: dropdown
@@ -50,8 +50,8 @@ body:
     attributes:
       label: Chat platform and connector
       options:
-        - No chat platform (the local page or personagent chat)
-        - A platform personagent connects itself (QQ, WeChat, Telegram, Discord and others)
+        - No chat platform (the page or personagent chat)
+        - A platform personagent connects itself (QQ, WeChat, Telegram, Discord, Matrix, Twitch, IRC, Zulip, VK, Stoat)
         - A platform through the AstrBot personagent manages
         - An AstrBot I run myself
         - The Satori or Matrix connector from integrations/
@@ -63,7 +63,7 @@ body:
     id: platform_name
     attributes:
       label: Which platform (optional)
-      description: The platform the problem shows on, and NapCat if you use it.
+      description: The platform the problem shows on, and the bridge, if you use one.
       placeholder: Telegram
   - type: textarea
     id: what
@@ -76,7 +76,7 @@ body:
     id: doctor
     attributes:
       label: Output of `personagent doctor`
-      description: It checks the settings and each upstream service, and sends a tiny request for each job it checks, four with the default settings; on a free model they count toward the daily limit. It hides keys. Check the output before pasting. If you run it with uvx and did not install it, the command is `uvx personagent doctor`. If you use only the local page, copy what **App** > **Run check** shows. If neither runs, say so and paste the error you get.
+      description: It checks the settings and each upstream service, and sends a tiny request for each job it checks, four with the default settings; on a free model they count toward the daily limit. It hides keys. Check the output before pasting. If you run it with uvx and did not install it, the command is `uvx personagent doctor`. If you use only the page, copy the result of the check in **Settings** > **General**. If neither runs, say so and paste the error you get.
       render: shell
     validations:
       required: true
@@ -87,9 +87,9 @@ body:
       description: |
         The lines around the problem, from wherever you run it.
 
-        - The local page or `personagent up`: **App** > **Logs** on the page, or the files in `runtime/desktop/` in the home folder (`~/personagent` by default).
+        - The page or `personagent up`: the logs in **Settings** > **General** on the page, or the files in `runtime/desktop/` in the personagent folder (`~/personagent` by default).
         - `personagent run`: what it printed in the terminal.
-        - `personagent chat`: paste the line in square brackets it printed (`[error: ...]`) and what you typed before it. If it named a file (`runtime/trial/chat-error.log` in the home folder), paste its last entry too.
+        - `personagent chat`: paste the line in square brackets it printed (`[error: ...]`) and what you typed before it. If it named a file (`runtime/trial/chat-error.log` in the personagent folder), paste its last entry too.
         - An AstrBot you run yourself: the lines of its log starting `personagent:`.
 
         Logs can contain chat text: remove it, and redact names and IDs.
