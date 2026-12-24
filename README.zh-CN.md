@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/assets/personagent-cover.webp" alt="personagent 与七个内置角色并排站立" width="100%">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/persona_agent/static/app.png" alt="" width="88">
 </p>
 
-<h3 align="center">像人一样的智能体，可连接你使用的所有平台。</h3>
+<h1 align="center">personagent</h1>
+
+<p align="center">像人一样的智能体，可连接你使用的所有平台。</p>
 
 <p align="center">
   <a href="https://pypi.org/project/personagent/"><img src="https://img.shields.io/pypi/v/personagent?style=flat-square&label=PyPI&labelColor=24292f&color=0969da&cacheSeconds=3600" alt="PyPI"></a>
@@ -20,40 +22,15 @@ personagent 免费，在你自己的电脑上运行。语言模型由你选择�
 [**安装**](#安装) | [支持的平台](#支持的平台) | [费用](#费用) | [使用指南](https://github.com/wangkant/personagent/blob/main/docs/guide.zh-CN.md) | [更新内容](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md)（英文）
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/talk.zh-CN.webp" alt="群聊「周五桌游」。阿杰说这周来不了，没有说明原因；角色小夏记得周六上午是第四次考科目三，提醒看后视镜，并说会留着位子。" width="920">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.zh-CN.jpg" alt="personagent 的页面：左侧为所有平台的聊天，中间为打开的群聊，其中一行说明角色未回复的原因，右侧为前情提要和角色记住的事" width="920">
 </p>
 
-## 知道何时开口
+## 功能
 
-在群聊中，被提到时会回复，有话可说时会加入。其余时候保持安静，并向你说明原因，该说明仅你可见。
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/quiet.zh-CN.webp" alt="群聊中的两个片段。有人问备用钥匙在哪里，已经有人回答，角色没有说话，并显示「未回复：没有需要补充的」。随后大家投票选豆花的甜咸，角色投了甜的。" width="920">
-</p>
-
-## 记得每个人
-
-对方说过什么、彼此相识多久、接下来有什么安排。它记住的内容均可查看、更正和移除。
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/memory.zh-CN.webp" alt="角色记住的关于小林的内容，每条附有日期，其中一条是对花生过敏。聊天中，角色因此提醒小林那份不要放花生碎。" width="920">
-</p>
-
-## 七个角色，也可以自己创建
-
-可以选择内置角色，用一句话描述想要的角色，或导入角色卡。有人认真询问是否为 AI 时，角色会如实承认。
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/cast.zh-CN.webp" alt="七个内置角色，各附一段说话示例：DeepSeek娘、Claude娘、GPT娘、温和的倾听者、爱书人、游戏伙伴和冷面损友" width="920">
-</p>
-
-## 一个页面管理全部内容
-
-所有平台的聊天、认识的人、角色和设置都在电脑上的同一个页面中。各平台使用同一个角色，只回复经你允许的聊天。
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.zh-CN.jpg" alt="personagent 的页面：左侧为所有平台的聊天，中间为打开的群聊，其中一行说明角色未回复的原因，右侧为角色" width="920">
-</p>
+- **知道何时开口**：在群聊中，被提到时会回复，有话可说时会加入。其余时候保持安静，并向你说明原因，该说明仅你可见。
+- **记得每个人**：对方说过什么、彼此相识多久、接下来有什么安排。它记住的内容均可查看、更正和移除。
+- **七个角色，也可以自己创建**：可以选择内置角色，用一句话描述想要的角色，或导入角色卡。有人认真询问是否为 AI 时，角色会如实承认。
+- **一个页面管理全部内容**：所有平台的聊天、认识的人、角色和设置都在电脑上的同一个页面中。各平台使用同一个角色，只回复经你允许的聊天。
 
 ## 安装
 

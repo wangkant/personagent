@@ -80,7 +80,7 @@ personagent is one page, in its own window or in your browser. It has five views
 | **Chat apps** | Connecting the character to chat apps |
 | **Settings** | Model, replies, access, general, data |
 
-![The Chats view: the list of chats with a request on top, an open group with a line that says why the character did not reply, and the character at the right](welcome.jpg)
+![The Chats view: the list of chats with a request on top, an open group with a line that says why the character did not reply, and at the right a summary of the chat and what the character remembers from it](welcome.jpg)
 
 ## The character
 

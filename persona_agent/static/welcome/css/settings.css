@@ -20,7 +20,7 @@
 .picks { display: grid; align-content: start; margin: 12px -10px 0; max-height: min(46vh, 380px); overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--thin) transparent; }
 .picks button { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 7px 10px; border-radius: 8px; }
 .picks button:hover { background: var(--pale); }
-.picks button[aria-current] { background: var(--tide); font-weight: 650; }
+.picks button[aria-current] { background: var(--tide); font-weight: 600; }
 .picks button:focus-visible { outline-offset: -2px; }
 .picks span { min-width: 0; overflow-wrap: anywhere; }
 .picks small { flex: none; font-size: 13px; font-weight: 400; color: var(--soft); }

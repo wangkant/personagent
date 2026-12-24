@@ -197,8 +197,8 @@ def main(argv: list[str] | None = None) -> int:
             answered = until(f"document.querySelector('#body').innerText.includes({json.dumps(REPLY)})", 90)
             check("the character answers in the window", answered is True,
                   js("document.querySelector('#body').innerText.slice(-300)"))
-            js("document.querySelector('#top .place[href=\"#/people\"]').click()")
-            people = until("!!document.querySelector('#top .place[href=\"#/people\"][aria-current=page]')", 20)
+            js("document.querySelector('#tabs .place[href=\"#/people\"]').click()")
+            people = until("!!document.querySelector('#tabs .place[href=\"#/people\"][aria-current=page]')", 20)
             check("the view People opens", people is True)
             check("nothing was sent to the system browser", not sent_to_browser, sent_to_browser)
         except Exception as error:

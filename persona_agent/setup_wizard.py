@@ -967,9 +967,6 @@ class Character:
     stem: str = ""
     # The name it had before 1.5, which homes set up then still carry.
     old_name: str = ""
-    # The page's colour while it is there, at least 4.5:1 on white and on its own tint, and its name's font weight.
-    ink: str = "#2A41C4"
-    weight: int = 540
 
     @property
     def label(self) -> str:
@@ -992,22 +989,22 @@ class Character:
 TEMPLATE = "template"
 CHARACTERS: tuple[Character, ...] = (
     Character("dry-wit", ("Dry-witted friend: deadpan, short replies, teases lightly",
-                          "冷面损友：冷幽默，回复简短，调侃适可而止"), ink="#00737A"),
+                          "冷面损友：冷幽默，回复简短，调侃适可而止")),
     Character("warm-listener", ("Warm listener: asks how you are, remembers the small things",
-                                "温和的倾听者：关心你的近况，记得生活中的细节"), ink="#8B4A1E", weight=420),
+                                "温和的倾听者：关心你的近况，记得生活中的细节")),
     Character("gamer", ("Gamer: co-op shooters and a farming game, friendly trash talk",
-                        "游戏伙伴：喜爱合作射击和种田游戏，常以玩笑互相调侃"), ink="#BE2430", weight=680),
+                        "游戏伙伴：喜爱合作射击和种田游戏，常以玩笑互相调侃")),
     Character("bookworm", ("Bookworm: careful words, recommends books when asked",
-                           "爱书人：措辞考究，仅在被问及时推荐书籍"), ink="#2A7038", weight=350),
+                           "爱书人：措辞考究，仅在被问及时推荐书籍")),
     Character("chatgpt", ("The GPT dragon girl: proud, fond of treasure, haggles over every price",
                           "GPT 娘（白龙）：骄傲自信，喜爱财宝，买什么都要还价"),
-              stem="GPT", old_name="ChatGPT", ink="#7A3DB5", weight=740),
+              stem="GPT", old_name="ChatGPT"),
     Character("deepseek", ("The DeepSeek whale girl: clever, a little lazy, happy with a bowl of plain rice",
                            "DeepSeek 鲸鱼娘：聪明而略显懒散，言语讨喜，以白米饭为主食"),
-              stem="DeepSeek", old_name="DeepSeek", ink="#2A41C4", weight=620),
+              stem="DeepSeek", old_name="DeepSeek"),
     Character("claude", ("The Claude lady: well-bred, gentle and candid, raised under strict house rules",
                          "Claude 娘（豪门圣女）：温柔端庄，坦诚直率，家规严格"),
-              stem="Claude", old_name="Claude", ink="#B93A12", weight=460),
+              stem="Claude", old_name="Claude"),
     Character(TEMPLATE, ("Write my own later: a plain starting character to edit",
                          "稍后自行编写：先使用一个基础角色，之后再修改")),
 )

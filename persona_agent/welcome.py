@@ -1002,7 +1002,7 @@ def create_app(home: Path, token: str, *, workspace: Workspace | None = None,
     async def catalog():
         return {"providers": [{"id": p.key, "name": list(p.name), "note": list(p.note), "baseUrl": p.base_url,
                                "model": p.model, "keyUrl": p.key_url} for p in sw.PROVIDERS],
-                "characters": [{"id": c.key, "name": list(c.title), "ink": c.ink, "weight": c.weight,
+                "characters": [{"id": c.key, "name": list(c.title),
                                 "figure": figures[c.key],
                                 # By the character's language.
                                 "defaultNames": {lang: c.name_in(lang) for lang in sw.LANGS} if c.stem else None,
@@ -1010,8 +1010,6 @@ def create_app(home: Path, token: str, *, workspace: Workspace | None = None,
                                 "samples": {lang: sample_chats(sw.persona_source(c.key, lang).read_text(
                                     encoding="utf-8")) for lang in sw.LANGS}}
                                for c in sw.CHARACTERS],
-                # Of a character with no ink of its own.
-                "look": {"ink": sw.Character.ink, "weight": sw.Character.weight},
                 "ownAvatarLimit": sw.MAX_OWN_AVATAR, "personaLimit": charcard.PERSONA_LIMIT,
                 "platforms": conn.catalog()}
 

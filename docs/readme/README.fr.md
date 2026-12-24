@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/assets/personagent-cover.webp" alt="personagent et ses sept personnages, côte à côte" width="100%">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/persona_agent/static/app.png" alt="" width="88">
 </p>
 
-<h3 align="center">Un agent qui se comporte comme une personne, sur toutes les plateformes que vous utilisez.</h3>
+<h1 align="center">personagent</h1>
+
+<p align="center">Un agent qui se comporte comme une personne, sur toutes les plateformes que vous utilisez.</p>
 
 <p align="center">
   <a href="https://pypi.org/project/personagent/"><img src="https://img.shields.io/pypi/v/personagent?style=flat-square&label=PyPI&labelColor=24292f&color=0969da&cacheSeconds=3600" alt="PyPI"></a>
@@ -20,40 +22,15 @@ personagent est gratuit et fonctionne sur votre propre ordinateur, avec le modè
 [**Installation**](#installation) | [Messageries](#messageries) | [Coût](#coût) | [Guide d’utilisation](https://github.com/wangkant/personagent/blob/main/docs/guide.fr.md) | [Nouveautés](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md) (en anglais)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/talk.fr.webp" alt="Une discussion de groupe à propos des jeux de société du vendredi. Sam ne peut pas venir et ne dit pas pourquoi. Nova, le personnage, se souvient que Sam passe son permis de conduire pour la quatrième fois samedi matin, lui rappelle de penser aux rétroviseurs et promet de lui garder sa chaise." width="920">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/page-chats.fr.webp" alt="La page de personagent : à gauche, les discussions de toutes les messageries ; au milieu, une discussion de groupe ouverte, avec une ligne qui indique pourquoi le personnage n’a pas répondu ; à droite, un résumé et les souvenirs que le personnage en garde" width="920">
 </p>
 
-## Il sait quand parler
+## Fonctionnalités
 
-Dans un groupe, il répond quand on s’adresse à lui et intervient quand il a quelque chose à dire. Le reste du temps, il se tait, et personagent vous en indique la raison. Personne d’autre ne la voit.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/quiet.fr.webp" alt="Deux moments d’une discussion de groupe. Chloé demande qui a le double des clés et Julien répond ; le personnage ne dit rien, et une ligne indique : « Pas de réponse : rien à ajouter ». Ensuite, le groupe vote entre « pain au chocolat » et « chocolatine » ; Julien choisit le premier mot, le personnage le second." width="920">
-</p>
-
-## Il se souvient des personnes
-
-Ce qu’elles lui ont dit, depuis quand il les connaît et ce qu’elles ont prévu. Vous pouvez lire, corriger et supprimer ses souvenirs.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/memory.fr.webp" alt="Ce que le personnage retient de Léna, chaque souvenir avec sa date ; parmi eux, une allergie aux cacahuètes. Dans la discussion, il lui déconseille donc le mafé." width="920">
-</p>
-
-## Sept personnages, ou le vôtre
-
-Choisissez un personnage prêt à l’emploi, décrivez-en un en une phrase ou importez une carte de personnage. Si on lui demande sérieusement s’il est une IA, chaque personnage répond oui.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/cast.fr.webp" alt="Les sept personnages prêts à l’emploi, chacun avec un court exemple de sa façon de parler : DeepSeek-chan, Claude-chan, GPT-chan, l’oreille attentive, la grande lectrice, le joueur et l’amie pince-sans-rire" width="920">
-</p>
-
-## Tout sur une seule page
-
-Les discussions de toutes vos messageries, les contacts, le personnage et les réglages se trouvent sur une seule page, sur votre ordinateur. Le personnage est le même dans toutes les messageries et ne répond que dans les discussions que vous approuvez.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/page-chats.fr.webp" alt="La page de personagent : à gauche, les discussions de toutes les messageries ; au milieu, une discussion de groupe ouverte, avec une ligne qui indique pourquoi le personnage n’a pas répondu ; à droite, le personnage" width="920">
-</p>
+- **Il sait quand parler.** Dans un groupe, il répond quand on s’adresse à lui et intervient quand il a quelque chose à dire. Le reste du temps, il se tait, et personagent vous en indique la raison. Personne d’autre ne la voit.
+- **Il se souvient des personnes.** Ce qu’elles lui ont dit, depuis quand il les connaît et ce qu’elles ont prévu. Vous pouvez lire, corriger et supprimer ses souvenirs.
+- **Sept personnages, ou le vôtre.** Choisissez un personnage prêt à l’emploi, décrivez-en un en une phrase ou importez une carte de personnage. Si on lui demande sérieusement s’il est une IA, chaque personnage répond oui.
+- **Tout sur une seule page.** Les discussions de toutes vos messageries, les contacts, le personnage et les réglages se trouvent sur une seule page, sur votre ordinateur. Le personnage est le même dans toutes les messageries et ne répond que dans les discussions que vous approuvez.
 
 ## Installation
 
