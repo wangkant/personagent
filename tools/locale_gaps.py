@@ -1,5 +1,5 @@
 """What each language in persona_agent/locales/ still lacks: the sentences of the
-setup wizard, the terminal trial and the demo that would show in English.
+setup wizard and the terminal trial that would show in English.
 
     python tools/locale_gaps.py
     python tools/locale_gaps.py ja    # the sentences themselves
@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from persona_agent import chat, demo, langs  # noqa: E402
+from persona_agent import chat, langs  # noqa: E402
 from persona_agent import setup_wizard as sw  # noqa: E402
 
 #: Stay as written in every language: brand names, commands, speakers.
@@ -40,12 +40,7 @@ def keys() -> set[str]:
     sentences([p.name[0] for p in sw.PROVIDERS] + [p.note[0] for p in sw.PROVIDERS], out)
     sentences([c.title[0] for c in sw.CHARACTERS], out)
     sentences([prompt[0] for fields in sw.PLATFORMS.values() for _, prompt in fields], out)
-    sentences([chat._TEXT["en"], demo._TEXT["en"], demo.PERSONA["en"], demo._RETRY["en"],
-               demo._PROBE["en"][1:], list(demo._ZH_LEDGER_REASONS)], out)
-    for beats in demo.SCRIPTS["en"].values():
-        for beat in beats:
-            verdict = {k: v for k, v in (beat.verdict or {}).items() if k != "reaction"}
-            sentences([beat.text, beat.reply, verdict], out)
+    sentences(chat._TEXT["en"], out)
     return out - SAME
 
 

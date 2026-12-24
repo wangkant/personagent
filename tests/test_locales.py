@@ -18,7 +18,7 @@ TRANSLATED = [code for code in langs.CODES if code not in ("en", "zh")]
 
 
 @pytest.mark.parametrize("code", TRANSLATED)
-def test_the_wizard_the_trial_and_the_demo_are_translated(code: str) -> None:
+def test_the_wizard_and_the_trial_are_translated(code: str) -> None:
     missing = sorted(locale_gaps.keys() - set(langs.catalog(code)))
     check(f"locales/{code}.json has every sentence", not missing,
           f"{len(missing)} would show in English:\n" + "\n".join(missing))
@@ -71,7 +71,7 @@ MEMORY_SENTENCES = (
     "only this chat, by its key as the list shows it", "print JSON instead of a table",
     "forget one item by its id", "the item's id, or the start of it",
     "bring back a removed item by its id", "the removed item's id, or the start of it",
-    "Chat: {0}", "Chat: This page (key {0})",
+    "Said about itself", "Chat: {0}", "Chat: This page (key {0})",
     "What is said in `personagent chat` is practice, kept apart, and does not show here.",
     "Id", "Kind", "About", "First noted", "Last used", "Checked", "not yet", "Text", "Reason", "Removed",
     "Restorable until", "Always in mind", "Earlier in this chat", "Fact", "Event",
@@ -89,8 +89,8 @@ MEMORY_SENTENCES = (
     "That id matches more than one item; give more characters.", "Forgotten.",
     "To bring it back within 24 hours: {0}", "Restored.", "This item already exists.",
     "This item can no longer be restored.",
-    "The service is running, but its activity data is turned off (DASHBOARD_ENABLED=false), "
-    "so its memory cannot be reached from here. Turn activity data on, or stop the service first.",
+    "The service is running with DASHBOARD_ENABLED=false, so its memory cannot be reached from "
+    "here. Set it to true and restart the service, or stop the service first.",
     "The running service did not answer. Try again in a moment.",
     "The memory file {0} is damaged and was left untouched. A copy from {1} is at {2}; "
     "move it in place of the damaged file to start from it, or move the damaged file "
@@ -153,8 +153,6 @@ def test_what_points_a_stranger_onward_is_said_in_every_language(code: str, tmp_
                 "doctor: a web page": not_json(other, b"<html>"),
                 "doctor: not an answer, by setting": not_json(ours, b"junk"),
                 "doctor: not an answer": not_json(other, b"junk"),
-                "doctor: the API row": doctor.chat_api_row({"enabled": False, "key": False})[1],
-                "doctor: the tools row": doctor.tools_row({"servers": 0})[1],
                 "doctor: the page row": doctor.page_row(row)[1],
                 "no display": services.no_display_hint(tmp_path),
                 "plain HTTP": welcome.remote_lines(remote, 8090)[1]}
