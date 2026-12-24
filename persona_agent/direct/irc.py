@@ -10,7 +10,9 @@ import logging
 import re
 import ssl
 import time
+from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlsplit
 
 from .base import Platform, Refused, Unsupported, backoff_sleep, send_failed, raw_id
 
@@ -22,7 +24,7 @@ CONNECT_TIMEOUT_S = 30
 REGISTER_TIMEOUT_S = 60
 # Silence this long gets a PING of our own; the same again drops the link.
 IDLE_S = 180
-# One line per this many seconds keeps the server's flood limit away.
+# One message per this many seconds, and one typing sign, keeps the server's flood limit away.
 PACE_S = 1.5
 # A nick still held by our own dropped connection frees up within minutes.
 NICK_WAIT_S = 30
@@ -36,7 +38,19 @@ SASL_CHUNK = 400
 IDENTIFY_WAIT_S = 15
 IDENTIFIED_WORDS = ("you are now identified", "you are successfully identified", "now recognized",
                     "password accepted")
-JOIN_FAILED = {"403", "405", "471", "473", "474", "475", "477", "489"}
+JOIN_FAILED = {"403", "405", "437", "470", "471", "473", "474", "475", "476", "477", "479", "480", "489"}
+# A full, throttled or briefly unavailable channel is tried again after JOIN_RETRY_S.
+JOIN_LATER = {"437", "471", "480"}
+JOIN_RETRY_S = 120
+# Taken where the server offers them: who is logged in to services, message ids
+# and marks, when a message was sent, and our own messages back once delivered.
+WANTED_CAPS = ("account-tag", "message-tags", "server-time", "echo-message")
+# The typing specification allows one sign per this many seconds and chat.
+TYPING_GAP_S = 3
+# Our own last messages, kept to recognise a reply to one of them.
+OWN_KEPT = 200
+# The status code for a channel the character cannot join or write in.
+CHANNEL_REFUSED = "channel_refused"
 BANNED_WORDS = ("k-lined", "g-lined", "z-lined", "d-lined", "k-line", "g-line", "banned", "akill")
 FORMATTING = re.compile(r"\x03(\d{1,2}(,\d{1,2})?)?|\x04([0-9a-fA-F]{6}(,[0-9a-fA-F]{6})?)?|[\x02\x0f\x11\x16\x1d\x1e\x1f]")
 NICK_CHARS = r"[\w\[\]\\`^{}|-]"
@@ -107,6 +121,18 @@ def split_bytes(text: str, limit: int) -> list[str]:
     return [p for p in pieces if p]
 
 
+def parse_server(value: Any) -> tuple[str, int | None]:
+    """Host and port of a server given as a name, as host:port or as an ircs:// link."""
+    text = str(value or "").strip() or DEFAULT_SERVER
+    if text[0] != "[" and "//" not in text and text.count(":") > 1:
+        return text, None               # a bare IPv6 address
+    try:
+        parts = urlsplit(text if "//" in text else f"//{text}")
+        return parts.hostname or text, parts.port
+    except ValueError:
+        return text, None
+
+
 def parse_channels(value: Any, chantypes: str = "#&") -> list[str]:
     channels = []
     for name in re.split(r"[,\s]+", str(value or "")):
@@ -123,19 +149,20 @@ def parse_channels(value: Any, chantypes: str = "#&") -> list[str]:
 
 class IRC(Platform):
     kind = "irc"
-    capabilities = ("outbox",)
+    capabilities = ("outbox", "text_only")
 
     def __init__(self, values: dict, *, client=None, connect=None):
         # `client` is unused: IRC has no HTTP side, the hook is kept for symmetry.
         super().__init__(values)
-        self.server = str(values.get("irc_server") or DEFAULT_SERVER).strip()
+        self.server, port = parse_server(values.get("irc_server"))
         try:
-            self.port = int(values.get("irc_port") or DEFAULT_PORT)
+            self.port = port or int(values.get("irc_port") or DEFAULT_PORT)
         except (TypeError, ValueError):
             self.port = DEFAULT_PORT
         self.wanted_nick = str(values.get("irc_nick") or "").strip()
         self.nick = self.wanted_nick
         self._password = str(values.get("irc_password") or "")
+        self.owner = " ".join(str(values.get("irc_owner") or "").split())[:24]
         self.channels = parse_channels(values.get("irc_channels"))
         self._connect = connect
         self.casemap = CASEMAPS["rfc1459"]
@@ -150,6 +177,15 @@ class IRC(Platform):
         self._identified = False
         # The server tags each message with its sender's services account.
         self.accounts = False
+        self.caps: set[str] = set()
+        self.denied_tags: list[str] = []
+        # Listed channels that turned the bot away or take no message from it.
+        self.closed: set[str] = set()
+        # (chat, message id) -> text of our own messages, as echoed.
+        self.said: dict[tuple[str, str], str] = {}
+        self._typed: dict[str, float] = {}
+        self._sign_at = 0.0
+        self._tasks: set[asyncio.Task] = set()
         self._join_pending = False
         self._pinged = False
         self._ids = itertools.count(1)
@@ -242,11 +278,16 @@ class IRC(Platform):
             raise Refused("nick_invalid")
         self._authed, self._pinged, self._identified = False, False, False
         self.accounts = False
+        self.caps, self.denied_tags = set(), []
         self.nick = self.wanted_nick
         caps: dict[str, str] = {}
         await self._write(writer, "CAP LS 302")
         await self._write(writer, f"NICK {self.nick}")
-        await self._write(writer, f"USER {self.nick} 0 * :personagent")
+        # Servers refuse a user name with signs a nick may have. The real name says that this
+        # is a bot and whose, which Libera.Chat asks for (https://libera.chat/policies/#bots).
+        user = re.sub(r"[^A-Za-z0-9]", "", self.nick)[:10] or "bot"
+        real = f"AI chat bot run by {self.owner}" if self.owner else "AI chat bot (personagent)"
+        await self._write(writer, f"USER {user} 0 * :{real}")
         while True:
             line = await self._read(reader, writer)
             _, command, params = parse(line)
@@ -268,11 +309,12 @@ class IRC(Platform):
                         continue
                     mechanisms = caps.get("sasl", "").upper().split(",")
                     sasl = self._password and "sasl" in caps and (not caps["sasl"] or "PLAIN" in mechanisms)
-                    requested = (["sasl"] if sasl else []) + (["account-tag"] if "account-tag" in caps else [])
+                    requested = (["sasl"] if sasl else []) + [c for c in WANTED_CAPS if c in caps]
                     await self._write(writer, f"CAP REQ :{' '.join(requested)}" if requested else "CAP END")
                 elif sub == "ACK":
                     acked = params[-1].split()
-                    self.accounts = self.accounts or "account-tag" in acked
+                    self.caps.update(acked)
+                    self.accounts = "account-tag" in self.caps
                     await self._write(writer, "AUTHENTICATE PLAIN" if "sasl" in acked else "CAP END")
                 elif sub == "NAK":
                     # A refused request takes none of its caps: SASL alone is asked again.
@@ -351,24 +393,27 @@ class IRC(Platform):
             except asyncio.TimeoutError:
                 raise ConnectionError("registration timed out") from None
             self._writer = writer
-            joining = None
-            if self._password and not self._authed and self.channels:
-                # A channel for registered users refuses a join before NickServ has identified us.
-                self._join_pending = True
-                joining = asyncio.create_task(self._join_later(writer))
-            else:
-                await self._join(writer)
+            self.closed.clear()
+            self._typed.clear()
+            # Joined at the end of the greeting, which names the bot mode to set first; with
+            # NickServ, once it has identified us, as a channel for registered users needs.
+            self._join_pending = True
+            self._later(self._join_later(writer))
             connected()
-            try:
-                while True:
-                    line = await self._read(reader, writer)
-                    await self._handle(line, writer, on_event)
-            finally:
-                if joining is not None:
-                    joining.cancel()
+            while True:
+                line = await self._read(reader, writer)
+                await self._handle(line, writer, on_event)
         finally:
+            for task in self._tasks:
+                task.cancel()
             self._writer = None
             await self._hang_up(writer)
+
+    def _later(self, work) -> None:
+        """Run `work` beside the session, at most until it ends."""
+        task = asyncio.create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     async def _join(self, writer) -> None:
         self._join_pending = False
@@ -376,14 +421,30 @@ class IRC(Platform):
             await self._write(writer, "JOIN " + ",".join(self.channels))
 
     async def _join_later(self, writer) -> None:
-        """Join once identified, or after IDENTIFY_WAIT_S without a word from services."""
+        """Join after IDENTIFY_WAIT_S when neither the server nor services gave the word."""
         await asyncio.sleep(IDENTIFY_WAIT_S)
         if self._join_pending:
-            logger.warning("irc: services did not confirm the identification; joining anyway")
+            if self._password and not self._authed:
+                logger.warning("irc: services did not confirm the identification; joining anyway")
             try:
                 await self._join(writer)
             except ConnectionError:
                 pass
+
+    async def _join_again(self, writer, channel: str) -> None:
+        await asyncio.sleep(JOIN_RETRY_S)
+        try:
+            await self._write(writer, f"JOIN {channel}")
+        except ConnectionError:
+            pass
+
+    def _mark(self, channel: str, *, closed: bool) -> None:
+        """Note whether a listed channel takes the bot's messages, and say so on the page."""
+        key = self.lower(channel)
+        if key not in self._wanted() or closed == (key in self.closed):
+            return
+        (self.closed.add if closed else self.closed.discard)(key)
+        self.notice(CHANNEL_REFUSED if self.closed else "")
 
     async def _handle(self, line: str, writer, on_event) -> None:
         source, command, params = parse(line)
@@ -404,6 +465,14 @@ class IRC(Platform):
                     self.bot_id = self.lower(self.nick)
                 elif key == "CHANTYPES" and value:
                     self.chantypes = value
+                elif key == "CLIENTTAGDENY":
+                    self.denied_tags = value.split(",")
+                elif key == "BOT" and len(value) == 1:
+                    # Marks us as a bot; Libera.Chat fixes it once a channel is joined.
+                    await self._write(writer, f"MODE {self.nick} +{value}")
+        elif command in ("376", "422"):         # the end of the greeting
+            if self._join_pending and (self._authed or not self._password):
+                await self._join(writer)
         elif command == "NICK" and mine and params:
             self.nick = params[-1]
             self.bot_id = self.lower(self.nick)
@@ -411,10 +480,12 @@ class IRC(Platform):
             self.mask = source
             if params:
                 logger.info("irc: joined %s", params[0])
+                self._mark(params[0], closed=False)
         elif command == "396" and len(params) >= 2 and self.mask:
             self.mask = self.mask.partition("@")[0] + "@" + params[1]
         elif command == "KICK" and len(params) >= 2 and self.lower(params[1]) == self.bot_id:
             logger.warning("irc: kicked from %s; not rejoining until the next connection", params[0])
+            self._mark(params[0], closed=True)
         elif command == "900" and self._join_pending:
             await self._join(writer)
         elif (command == "NOTICE" and self.lower(nick) == "nickserv" and self._password
@@ -431,8 +502,28 @@ class IRC(Platform):
             logger.info("irc: ignored an invite; only the configured channels are joined")
         elif command in JOIN_FAILED and len(params) >= 2:
             logger.warning("irc: could not join %s (%s)", params[1], command)
-        elif command == "PRIVMSG" and len(params) >= 2 and nick and not mine:
-            event = self.event(source, params[0], params[1], tags(line).get("account"))
+            self._mark(params[1], closed=True)
+            if command == "470" and len(params) > 2 and self.lower(params[2]) not in self._wanted():
+                await self._write(writer, f"PART {params[2]}")      # forwarded to a channel not listed
+            if command in JOIN_LATER and self.lower(params[1]) in self._wanted():
+                self._later(self._join_again(writer, params[1]))
+        elif command == "404" and len(params) >= 2:
+            logger.warning("irc: %s takes no message from the bot", params[1])
+            self._mark(params[1], closed=True)
+        elif command == "PRIVMSG" and len(params) >= 2 and mine:
+            self._mark(params[0], closed=False)         # our own message, delivered
+            mid, chat = tags(line).get("msgid"), self.lower(params[0])
+            if mid and chat != "nickserv":              # that one was the password
+                self.said[chat, mid] = params[1]
+                if len(self.said) > OWN_KEPT:
+                    del self.said[next(iter(self.said))]
+        elif command == "PRIVMSG" and len(params) >= 2 and nick:
+            marks = tags(line)
+            if "bot" in marks:
+                return          # another bot; two of them could answer each other without end
+            event = self.event(source, params[0], params[1], marks.get("account"),
+                               mid=marks.get("msgid", ""), at=marks.get("time", ""),
+                               reply=marks.get("+reply") or marks.get("+draft/reply") or "")
             if event:
                 await on_event(event, event["reply_handle"])
 
@@ -447,7 +538,8 @@ class IRC(Platform):
             return self.lower(account)
         return "~" + self.lower(nick)
 
-    def event(self, source: str, to: str, text: str, account: str | None = None) -> dict | None:
+    def event(self, source: str, to: str, text: str, account: str | None = None, *,
+              mid: str = "", at: str = "", reply: str = "") -> dict | None:
         nick, _, host = source.partition("!")
         if not nick or not host or self.lower(nick) == self.bot_id:
             return None                 # servers and services, or our own echo
@@ -466,24 +558,31 @@ class IRC(Platform):
             return None
         uid = self.sender_id(nick, account)
         self.names[uid] = nick
-        addressed = is_dm
+        named = False
         own = self.lower(self.nick)
         folded = self.lower(text)
         lead = re.match(rf"\s*{re.escape(own)}\s*[,:]\s*", folded) if own else None
         if lead:
-            addressed = True
+            named = True
             text = text[lead.end():].strip() or text
         elif own and re.search(rf"(?<!{NICK_CHARS}){re.escape(own)}(?!{NICK_CHARS})", folded):
-            addressed = True
+            named = True
         segments: list[dict] = [{"type": "text", "text": text}]
-        if addressed and not is_dm:
-            segments.append({"type": "mention", "user_id": self.bot_id, "name": self.nick})
         handle = self.lower(nick) if is_dm else self.lower(to)
+        # Looked up by chat, so that a private message is not quoted in a channel.
+        quoted = self.said.get((handle, reply))
+        if reply:
+            segments.insert(0, {"type": "reply", "message_id": reply, **(
+                {"text": quoted, "sender_id": self.bot_id, "sender_name": self.nick} if quoted else {})})
+        if named and not is_dm:
+            # In front where the nick stood in front, as a memory command begins.
+            segments.insert(-1 if lead else len(segments),
+                            {"type": "mention", "user_id": self.bot_id, "name": self.nick})
         return {"conversation_type": "dm" if is_dm else "group",
-                **({} if is_dm else {"conversation_id": handle}),
+                **({} if is_dm else {"conversation_id": handle, "conversation_name": handle}),
                 "sender_id": uid, "sender_name": nick,
-                "message_id": f"{self._tag}-{next(self._ids)}", "sent_at": int(time.time()),
-                "addressed": addressed, "text": text, "segments": segments,
+                "message_id": mid or f"{self._tag}-{next(self._ids)}", "sent_at": _stamp(at),
+                "addressed": is_dm or named or bool(quoted), "text": text, "segments": segments,
                 "reply_handle": handle}
 
     # ------------------------------------------------------------ sending
@@ -500,6 +599,16 @@ class IRC(Platform):
         if not self._reachable(handle):
             raise Unsupported()
         return handle
+
+    async def typing(self, target: str) -> None:
+        """The +typing client tag (https://ircv3.net/specs/client-tags/typing)."""
+        denied, now = self.denied_tags, time.monotonic()
+        if (self._writer is None or "message-tags" not in self.caps or "typing" in denied
+                or "*" in denied and "-typing" not in denied or self.lower(target) in self.closed
+                or now - self._sign_at < PACE_S or now - self._typed.get(target, -TYPING_GAP_S) < TYPING_GAP_S):
+            return
+        self._sign_at = self._typed[target] = now
+        await self._write(self._writer, f"@+typing=active TAGMSG {target}")
 
     def _budget(self, target: str) -> int:
         prefix = len(self.mask.encode()) + 2 if self.mask else len(self.nick.encode()) + PREFIX_GUESS
@@ -556,3 +665,11 @@ class IRC(Platform):
             except ConnectionError:
                 pass
             await self._hang_up(writer)
+
+
+def _stamp(value: str) -> int:
+    """The unix time of a server-time tag; the present where there is none."""
+    try:
+        return int(datetime.strptime(value[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp())
+    except ValueError:
+        return int(time.time())

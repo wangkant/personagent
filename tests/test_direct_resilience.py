@@ -14,6 +14,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from helpers import page_words
 from persona_agent import connections as conn
 from persona_agent import direct, direct_setup, mirrors
 from persona_agent import setup_wizard as sw
@@ -208,14 +209,15 @@ def test_repeated_401_or_403_is_named_and_one_alone_is_not(tmp_path):
 
 
 def test_every_named_cause_has_a_sentence_on_the_page_and_in_the_terminal():
-    page = (ROOT / "persona_agent/static/welcome/welcome.js").read_text(encoding="utf-8")
+    said = page_words()
     new = ("unreachable", "access_denied", "session_paused", "need_verifycode", "verify_code_blocked",
            "binded_redirect", "token_missing", "login_denied", "invalid_intents", "invalid_shard",
            "sharding_required", "invalid_api_version", "sign_in_expired", "token_short_lived",
-           "login_rejected", "login_unsupported", "sign_in_missing", "invite_declined")
+           "login_rejected", "login_unsupported", "sign_in_missing", "invite_declined",
+           "permission_missing", "channel_refused", "room_encrypted")
     for code in new:
         assert code in direct_setup.NAMED_REFUSALS, code
-        assert len(re.findall(rf"^    {code}:", page, re.M)) == 2, code     # en and zh
+        assert f"error.{code}" in said, code
         assert f"refused_{code}" in sw._TEXT, code
     assert "proxy" in sw._TEXT["refused_unreachable"][0] and "代理" in sw._TEXT["refused_unreachable"][1]
     for word in discord.FATAL.values():
@@ -323,18 +325,33 @@ def test_a_gateway_that_accepts_is_saved(tmp_path, monkeypatch):
 
 
 def test_wechat_scan_results_and_a_missing_token_are_named():
-    async def scan(statuses):
-        answers = iter([{"qrcode": "q", "qrcode_img_content": "https://qr"}, *statuses])
+    new_code = {"qrcode": "q", "qrcode_img_content": "https://qr"}
+    typed = []
+
+    async def scan(statuses, ask=None):
+        answers = iter([new_code, *statuses])
 
         def handler(request):
+            typed.append(request.url.params.get("verify_code"))
             return httpx.Response(200, json=next(answers))
         async with mock(handler) as client:
-            return await weixin.login(client, lambda content: None)
+            return await weixin.login(client, lambda content, lasts: None, ask)
     for status, code in (("need_verifycode", "need_verifycode"),
                          ("confirmed_but_need_verifycode", "need_verifycode"),
                          ("verify_code_blocked", "verify_code_blocked"), ("binded_redirect", "binded_redirect")):
         with pytest.raises(weixin.LoginFailed, match=code):
-            run(scan([{"status": status}]))
+            run(scan([{"status": status}, new_code] * 4))
+
+    # The digits WeChat shows on the phone are asked for, again after wrong ones, and sent with the next look.
+    asked, typed[:] = [], []
+
+    async def ask(again):
+        asked.append(again)
+        return "22" if again else "11"
+    values = run(scan([{"status": "need_verifycode"}, {"status": "need_verifycode"},
+                       {"status": "confirmed", "bot_token": "bt"}], ask))
+    assert values["weixin_oc_token"] == "bt" and asked == [False, True]
+    assert typed == [None, None, "11", "22"]
     with pytest.raises(base.Refused, match="token_missing"):
         run(weixin.Weixin({}, state=Path("unused.json")).check())
 
@@ -377,7 +394,8 @@ def test_wechat_minus_14_pauses_the_session_instead_of_ending_the_login(tmp_path
 def test_a_mention_of_the_bots_own_role_addresses_it():
     bot = discord.Discord({"discord_token": "t"}, client=mock(discord_rest))
     bot.bot_id = "900"
-    run(bot._dispatch("GUILD_CREATE", {"roles": [{"id": "R1", "tags": {"bot_id": "900"}},
+    run(bot._dispatch("GUILD_CREATE", {"id": "1", "name": "Lighthouse", "channels": [{"id": "300", "name": "ink"}],
+                                       "roles": [{"id": "R1", "tags": {"bot_id": "900"}},
                                                  {"id": "R2", "tags": {"bot_id": "901"}}, {"id": "R3"}]},
                       None, lambda: None))
     assert bot.own_roles == {"R1"}
@@ -385,6 +403,8 @@ def test_a_mention_of_the_bots_own_role_addresses_it():
                     "timestamp": "2026-11-16T10:00:00Z"}
     own = bot.event({**base_message, "content": "<@&R1> hello", "mention_roles": ["R1"]})
     assert own["addressed"] is True and own["text"] == "hello"
+    assert own["conversation_name"] == "Lighthouse #ink"
+    assert own["conversation_link"] == "https://discord.com/channels/1/300"
     assert {"type": "mention", "user_id": "900", "name": ""} in own["segments"]
     other = bot.event({**base_message, "content": "<@&R2> hello", "mention_roles": ["R2"]})
     assert other["addressed"] is False
@@ -427,7 +447,7 @@ def test_vk_forwards_are_forward_segments_not_the_senders_words():
         assert method == "users.get"
         return httpx.Response(200, json={"response": [{"first_name": "Boris", "last_name": "K"}]})
     bot = vk.VK({"vk_token": "t"}, client=mock(handler))
-    bot.group_id, bot.bot_id, bot.names["42"] = 77, "-77", "Alex"
+    bot.group_id, bot.bot_id, bot.names["42"], bot.titles[2000000001] = 77, "-77", "Alex", "Friends"
     event = run(bot.event({"id": 3, "date": 1, "peer_id": 42, "from_id": 42, "text": "look",
                            "fwd_messages": [{"from_id": 7, "text": "[club77|Nova] you there?"}]}))
     assert event["segments"] == [{"type": "text", "text": "look"}, {"type": "forward", "name": "Boris K"},
@@ -618,7 +638,7 @@ def test_the_cards_carry_the_steps_the_audit_found_missing():
     matrix_card = conn.platform("matrix")
     assert {f.key for f in matrix_card.fields} >= {"matrix_user", "matrix_password", "matrix_token"}
     assert "Start chat" in " ".join(en for en, _ in matrix_card.steps)
-    assert "admin" in " ".join(en for en, _ in conn.platform("irc").steps)
+    assert "account is yours" in " ".join(en for en, _ in conn.platform("irc").steps)
 
 
 # ---------------------------------------------------------------- 13. who the bot answers
@@ -632,10 +652,8 @@ def test_each_connected_platform_says_who_it_answers():
     assert reach("telegram", {"ACCESS_GROUPS": "telegram:-1", "ACCESS_DM_USERS": "telegram:5"}) == "listed"
     assert reach("telegram", {"ACCESS_GROUPS": "discord:1"}) == "all"
     assert reach("weixin_oc", {}) == "dm_all"
-    page = (ROOT / "persona_agent/static/welcome/welcome.js").read_text(encoding="utf-8")
-    for key in ("reach_all", "reach_groups_listed", "reach_people_listed", "reach_listed", "reach_dm_all",
-                "reach_dm_listed", "reach_public_bot", "reachLimit", "reachChange"):
-        assert len(re.findall(rf"^    {key}:", page, re.M)) == 2, key
+    assert {f"apps.reach_{who}" for who in ("all", "groups_listed", "people_listed", "listed", "dm_all", "dm_listed")
+            } <= page_words().keys()
 
 
 # ---------------------------------------------------------------- 14. the AstrBot download

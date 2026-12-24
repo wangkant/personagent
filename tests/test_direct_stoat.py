@@ -249,11 +249,12 @@ def test_an_unknown_channel_is_fetched_once_and_cached():
 
 
 def test_images_are_fetched_without_the_token_and_inlined():
-    server = Server()
+    server = Server(**{"/attachments/F2": httpx.Response(200, content=b"0" * (base.MAX_INLINE_IMAGE_BYTES + 1))})
     bot = run(ready_bot(server))
+    # The size is the original's; the file server hands out a smaller copy.
     picture = {"_id": "F1", "tag": "attachments", "filename": "a.png", "content_type": "image/png",
-               "size": 11, "metadata": {"type": "Image"}}
-    huge = dict(picture, _id="F2", size=base.MAX_INLINE_IMAGE_BYTES + 1)
+               "size": base.MAX_INLINE_IMAGE_BYTES * 3, "metadata": {"type": "Image"}}
+    huge = dict(picture, _id="F2")
     doc = {"_id": "F3", "tag": "attachments", "filename": "deck.pdf", "content_type": "application/pdf",
            "size": 10}
     event, _ = run(bot.event(message(content="", attachments=[picture, huge, doc])))
@@ -322,7 +323,8 @@ def test_a_dropped_connection_reconnects_with_dropped_then_connected(monkeypatch
 
 
 def test_an_invalid_session_or_logout_ends_it_with_token_rejected():
-    for frame in ({"type": "Error", "error": "InvalidSession"}, {"type": "Logout"}):
+    for frame in ({"type": "Error", "data": {"type": "InvalidSession"}},
+                  {"type": "Error", "error": "InvalidSession"}, {"type": "Logout"}):
         socket = Socket([frame])
 
         async def connect(url, socket=socket):

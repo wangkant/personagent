@@ -21,7 +21,7 @@ def platform_for(kind: str, values: dict, home: Path) -> Platform:
         return Telegram(values, state=state_path(home, kind))
     if kind == "discord":
         from .discord import Discord
-        return Discord(values)
+        return Discord(values, state=state_path(home, kind))
     if kind == "weixin_oc":
         from .weixin import Weixin
         return Weixin(values, state=state_path(home, kind))
@@ -39,17 +39,18 @@ def platform_for(kind: str, values: dict, home: Path) -> Platform:
         return IRC(values)
     if kind == "zulip":
         from .zulip import Zulip
-        return Zulip(values)
+        return Zulip(values, state=state_path(home, kind))
     if kind == "vk":
         from .vk import VK
-        return VK(values)
+        return VK(values, state=state_path(home, kind))
     if kind == "stoat":
         from .stoat import Stoat
-        return Stoat(values)
+        return Stoat(values, state=state_path(home, kind))
     raise ValueError(f"no direct connector for {kind!r}")
 
 
-#: `sign_in(client, show, values) -> values to store`; `show` gets a QR or link text.
+#: `sign_in(client, show, values, ask) -> values to store`; `show` gets a QR or link
+#: text, `await ask(again)` returns digits the platform shows on the phone.
 SignIn = Callable[..., Awaitable[dict]]
 
 
@@ -58,19 +59,20 @@ def sign_in_for(kind: str) -> tuple[SignIn, type[Exception]] | None:
     error it raises when the login does not finish; None for the others."""
     if kind == "qq_official":
         from .qq import BindFailed, bind
-        return (lambda client, show, values: bind(client, show)), BindFailed
+        return (lambda client, show, values, ask=None: bind(client, show)), BindFailed
     if kind == "weixin_oc":
         from .weixin import LoginFailed, login
-        return (lambda client, show, values: login(client, show)), LoginFailed
+        return (lambda client, show, values, ask=None: login(client, show, ask)), LoginFailed
     if kind == "twitch":
         from .twitch import LoginFailed, login
-        return login, LoginFailed
+        return (lambda client, show, values, ask=None: login(client, show, values)), LoginFailed
     return None
 
 
 def state_path(home: Path, kind: str) -> Path:
     """What a platform keeps between runs (WeChat: its cursor and reply
-    tokens; Telegram: its update offset). It belongs to one login and goes
+    tokens; Telegram: its update offset; Discord: the last message of each
+    private chat; Zulip, VK, Stoat: how far the messages were read). It belongs to one login and goes
     when that login does."""
     return home / "platforms" / "direct-state" / f"{kind}.json"
 

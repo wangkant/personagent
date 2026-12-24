@@ -25,14 +25,12 @@ from helpers import check
 # ---------- fakes for satori-python ----------
 
 class El:
-    """Stands in for a satori-python Element: a tag, attributes, children."""
+    """Stands in for satori.parser's Element: a tag, attributes, children."""
 
-    def __init__(self, tag: str, *children, **attrs):
-        self.tag = tag
+    def __init__(self, tag: str, /, *children, **attrs):
+        self.type = tag
         self.children = list(children)
-        self._attrs = dict(attrs)
-        for key, value in attrs.items():
-            setattr(self, key, value)
+        self.attrs = attrs
 
 
 def T(text: str) -> El:
@@ -55,25 +53,42 @@ class _Image:
         return _Rendered(f'<img bytes="{len(raw)}" mime="{mime or "image/png"}"/>')
 
 
-def _parse_message(raw: dict):
-    # Quoted content is plain text in these tests.
-    return SimpleNamespace(id=raw.get("id"), message=[T(raw.get("content", ""))])
+class Markup(str):
+    """A message's content that parses to the given elements."""
+    elements: list = []
+
+
+def markup(elements: list) -> Markup:
+    content = Markup("...")
+    content.elements = elements
+    return content
+
+
+def _parse(content: str) -> list:
+    return content.elements if isinstance(content, Markup) else [T(content)]
+
+
+def _element(tag: str, attrs: dict) -> _Rendered:
+    return _Rendered(f"<{tag} " + " ".join(f'{k}="{v}"' for k, v in attrs.items()) + "/>")
 
 
 LIB = SimpleNamespace(
     Text=lambda text: _Rendered(text),
-    At=lambda id=None: _Rendered(f'<at id="{id}"/>'),
+    At=lambda id=None, name=None: _Rendered(
+        f'<at id="{id}"' + (f' name="{name}"' if name else "") + "/>"),
     Image=_Image,
-    MessageObject=SimpleNamespace(parse=_parse_message),
+    parser=SimpleNamespace(parse=_parse, Element=_element),
 )
 
 
 class FakeProtocol:
-    def __init__(self, images=None, fail_on=None):
+    def __init__(self, images=None, fail_on=None, messages=None, counts=False):
         self.sent: list[tuple[str, str]] = []
         self.referrers: list = []
         self.images = images or {}
         self.fail_on = fail_on
+        self.messages = messages or {}
+        self.counts = counts  # as satori-python's QQ server does
 
     async def send_message(self, channel, message, referrer=None):
         markup = "".join(str(m) for m in message)
@@ -81,16 +96,22 @@ class FakeProtocol:
             raise RuntimeError("platform refused")
         self.sent.append((channel, markup))
         self.referrers.append(referrer)
-        return []
+        if self.counts:
+            referrer = {**referrer, "msg_seq": referrer.get("msg_seq", 1) + 1}
+        return [SimpleNamespace(referrer=referrer)]
 
     async def download(self, url):
         if url not in self.images:
             raise RuntimeError("404")
         return self.images[url]
 
+    async def message_get(self, channel_id, message_id):
+        return SimpleNamespace(_raw_data=self.messages[message_id])
+
 
 def account(platform="telegram", self_id="7000", **protocol):
     return SimpleNamespace(platform=platform, self_id=self_id, proxy_urls=[],
+                           config=SimpleNamespace(api_base="http://127.0.0.1:5140/satori/v1"),
                            protocol=FakeProtocol(**protocol),
                            connected=SimpleNamespace(is_set=lambda: True))
 
@@ -100,16 +121,16 @@ NOW_MS = int(time.time() * 1000)
 
 def message_event(elements, *, user="42", channel="-100", guild="-100", channel_type=0,
                   platform="telegram", self_id="7000", raw=None, created_at=NOW_MS,
-                  timestamp=None, referrer=None):
-    message = SimpleNamespace(id="881", message=elements, _raw_data=raw or {},
+                  timestamp=None, referrer=None, bot=False, guild_name=None):
+    message = SimpleNamespace(id="881", content=markup(elements), _raw_data=raw or {},
                               created_at=created_at)
     return SimpleNamespace(
         type="message-created",
         login=SimpleNamespace(platform=platform, user=SimpleNamespace(id=self_id, name="Nova")),
-        user=SimpleNamespace(id=user, name="alex_k", nick=None),
+        user=SimpleNamespace(id=user, name="alex_k", nick=None, is_bot=bot),
         member=SimpleNamespace(nick="Alex"),
         channel=SimpleNamespace(id=channel, type=channel_type),
-        guild=SimpleNamespace(id=guild) if guild else None,
+        guild=SimpleNamespace(id=guild, name=guild_name) if guild else None,
         message=message,
         timestamp=timestamp if timestamp is not None else datetime.now(),
         referrer=referrer,
@@ -184,6 +205,9 @@ async def test_a_group_message_becomes_an_event_the_agent_accepts() -> None:
                      "guild_id": "-100", "type": "group"}, str(handle))
     check("schema", main_module._validate_event_payload(neutral, connector=True))
     check("fresh", main_module._connector_event_is_fresh(neutral))
+    named = await bridge().build_event(account(), message_event([T("hi")], guild_name="Book club"))
+    check("the group's name, which the administrator reads",
+          named["conversation_name"] == "Book club" and "conversation_name" not in neutral)
 
 
 async def test_a_reply_to_the_bot_is_read_from_message_quote() -> None:
@@ -199,6 +223,18 @@ async def test_a_reply_to_the_bot_is_read_from_message_quote() -> None:
     raw["quote"]["user"]["id"] = "55"
     neutral = await bridge().build_event(account(), message_event([T("really?")], raw=raw))
     check("replying to someone else is not", neutral["addressed"] is False)
+
+    # The official QQ bot API gives the quoted person's name and no id.
+    raw["quote"] = {"content": "it rained", "member": {"nick": "Nova"}}
+    neutral = await bridge().build_event(account(), message_event([T("really?")], raw=raw))
+    check("a quote of the bot's name alone is a reply to it", neutral["addressed"] is True)
+
+    acc = account(messages={"870": {"content": "it rained", "user": {"id": "7000", "name": "Nova"}}})
+    neutral = await bridge().build_event(acc, message_event([El("quote", id="870"), T("really?")]))
+    check("a quote of nothing but an id is looked up",
+          neutral["segments"][0] == {"type": "reply", "message_id": "870", "sender_id": "7000",
+                                     "sender_name": "Nova", "text": "it rained"}
+          and neutral["addressed"] is True, str(neutral["segments"]))
 
 
 async def test_a_reply_as_koishi_encodes_it() -> None:
@@ -230,6 +266,27 @@ async def test_mentions_by_name_and_mass_mentions() -> None:
     check("addressed", neutral["addressed"] is True)
 
 
+async def test_a_forwarded_message_is_someone_elses_words() -> None:
+    forwarded = El("message", El("author", id="8", name="Bea"),
+                   El("quote", El("user", id="7000", name="Nova"), T("it rained"), id="870"),
+                   El("at", id="7000", name="Nova"), T(" come here"), forward=True)
+    neutral = await bridge().build_event(account(), message_event([forwarded, T("look")]))
+    check("the sender's own words first, then who said the rest", neutral["segments"] == [
+        {"type": "text", "text": "look"}, {"type": "forward", "name": "Bea"},
+        {"type": "mention", "user_id": "7000", "name": "Nova"},
+        {"type": "text", "text": " come here"}], str(neutral["segments"]))
+    check("a call or a reply inside it was not for now", neutral["addressed"] is False)
+
+    history = El("message", El("message", El("author", name="Bea"), T("one")),
+                 El("message", El("author", name="Cy"), T("two")), forward=True)
+    neutral = await bridge().build_event(account(), message_event([history]))
+    check("a chat history names each speaker",
+          [s.get("name", s.get("text")) for s in neutral["segments"]] == ["Bea", "one", "Cy", "two"],
+          str(neutral["segments"]))
+    neutral = await bridge().build_event(account(), message_event([El("message", id="f1", forward=True)]))
+    check("one the server did not fetch is still said", neutral["text"] == "(forwarded a chat history)")
+
+
 async def test_direct_messages_and_the_allowlists() -> None:
     dm = message_event([T("hey")], channel="private:42", guild=None, channel_type=1)
     neutral = await bridge().build_event(account(), dm)
@@ -258,6 +315,14 @@ async def test_what_is_not_forwarded() -> None:
     b = bridge()
     check("the bot's own message",
           await b.build_event(account(), message_event([T("x")], user="7000")) is None)
+    check("another bot, or the two would answer each other without end",
+          await b.build_event(account(), message_event([T("x")], bot=True)) is None)
+    for stand_in in ("1087968824", "136817688"):
+        check("but who writes to a Telegram group as the group or as a channel is a person",
+              await b.build_event(account(), message_event([T("x")], user=stand_in, bot=True))
+              is not None)
+    check("a message with nothing to read, as when someone joins",
+          await b.build_event(account(), message_event([])) is None)
     check("an unlisted group",
           await b.build_event(account(), message_event([T("x")], channel="-9", guild="-9"))
           is None)
@@ -275,6 +340,16 @@ async def test_what_is_not_forwarded() -> None:
     check("a platform outside SATORI_PLATFORMS",
           await bridge(config(platforms=frozenset({"discord"}))).build_event(
               account(), message_event([T("x")])) is None)
+    # Koishi cuts the first character of any Telegram message with a command in it.
+    for text in ("/start now", "try /start now"):
+        command = message_event([T(text[1:])])
+        command.type, command._data = "interaction/command", {"message": {"text": text}}
+        check("a Telegram command is a message", (await b.build_event(
+            account(), command))["text"] == text)
+    command.login.platform = "discord"
+    check("another platform's command is not", await b.build_event(
+        account("discord"), command) is None)
+
     stale = message_event([T("x")], created_at=5, timestamp=5)
     check("no usable timestamp", await b.build_event(account(), stale) is None)
     seconds = message_event([T("x")], created_at=5, timestamp=int(time.time()))
@@ -291,7 +366,8 @@ async def test_what_is_not_forwarded() -> None:
 
 async def test_images_media_and_emoji() -> None:
     png = b"\x89PNG\r\n\x1a\n" + b"0" * 16
-    acc = account(images={"internal:telegram/file/1": png,
+    # Koishi serves an internal link under /internal and refuses it at the proxy.
+    acc = account(images={"http://127.0.0.1:5140/satori/v1/internal/telegram/file/1": png,
                           "http://127.0.0.1:5140/satori/v1/assets/2": png})
     event = message_event([
         El("img", src="data:image/jpeg;base64,QUJD"),
@@ -320,6 +396,34 @@ async def test_images_media_and_emoji() -> None:
     check("emoji and QQ faces", segs[9:] == [{"type": "emoji", "name": "party", "id": "123"},
                                              {"type": "emoji", "name": "", "id": "14"}],
           str(segs[9:]))
+
+    event = message_event([
+        El("img", src="data:image/webp;base64,QUJD", uniqueId="AgAD"),
+        El("sticker", El("img", src="https://cdn.example.com/5.webp"), id="5", name="Wave"),
+        El("sticker", El("img", src="https://cdn.example.com/6.webp"), id="6", name="Hi",
+           formatType="3"),
+        El("img", src="http://127.0.0.1:5140/telegram/7000/animations/1.mp4"),
+        El("img", src="data:video/mp4;base64,QUJD"),
+        El("record", src="x"), El("file", src="z", file="plan.pdf"),
+        El("face", name="[smile]"), El("location", lat="1", lon="2"),
+    ])
+    segs = (await bridge().build_event(account(), event))["segments"]
+    check("what Koishi's adapters send in their own way", segs == [
+        {"type": "image", "b64": "QUJD", "sticker": True},
+        {"type": "image", "url": "https://cdn.example.com/5.webp", "sticker": True},
+        {"type": "emoji", "name": "Hi", "id": "6"},
+        {"type": "media", "kind": "video"}, {"type": "media", "kind": "video"},
+        {"type": "media", "kind": "voice"}, {"type": "media", "kind": "file", "name": "plan.pdf"},
+        {"type": "emoji", "name": "[smile]", "id": ""},
+        {"type": "text", "text": "(shared a location)"}], str(segs))
+
+    large = "A" * (sc.MAX_INLINE_IMAGE_BYTES // 3 * 4 - 400)
+    segs = (await bridge().build_event(account(), message_event([
+        T("look"), *(El("img", src=f"data:image/png;base64,{data}")
+                     for data in (large + "A" * 800, large, large))])))["segments"]
+    check("pictures the agent would refuse the whole message for are left out",
+          [s["type"] for s in segs] == ["text", "media", "image", "media"],
+          str([s["type"] for s in segs]))
 
     unnamed = await bridge().build_event(
         account(), message_event([T("look "), El("file", src="z")]))
@@ -377,16 +481,17 @@ async def test_replies_go_back_as_satori_elements() -> None:
     ]
     acc = account()
     b = bridge(agent=fake_agent(replies, seen), accounts=[acc])
-    await b.on_message(acc, message_event([T("Nova, how was your day?")],
-                                          referrer={"msg_id": "m1"}))
+    asked = message_event([T("Nova, how was your day?")], referrer={"msg_id": "m1"})
+    asked.member.nick = "<b>Alex"
+    await b.on_message(acc, asked)
 
     check("one signed event reached the agent", len(seen) == 1
           and seen[0]["connector_id"] == "satori-test", str(seen))
     check("each reply is its own message, in order", acc.protocol.sent == [
-        ("-100", '<at id="42"/> not bad'),
+        ("-100", '<at id="42" name="bAlex"/> not bad'),
         ("-100", "rained <all> afternoon"),
         ("-100", f'<img bytes="{len(png)}" mime="image/png"/>'),
-        ("-100", f'<at id="42"/><img bytes="{len(gif)}" mime="image/png"/>'),
+        ("-100", f'<at id="42" name="bAlex"/><img bytes="{len(gif)}" mime="image/png"/>'),
     ], str(acc.protocol.sent))
     check("replies carry the event's referrer, for passive-reply platforms",
           acc.protocol.referrers == [{"msg_id": "m1"}] * 4, str(acc.protocol.referrers))
@@ -397,6 +502,71 @@ async def test_replies_go_back_as_satori_elements() -> None:
                                              channel_type=1))
     check("a DM reply goes to the DM channel without an @",
           dm_acc.protocol.sent == [("private:42", "not bad")], str(dm_acc.protocol.sent))
+
+
+async def test_answers_where_a_channel_id_is_not_enough() -> None:
+    replies = [{"type": "text", "text": "one"}, {"type": "text", "text": "two"}]
+
+    qq = account("qq", counts=True)
+    event = message_event([T("hi")], platform="qq", referrer={"msg_id": "m1", "msg_seq": 1})
+    await bridge(agent=fake_agent(replies, [])).on_message(qq, event)
+    check("each QQ answer takes the number the server gave with the last",
+          [r["msg_seq"] for r in qq.protocol.referrers] == [1, 2], str(qq.protocol.referrers))
+
+    koishi = account("qq")
+    await bridge(agent=fake_agent(replies, [])).on_message(
+        koishi, message_event([T("hi")], platform="qq"))
+    check("Koishi's QQ adapter is told what is being answered", koishi.protocol.sent == [
+        ("-100", '<passive messageId="881" seq="1"/>one'),
+        ("-100", '<passive messageId="881" seq="2"/>two')], str(koishi.protocol.sent))
+
+    # Koishi's Telegram adapter gives a topic's number as the channel.
+    seen: list[dict] = []
+    acc = account()
+    b = bridge(agent=fake_agent(replies, seen), accounts=[acc])
+    await b.on_message(acc, message_event([T("hi")], channel="42", guild="-100"))
+    check("a topic's conversation is its group", seen[0]["conversation_id"] == "-100", str(seen))
+    check("answers reach the topic as replies", acc.protocol.sent == [
+        ("-100", '<quote id="881"/>one'), ("-100", '<quote id="881"/>two')],
+          str(acc.protocol.sent))
+    status = await b.deliver({"delivery_id": "d3", "reply_handle": seen[0]["reply_handle"],
+                              "items": replies[:1]})
+    check("so does what the character sends unprompted", status == ("sent", 1)
+          and acc.protocol.sent[-1] == ("-100", '<quote id="881"/>one'), str(acc.protocol.sent))
+
+    b = bridge(config(groups=frozenset({"telegram:42"})), accounts=[acc])
+    listed = await b.build_event(acc, message_event([T("hi")], channel="42", guild="-100"))
+    check("a topic listed by its number can be written to unprompted",
+          await b.deliver({"delivery_id": "d4", "reply_handle": listed["reply_handle"],
+                           "items": replies[:1]}) == ("sent", 1))
+
+    for text, count in (("word " * 900, 3), ("*waves* " * 200, 2)):
+        long = account("discord")
+        await bridge(agent=fake_agent([{"type": "text", "text": text}], [])).on_message(
+            long, message_event([T("hi")], platform="discord"))
+        sizes = [len(m) + m.count("*") for _, m in long.protocol.sent]
+        check("a long answer comes in pieces Discord takes, with a backslash before every *",
+              len(sizes) == count and max(sizes) < 2000, str(sizes))
+
+
+async def test_a_picture_and_the_text_after_it_keep_their_order() -> None:
+    import asyncio
+
+    seen: list[dict] = []
+    acc = account(images={"http://127.0.0.1:5140/a.png": b"\x89PNG" + b"0" * 9})
+    fetch = acc.protocol.download
+
+    async def slow(url):
+        await asyncio.sleep(0.05)
+        return await fetch(url)
+
+    acc.protocol.download = slow
+    b = bridge(agent=fake_agent([], seen))
+    await asyncio.gather(
+        b.on_message(acc, message_event([El("img", src="http://127.0.0.1:5140/a.png")])),
+        b.on_message(acc, message_event([T("what is it?")])))
+    check("the picture first", [e["segments"][0]["type"] for e in seen] == ["image", "text"],
+          str(seen))
 
 
 async def test_an_agent_error_sends_nothing() -> None:
@@ -568,14 +738,20 @@ def fake_satori(monkeypatch) -> SimpleNamespace:
 
     fake = SimpleNamespace(App=App, WebsocketsInfo=WebsocketsInfo)
     satori = ModuleType("satori")
-    satori.EventType = SimpleNamespace(MESSAGE_CREATED="message-created")
+    satori.EventType = SimpleNamespace(MESSAGE_CREATED="message-created",
+                                       INTERACTION_COMMAND="interaction/command")
     client = ModuleType("satori.client")
     client.App, client.WebsocketsInfo = App, WebsocketsInfo
     websocket = ModuleType("satori.client.network.websocket")
-    websocket.WsNetwork = "WsNetwork"
+    websocket.WsNetwork = type("WsNetwork", (), {})
+    model = ModuleType("satori.model")
+    model.Login = type("Login", (), {"identifier": property(lambda login: login.user.id)})
+    model.LoginPartial = type("LoginPartial", (model.Login,), {"user": None})
+    fake.model = model
     for name, module in (("satori", satori), ("satori.client", client),
                          ("satori.client.network", ModuleType("satori.client.network")),
-                         ("satori.client.network.websocket", websocket)):
+                         ("satori.client.network.websocket", websocket),
+                         ("satori.model", model)):
         monkeypatch.setitem(sys.modules, name, module)
     return fake
 
@@ -590,6 +766,10 @@ async def test_the_satori_token_stays_out_of_the_log(monkeypatch) -> None:
           and isinstance(app.configs[0], fake.WebsocketsInfo))
     check("the line satori-python logs without a login leaves it out",
           "s3cret" not in app.logged[0] and "127.0.0.1" in app.logged[0], app.logged[0])
+    waiting = fake.model.LoginPartial()
+    check("a login still without a user can be asked for its identifier", waiting.identifier == "")
+    waiting.user = SimpleNamespace(id="7")
+    check("and has its own once there is one", waiting.identifier == "7")
     check("so does the connector's own config", "s3cret" not in repr(cfg)
           and "g4te" not in repr(cfg), repr(cfg))
 

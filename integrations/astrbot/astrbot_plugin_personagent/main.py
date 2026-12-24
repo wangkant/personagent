@@ -7,8 +7,9 @@ AstrBot message chains. Messages nobody asked for (openers, follow-ups, the
 excuse after a failed model call) wait in the agent's outbox, which this
 plugin pulls and delivers through context.send_message.
 
-What each adapter can and cannot do is in platforms.py. The signing and the
-outbox loop are the connector SDK, vendored as personagent_connector.py.
+What each adapter can and cannot do is in platforms.py, and the sends that go
+around an adapter are in senders.py. The signing and the outbox loop are the
+connector SDK, vendored as personagent_connector.py.
 
 Reply items: {"type": "text", "text", "mention_user_id"?, "reply_to_message_id"?}
 or {"type": "image", "b64", ...}. mention_user_id is "<platform>:<raw id>";
@@ -25,6 +26,7 @@ import os
 import random
 import re
 import secrets
+import sys
 import tempfile
 import time
 from urllib.parse import urlsplit
@@ -44,17 +46,25 @@ from .platforms import (
     WECOM_AI_MEDIA_KINDS,
     Rules,
     _get,
+    dingtalk_quote,
     escape,
     image_suffix,
     is_private_url,
     kook_segments,
+    lark_forwarded,
+    lark_unmapped,
     media_kind,
     native_message_id,
     rules_for,
     seconds,
     sent_at,
+    sent_note,
+    slack_segments,
+    smaller_image,
     split_text,
+    wecom_ai_quote,
 )
+from .senders import sender_for
 
 DEFAULT_PERSONAGENT_URL = "http://127.0.0.1:8080"
 DEFAULT_TIMEOUT_S = 420
@@ -66,29 +76,31 @@ _EVENT_B64_BUDGET = 6_000_000
 # How long a delivery waits for its platform to come up after a restart:
 # AstrBot loads plugins before platforms.
 _PLATFORM_WAIT_S = 30
+# Telegram and Mattermost take their typing sign down after five or six seconds.
+_TYPING_EVERY_S = 4.0
 # The plugin store key for the reply handles the plugin minted.
 _HANDLES_KEY = "reply_handles"
 
-# Statuses where resending the same signed bytes can succeed: 500 is the agent
-# failing after accepting the envelope, 429 its admission gate, which runs
-# before the nonce is checked.
+# How long a LINE name is kept, and how long a lookup that gave none.
+_NAME_TTL_S = 86400
+_NO_NAME_TTL_S = 600
+
+# Statuses where another try can succeed: 500 is the agent failing on the
+# event, 429 its admission gate.
 _RETRYABLE_STATUSES = frozenset({429, 500})
 _RETRY_BACKOFFS_S = (0.3, 0.8)
-# The agent rejects a signed envelope older than this (ReplayGuard in
-# persona_agent/server.py); a retry resends the first signature, so it must
-# start inside the window.
-_REPLAY_WINDOW_S = 300
-_RETRY_WINDOW_SAFETY_MARGIN_S = 20
+# How long an event waits for an agent that is away: a restart takes less, and
+# after it AstrBot's own model may answer.
+_AGENT_AWAY_S = 20.0
 
 # Discord leaves mentions, channels and custom emoji as raw markup in the text
-# (discord.py's own syntax); Slack escapes links as <url|label>. Both are
-# unfolded before the agent sees them, using the platform's own objects for
-# names where it provides them.
+# (discord.py's own syntax), unfolded before the agent sees it with the names
+# in the platform's own objects.
 _DISCORD_USER = re.compile(r"<@!?(\d+)>")
 _DISCORD_ROLE = re.compile(r"<@&(\d+)>")
 _DISCORD_CHANNEL = re.compile(r"<#(\d+)>")
 _DISCORD_EMOJI = re.compile(r"<a?:(\w+):\d+>")
-_SLACK_LINK = re.compile(r"<(https?://[^|>]+)(?:\|([^>]*))?>")
+_SLACK_ID = re.compile(r"<([@#])([A-Z0-9]+)")
 
 
 def _media(kind: str, **fields: str) -> dict:
@@ -112,23 +124,17 @@ def _comp_is(comp, name: str) -> bool:
 
 def _adapt_inbound(platform: str, event, segments: list) -> list:
     """Platform-specific unfolding of text the adapter left raw."""
-    if platform not in ("discord", "slack", "kook"):
+    if platform not in ("discord", "kook"):
         return segments
     raw = getattr(event.message_obj, "raw_message", None)
-    # The blocks path of the Slack adapter already unescaped the text.
-    slack_escaped = not (isinstance(raw, dict) and raw.get("blocks"))
     out = []
     for seg in segments:
         if seg.get("type") != "text":
             out.append(seg)
         elif platform == "discord":
             out.extend(_discord_text(seg.get("text") or "", raw))
-        elif platform == "kook":
-            out.extend(kook_segments(seg.get("text") or ""))
-        elif slack_escaped:
-            out.append(dict(seg, text=_slack_text(seg.get("text") or "")))
         else:
-            out.append(seg)
+            out.extend(kook_segments(seg.get("text") or ""))
     return out
 
 
@@ -177,12 +183,6 @@ def _flatten(segments: list) -> str:
         elif seg.get("type") == "emoji":
             parts.append(f":{seg.get('name') or ''}:")
     return "".join(parts)
-
-
-def _slack_text(text: str) -> str:
-    """Slack's mrkdwn escapes: <url|label> and the three HTML entities."""
-    text = _SLACK_LINK.sub(lambda m: f"{m.group(2)} ({m.group(1)})" if m.group(2) else m.group(1), text)
-    return text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 
 
 def _outline(chain) -> str:
@@ -296,11 +296,14 @@ class PersonagentConnector(Star):
         super().__init__(context)
         self.context = context
         self.config = config
-        # One shared client, made on first use; the timeout is applied per
-        # request so config changes take effect without a reload.
+        # Made on first use; AstrBot reloads the plugin when its config changes.
         self._client = None
+        self._agent = None
         self._connector_id = str(config.get("connector_id") or "").strip()
         self._people = _People()
+        # Thread id -> (author id, words) of the message the thread hangs from.
+        self._roots: collections.OrderedDict = collections.OrderedDict()
+        self._line_names: dict = {}
         self._handles = _Handles()
         self._outbox_task = None
         self._outbox_stop = asyncio.Event()
@@ -360,8 +363,28 @@ class PersonagentConnector(Star):
 
     # ---------- inbound: AstrBot event -> neutral event ----------
 
+    @filter.event_message_type(filter.EventMessageType.ALL, priority=sys.maxsize)
+    async def forward_bare_mention(self, event: AstrMessageEvent):
+        # Only "@bot": AstrBot's own handler (maxsize - 1) would take it, wait a
+        # minute and read whatever anybody says next as a call.
+        if self._bare_mention(event):
+            async for result in self._forward(event):
+                yield result
+
     @filter.event_message_type(filter.EventMessageType.ALL)
     async def forward_to_agent(self, event: AstrMessageEvent):
+        if not self._bare_mention(event):
+            async for result in self._forward(event):
+                yield result
+
+    @staticmethod
+    def _bare_mention(event) -> bool:
+        said = [comp for comp in getattr(event.message_obj, "message", None) or []
+                if not (isinstance(comp, Comp.Plain) and not (comp.text or "").strip())]
+        return (len(said) == 1 and isinstance(said[0], Comp.At)
+                and str(said[0].qq) == str(event.get_self_id()))
+
+    async def _forward(self, event: AstrMessageEvent):
         # ALL also matches OTHER_MESSAGE (system/channel events), which would
         # read as DMs below.
         msg_type = getattr(event.message_obj, "type", None)
@@ -386,6 +409,8 @@ class PersonagentConnector(Star):
             # The smart-bot adapter types group messages GROUP but leaves the
             # group id only in the raw payload.
             group_id = str(_get(raw, "message_data", "chatid") or "")
+        if self._slack_dm(platform, raw):
+            group_id = ""
         is_group = bool(group_id)
         if not self._allowed(platform, is_group, group_id, sender_id):
             return
@@ -438,12 +463,14 @@ class PersonagentConnector(Star):
         # rewrites its handles file whenever a conversation's capabilities change.
         if self._quote_chars():
             capabilities.append("quote_text")
+        if self._drops_images(platform, event):
+            capabilities.append("text_only")
         neutral_event = {
             "platform": platform,
             "conversation_type": "group" if is_group else "dm",
             "conversation_id": conversation_id,
             "sender_id": sender_id,
-            "sender_name": event.get_sender_name() or sender_id,
+            "sender_name": await self._sender_name(platform, event, raw) or sender_id,
             "bot_id": bot_id,
             "message_id": (native_message_id(platform, raw)
                            or getattr(event.message_obj, "message_id", None)),
@@ -456,6 +483,9 @@ class PersonagentConnector(Star):
             "reply_handle": self._reply_handle(event),
             "capabilities": capabilities,
         }
+        group_name = await self._group_name(platform, event, raw) if is_group else ""
+        if group_name and group_name != group_id:
+            neutral_event["conversation_name"] = group_name
         if not neutral_event["reply_handle"]:
             del neutral_event["reply_handle"]
         elif "outbox" in capabilities:
@@ -464,10 +494,15 @@ class PersonagentConnector(Star):
 
         rules = rules_for(platform)
         temps: list = []
-        # AstrBot's typing indicator, where the adapter has one.
-        await self._typing(event, True)
+        thread = _get(raw, "root_id") if platform == "mattermost" else None
+        typing = None
+        if addressed or not is_group:
+            # Anything else said in a group may well go unanswered.
+            await self._typing(event, True)
+            typing = asyncio.create_task(self._keep_typing(event))
         try:
             _replied, owned, replies = await self._post_to_agent(neutral_event)
+            send = self._event_sender(event, platform, raw) if replies else None
             chains = self._render(
                 replies, platform, is_group, conversation_id, temps,
                 umo=neutral_event.get("reply_handle"))
@@ -478,8 +513,23 @@ class PersonagentConnector(Star):
                     await self._typing(event, True)
                     await asyncio.sleep(random.uniform(0.8, 1.8))
                 first = False
-                yield self._result(event, chain, rules)
+                if platform == "lark" and await self._say_in_lark(event, raw, chain):
+                    continue
+                if thread:
+                    # The adapter posts into the thread whose root a Reply names.
+                    chain = [Comp.Reply(id=thread), *chain]
+                if send is None:
+                    yield self._result(event, chain, rules)
+                    continue
+                event.should_call_llm(True)  # which means: AstrBot's own model stays quiet
+                try:
+                    await send(chain)
+                except Exception as e:
+                    logger.warning(f"personagent: {platform} refused a reply: {e}")
+                    break
         finally:
+            if typing is not None:
+                typing.cancel()
             _remove_files(temps)
             await self._typing(event, False)
 
@@ -522,7 +572,21 @@ class PersonagentConnector(Star):
             # Customer service: origin 3 is the customer; 4 is a system event
             # and 5 a human agent writing from WeCom.
             return raw.get("origin") in (None, 3)
+        # Other bots and webhooks: answering them can go on forever.
+        if platform == "mattermost":
+            return "true" not in (_get(raw, "props", "from_bot"), _get(raw, "props", "from_webhook"))
+        if platform == "misskey":
+            return not _get(raw, "fromUser", "isBot")
+        if platform == "kook":
+            # Two bots that answer each other never stop, and KOOK may ban them.
+            return not _get(raw, "extra", "author", "bot")
         return True
+
+    @staticmethod
+    def _slack_dm(platform: str, raw) -> bool:
+        """The adapter types a DM as a group when Slack does not answer its
+        question about the channel; the event says it too."""
+        return platform == "slack" and _get(raw, "channel_type") == "im"
 
     def _can_speak_first(self, platform: str, raw=None, inst=None) -> bool:
         if not rules_for(platform).outbox:
@@ -545,6 +609,8 @@ class PersonagentConnector(Star):
         obj = event.message_obj
         msg_type = getattr(obj, "type", None)
         session = str(getattr(obj, "session_id", "") or "")
+        if self._slack_dm(event.get_platform_name(), getattr(obj, "raw_message", None)):
+            return f"{event.get_platform_id()}:{MessageType.FRIEND_MESSAGE.value}:{event.get_sender_id()}"
         if msg_type == MessageType.GROUP_MESSAGE and session:
             platform_id = str(event.get_platform_id())
             if platform_id:
@@ -571,6 +637,10 @@ class PersonagentConnector(Star):
             # Usernames never hold spaces; a display name would not mention.
             if name and not re.search(r"\s", name):
                 self._people.see(platform, event.get_sender_id(), name, name)
+        elif platform == "slack":
+            # The adapter gives the id when Slack did not tell the name.
+            if event.get_sender_name() != event.get_sender_id():
+                self._people.see(platform, event.get_sender_id(), name=event.get_sender_name())
         elif platform == "misskey":
             user = _get(raw, "fromUser") or _get(raw, "user")
             username = _get(user, "username")
@@ -579,6 +649,82 @@ class PersonagentConnector(Star):
                 self._people.see(platform, event.get_sender_id(),
                                  f"{username}@{host}" if host else username,
                                  _get(user, "name") or username)
+
+    async def _sender_name(self, platform: str, event, raw) -> str:
+        name = ""
+        if platform == "kook":
+            # The name people see in this server; the adapter gives the username.
+            name = str(_get(raw, "extra", "author", "nickname") or "")
+        elif platform == "line":
+            source = _get(raw, "source") or {}
+            user, kind = _get(source, "userId"), _get(source, "type")
+            room = _get(source, f"{kind}Id")
+            if user:
+                name = await self._line_name(event, f"profile/{user}" if kind == "user"
+                                             else f"{kind}/{room}/member/{user}")
+        return name or event.get_sender_name()
+
+    async def _group_name(self, platform: str, event, raw) -> str:
+        if platform == "line":
+            group = _get(raw, "source", "groupId")
+            return await self._line_name(event, f"group/{group}/summary") if group else ""
+        name = str(_get(event.message_obj, "group", "group_name") or "")
+        return "" if name == "N/A" else name  # older AstrBot, for a QQ group without one
+
+    async def _line_name(self, event, path: str) -> str:
+        """A name LINE's webhook leaves out: the adapter gives the first
+        characters of the id in its place."""
+        now = time.monotonic()
+        name, until = self._line_names.get(path, ("", now))
+        token = getattr(getattr(self._event_inst(event), "line_api", None),
+                        "channel_access_token", "")
+        if now < until or not token:
+            return name
+        try:
+            self._client = self._client or httpx.AsyncClient()
+            response = await self._client.get(
+                f"https://api.line.me/v2/bot/{path}", timeout=5,
+                headers={"Authorization": f"Bearer {token}"})
+            response.raise_for_status()
+            data = response.json()
+            name = str(data.get("displayName") or data.get("groupName") or "").strip()
+        except (httpx.HTTPError, ValueError) as e:
+            logger.debug(f"personagent: LINE gave no name: {e}")
+        if len(self._line_names) >= 4096:
+            self._line_names.clear()
+        self._line_names[path] = (name, now + (_NAME_TTL_S if name else _NO_NAME_TTL_S))
+        return name
+
+    def _drops_images(self, platform: str, event) -> bool:
+        """This AstrBot is set up so that the adapter loses every picture."""
+        if platform == "line":
+            # LINE fetches a picture from a public https address.
+            base = self.context.get_config().get("callback_api_base")
+            return not str(base or "").startswith("https://")
+        if platform == "wecom_ai_bot":
+            inst = self._event_inst(event)
+            return (getattr(inst, "connection_mode", "") == "long_connection"
+                    and not getattr(inst, "webhook_client", None))
+        return False
+
+    async def _say_in_lark(self, event, raw, chain) -> bool:
+        """Send a bubble to the chat itself: the adapter answers an event by
+        quoting it, in every bubble. False where that is wanted, in a thread,
+        or when the send failed, which AstrBot reports from 4.29 on."""
+        chat = _get(raw, "chat_id")
+        if not chat or _get(raw, "thread_id"):
+            return False
+        # A direct chat has a chat id too, and Feishu takes it like a group's.
+        session = f"{event.get_platform_id()}:{MessageType.GROUP_MESSAGE.value}:{chat}"
+        try:
+            sent = await self.context.send_message(session, MessageChain(chain=chain))
+        except Exception as e:
+            logger.warning(f"personagent: could not write to the chat, replying instead: {e}")
+            return False
+        if sent:
+            # AstrBot's own model answers where no plugin result was sent.
+            event.should_call_llm(True)
+        return bool(sent)
 
     def _addressed(self, platform: str, event, raw, bot_id: str,
                    text: str) -> bool:
@@ -595,8 +741,6 @@ class PersonagentConnector(Star):
                 return True
             author = _get(raw, "reference", "resolved", "author", "id")
             return author is not None and str(author) == bot_id
-        if platform == "slack":
-            return bool(bot_id) and _get(raw, "parent_user_id") == bot_id
         if platform == "kook":
             author = _get(raw, "extra", "quote", "author", "id")
             return author is not None and str(author) == bot_id
@@ -619,13 +763,33 @@ class PersonagentConnector(Star):
 
     @staticmethod
     async def _typing(event, on: bool) -> None:
-        fn = getattr(event, "send_typing" if on else "stop_typing", None)
-        if fn is None:
-            return
         try:
-            await fn()
+            if event.get_platform_name() == "mattermost":  # the adapter has none
+                raw = event.message_obj.raw_message
+                if on:
+                    await event.client.post_json("users/me/typing", {
+                        "channel_id": _get(raw, "channel_id"), "parent_id": _get(raw, "root_id") or ""})
+            elif on:
+                await event.send_typing()
+            else:
+                await event.stop_typing()
         except Exception as e:  # an indicator must never cost a reply
             logger.debug(f"personagent: typing indicator failed: {e}")
+
+    async def _keep_typing(self, event) -> None:
+        while True:
+            await asyncio.sleep(_TYPING_EVERY_S)
+            await self._typing(event, True)
+
+    @staticmethod
+    def _event_sender(event, platform: str, raw):
+        """How a reply to this event goes out where the adapter's own send
+        loses something, else None."""
+        if platform == "slack":
+            return sender_for(platform, event.web_client, _get(raw, "channel"), _get(raw, "thread_ts"))
+        if platform == "misskey":
+            return sender_for(platform, event.client.api, event.message_obj.session_id)
+        return None
 
     def _quote_chars(self) -> int:
         if not self.config.get("forward_quoted_text", True):
@@ -671,6 +835,16 @@ class PersonagentConnector(Star):
         if platform == "lark" and any(isinstance(c, Comp.Reply) for c in components):
             # A message the bot sent names the app id as its sender.
             appid = getattr(self._event_inst(event), "appid", None)
+        if platform == "slack" and _get(raw, "text"):
+            # Slack's own text: the adapter turns links into markdown, leaves
+            # names out, and drops @here and user groups.
+            segments = slack_segments(raw["text"], await self._slack_names(event, raw["text"]))
+            addressed = any(seg.get("user_id") == bot_id for seg in segments)
+            components = [c for c in components if not isinstance(c, (Comp.Plain, Comp.At))]
+        elif platform == "misskey" and str(_get(raw, "file", "type") or "").startswith("image/"):
+            # A chat message carries one `file`; the adapter looks for `files`.
+            url = raw["file"]["url"]
+            components = [*components, Comp.Image(file=url, url=url)]
         for comp in components:
             if _comp_is(comp, "File"):
                 kind = self._file_kind(platform, raw, comp)
@@ -686,6 +860,8 @@ class PersonagentConnector(Star):
                 continue
             if isinstance(comp, Comp.Plain):
                 text = comp.text or ""
+                if platform == "lark":
+                    text = text.replace("@_all", "@all")  # Feishu's placeholder
                 note = self._plain_note(platform, raw, text.strip())
                 segments.extend(note if note is not None else [{"type": "text", "text": text}])
             elif isinstance(comp, Comp.At):
@@ -699,6 +875,11 @@ class PersonagentConnector(Star):
                     # Telegram mentions by username but sends by numeric id;
                     # one person should be one id to the agent.
                     target = self._people.id_for(platform, target) or target
+                if (platform == "kook" and target in ("all", "here")) or (
+                        platform == "lark" and not target):
+                    # Everyone, who has no id.
+                    segments.append({"type": "text", "text": f"@{name or target} "})
+                    continue
                 segments.append({"type": "mention", "user_id": target, "name": name})
             elif isinstance(comp, Comp.Image):
                 raw_image = next(raw_images, None)
@@ -736,6 +917,8 @@ class PersonagentConnector(Star):
                         name = ""
                     if text == "[引用消息]":
                         text = _outline(getattr(comp, "chain", None))
+                elif platform == "discord":
+                    text = _flatten(_discord_text(text, _get(raw, "reference", "resolved")))
                 if sender and (sender == bot_id or (appid and sender == appid)):
                     addressed = True
                 segments.append(self._reply_segment(
@@ -753,13 +936,89 @@ class PersonagentConnector(Star):
                     summary = str(data.get("summary") or "").strip("[]")
                     segments.append({"type": "emoji", "name": summary or "sticker",
                                      "id": str(data.get("emoji_id") or "")})
+        if platform == "dingtalk" and not any(s.get("type") == "media" for s in segments):
+            # Without the file, a voice message still has its words.
+            said = self._voice_transcript(platform, event, raw, components)
+            if said:
+                segments.append(_media("voice", transcript=said))
         segments = _adapt_inbound(platform, event, segments)
         segments.extend(self._raw_stickers(platform, raw))
-        if not any(seg.get("type") == "reply" for seg in segments):
+        if platform == "lark" and _get(raw, "message_type") == "merge_forward":
+            segments.append({"type": "forward", "name": ""})
+            segments.extend(await self._lark_forward(event, raw))
+        if platform in ("slack", "mattermost"):
+            author, reply = await self._thread_root(event, platform, raw)
+            addressed = addressed or (author is not None and author == bot_id)
+        elif any(seg.get("type") == "reply" for seg in segments):
+            reply = None
+        else:
             reply = self._raw_reply(platform, raw)
-            if reply is not None:
-                segments.insert(0, reply)
+        if reply is not None:
+            segments.insert(0, reply)
+        if platform == "slack":
+            segments.extend(await self._slack_forwards(event, raw))
         return segments, addressed
+
+    async def _slack_names(self, event, text: str) -> dict:
+        """Names for the people and channels in a Slack text, which holds
+        only their ids."""
+        names = {}
+        for kind, sid in set(_SLACK_ID.findall(text)):
+            names[sid] = self._people.name("slack", sid)
+            if names[sid]:
+                continue
+            try:
+                if kind == "@":
+                    user = (await event.web_client.users_info(user=sid))["user"]
+                    names[sid] = user.get("real_name") or user.get("name")
+                else:
+                    names[sid] = (await event.web_client.conversations_info(channel=sid))["channel"].get("name")
+            except Exception as e:  # a private channel, say
+                logger.debug(f"personagent: Slack did not name {sid}: {e}")
+            else:
+                self._people.see("slack", sid, name=names[sid])
+        return names
+
+    async def _slack_forwards(self, event, raw) -> list:
+        """Messages shared from elsewhere in Slack, which arrive as attachments."""
+        out = []
+        for shared in _get(raw, "attachments") or []:
+            if shared.get("is_share"):
+                text = shared.get("text") or ""
+                words = _flatten(slack_segments(text, await self._slack_names(event, text)))
+                out += [{"type": "forward", "name": shared.get("author_name") or ""},
+                        {"type": "text", "text": words}]
+        return out
+
+    async def _thread_root(self, event, platform: str, raw) -> tuple:
+        """(author id, reply segment) of the message a thread hangs from, or
+        (None, None) outside a thread. The event names its id only."""
+        root = _get(raw, "thread_ts") if platform == "slack" else _get(raw, "root_id")
+        if not root or root == _get(raw, "ts"):
+            return None, None
+        key = (_get(raw, "channel"), root)  # Slack's ts is unique within a channel only
+        if key not in self._roots:
+            try:
+                if platform == "slack":
+                    page = await event.web_client.conversations_replies(
+                        channel=raw["channel"], ts=root, limit=1)
+                    message = page["messages"][0]
+                    author, text = message.get("user"), message.get("text") or ""
+                    text = _flatten(slack_segments(text, await self._slack_names(event, text)))
+                    media = message.get("files")
+                else:
+                    message = await event.client.get_json(f"posts/{root}")
+                    author, text = message.get("user_id"), message.get("message")
+                    media = message.get("file_ids")
+            except Exception as e:
+                logger.debug(f"personagent: could not read the start of a {platform} thread: {e}")
+                author = _get(raw, "parent_user_id")
+                return author, self._reply_segment(root, None, author)
+            self._roots[key] = (author, text or ("[attachment]" if media else ""))
+            if len(self._roots) > 512:
+                self._roots.popitem(last=False)
+        author, text = self._roots[key]
+        return author, self._reply_segment(root, text, author, self._people.name(platform, author))
 
     def _plain_note(self, platform: str, raw, text: str):
         """Segments for a text the adapter wrote in place of something it
@@ -773,7 +1032,9 @@ class PersonagentConnector(Star):
         elif platform == "wecom_ai_bot":
             kind = str(_get(raw, "message_data", "msgtype") or "")
             if text == f"[{kind}消息]" and text in WECOM_AI_MEDIA_KINDS:
-                return [_media(WECOM_AI_MEDIA_KINDS[text])]
+                # WeCom sends a voice message as what it heard.
+                said = str(_get(raw, "message_data", kind, "content") or "").strip()
+                return [_media(WECOM_AI_MEDIA_KINDS[text], transcript=said)]
         elif platform == "line":
             message = _get(raw, "message") or {}
             kind = str(_get(message, "type") or "")
@@ -786,7 +1047,7 @@ class PersonagentConnector(Star):
                 if kind in LINE_MEDIA_KINDS:
                     return [_media(LINE_MEDIA_KINDS[kind])]
                 # A location, say: the protocol has no media kind for it.
-                return [{"type": "text", "text": f"(sent a {kind})"}]
+                return [sent_note(kind, _get(message, "title") or _get(message, "address"))]
         return None
 
     @staticmethod
@@ -812,6 +1073,8 @@ class PersonagentConnector(Star):
             said = _get(raw, "recognition")
         elif platform == "weixin_official_account":
             said = _get(raw, "message", "recognition")
+        elif platform == "dingtalk":
+            said = _get(raw, "extensions", "content", "recognition")
         elif platform == "weixin_oc" and not any(
                 isinstance(c, Comp.Plain) for c in components):
             said = event.message_str  # the adapter's message_str is the transcript
@@ -847,9 +1110,18 @@ class PersonagentConnector(Star):
         # The source stays here: the agent could not fetch it either.
         if not b64:
             return _media("photo")
-        cap = int(self.config.get("max_inline_image_bytes", DEFAULT_MAX_INLINE_IMAGE_BYTES))
-        if len(b64) * 3 // 4 > cap or len(b64) > budget[0]:
-            return _media("photo")
+        cap = min(int(self.config.get("max_inline_image_bytes", DEFAULT_MAX_INLINE_IMAGE_BYTES)),
+                  budget[0] * 3 // 4)
+        if len(b64) * 3 // 4 > cap:
+            # A photo straight from a phone: a smaller copy shows the same thing.
+            try:
+                small = await asyncio.to_thread(smaller_image, base64.b64decode(b64), cap)
+            except Exception as e:
+                logger.debug(f"personagent: could not shrink an image: {e}")
+                small = None
+            if not small:
+                return _media("photo")
+            b64 = base64.b64encode(small).decode()
         budget[0] -= len(b64)
         return {"type": "image", "b64": b64}
 
@@ -867,7 +1139,7 @@ class PersonagentConnector(Star):
 
     @staticmethod
     def _raw_stickers(platform: str, raw) -> list:
-        """Stickers the adapter drops."""
+        """Stickers and files the adapter drops."""
         out = []
         if platform == "discord":
             for st in _get(raw, "stickers") or []:
@@ -877,15 +1149,36 @@ class PersonagentConnector(Star):
                 url = str(_get(st, "url") or "")
                 if url and "lottie" not in fmt:
                     out.append({"type": "image", "url": url, "sticker": True})
-        elif platform == "lark" and _get(raw, "message_type") == "sticker":
-            out.append({"type": "emoji", "name": "sticker"})
+        elif platform == "lark":
+            out.extend(lark_unmapped(raw))
         elif platform == "dingtalk" and _get(raw, "message_type") == "video":
             out.append(_media("video"))
+        elif platform == "misskey" and _get(raw, "file"):
+            mime = str(raw["file"].get("type") or "")
+            if not mime.startswith("image/"):
+                kind = media_kind(mime)
+                out.append(_media(kind) if kind else _media("file", name=raw["file"].get("name")))
         elif platform == "satori":
             content = str(_get(raw, "message", "content") or "")
             if "<video" in content:
                 out.append(_media("video"))
         return out
+
+    async def _lark_forward(self, event, raw) -> list:
+        """What was forwarded: the event itself only says that something was."""
+        try:
+            from lark_oapi.api.im.v1 import GetMessageRequest
+            request = GetMessageRequest.builder().message_id(_get(raw, "message_id")).build()
+            response = await self._event_inst(event).lark_api.im.v1.message.aget(request)
+        except Exception as e:
+            logger.warning(f"personagent: could not read a forwarded Feishu message: {e}")
+            return []
+        if not response.success():
+            logger.warning("personagent: Feishu did not show a forwarded message "
+                           f"({response.code}: {response.msg}); it needs im:message:readonly, "
+                           "and in a group im:message.group_msg too")
+            return []
+        return lark_forwarded(_get(response, "data", "items"))[:100]
 
     def _raw_reply(self, platform: str, raw):
         """A quote the adapter left in its raw message only."""
@@ -911,11 +1204,6 @@ class PersonagentConnector(Star):
                 quote.get("id") or quote.get("rong_id"), text,
                 _get(quote, "author", "id"),
                 _get(quote, "author", "nickname") or _get(quote, "author", "username"))
-        if platform == "slack":
-            thread, ts = _get(raw, "thread_ts"), _get(raw, "ts")
-            if not thread or thread == ts:
-                return None
-            return self._reply_segment(thread, None, _get(raw, "parent_user_id"))
         if platform == "telegram":
             # A voice message replaces the adapter's chain, Reply included.
             quoted = _get(raw, "message", "reply_to_message")
@@ -930,12 +1218,11 @@ class PersonagentConnector(Star):
         if platform == "line":
             quoted = _get(raw, "message", "quotedMessageId")
             return self._reply_segment(quoted) if quoted else None
-        if platform == "mattermost":
-            root = _get(raw, "root_id")
-            return self._reply_segment(root) if root else None
+        if platform == "dingtalk":
+            quoted = dingtalk_quote(raw)
+            return self._reply_segment(*quoted) if quoted else None
         if platform == "wecom_ai_bot":
-            quote = _get(raw, "message_data", "quote")
-            text = _get(quote, "text", "content")
+            text = wecom_ai_quote(_get(raw, "message_data", "quote"))
             return self._reply_segment(None, text) if text and self._quote_chars() else None
         return None
 
@@ -1028,6 +1315,16 @@ class PersonagentConnector(Star):
     def _timeout(self) -> float:
         return float(self.config.get("timeout_s") or DEFAULT_TIMEOUT_S)
 
+    def _connector(self, base: str, token: str) -> sdk.Connector:
+        """One for events and outbox: an answered pull also shows that the
+        agent is back."""
+        if self._agent is None:
+            self._client = self._client or httpx.AsyncClient()
+            self._agent = sdk.Connector(base, token, connector_id=self._connector_id,
+                                        timeout_s=self._timeout(), resend_s=_AGENT_AWAY_S,
+                                        client=self._client)
+        return self._agent
+
     async def _post_to_agent(
             self, neutral_event: dict) -> tuple[bool, bool, list]:
         """POST one event; return (replied, owned, reply items). An agent
@@ -1039,37 +1336,16 @@ class PersonagentConnector(Star):
         if not allowed:
             logger.warning(f"personagent: refusing unsafe personagent_url: {reason}")
             return False, False, []
-        url = sdk.endpoint_url(base, sdk.EVENTS_PATH)
-
-        body = sdk.canonical_body(neutral_event)
-        headers = sdk.signed_headers(body, token)
-        signed_ts = int(headers["X-Personagent-Timestamp"]) if token else None
-        # Retries resend the same signed bytes; the agent checks their age on
-        # arrival, so a retry goes out only while it starts inside the window.
         attempts = len(_RETRY_BACKOFFS_S) + 1
-        if self._client is None:
-            self._client = httpx.AsyncClient()
         for attempt in range(attempts):
             try:
-                resp = await self._client.post(
-                    url, content=body, headers=headers, timeout=timeout
-                )
-                resp.raise_for_status()
-                data = resp.json()
+                data = await self._connector(base, token).send_event(neutral_event)
                 break
             except httpx.HTTPStatusError as e:
                 status = e.response.status_code
                 if status in _RETRYABLE_STATUSES and attempt < attempts - 1:
-                    wait = self._retry_wait(e.response, status, attempt)
-                    if signed_ts is None or time.time() + wait < (
-                            signed_ts + _REPLAY_WINDOW_S
-                            - _RETRY_WINDOW_SAFETY_MARGIN_S):
-                        await asyncio.sleep(wait)
-                        continue
-                    logger.warning(
-                        f"personagent: not retrying ({status}): the "
-                        "signed envelope would be too old for the agent by "
-                        "the time the retry arrived")
+                    await asyncio.sleep(self._retry_wait(e.response, status, attempt))
+                    continue
                 self._log_http_failure(e, status)
                 return False, False, []
             except (httpx.ReadTimeout, httpx.WriteTimeout):
@@ -1097,12 +1373,8 @@ class PersonagentConnector(Star):
             logger.warning(f"personagent: outbox off: {reason}")
             return
         wait_s = min(30, max(1, int(self.config.get("outbox_wait_s") or 25)))
-        connector = sdk.Connector(url, token, connector_id=await self._ensure_connector_id(),
-                                  timeout_s=self._timeout())
-        try:
-            await connector.run_outbox(self._deliver, wait_s=wait_s, stop=self._outbox_stop)
-        finally:
-            await connector.aclose()
+        await self._ensure_connector_id()
+        await self._connector(url, token).run_outbox(self._deliver, wait_s=wait_s, stop=self._outbox_stop)
 
     async def _platform_inst(self, platform_id: str):
         """The running adapter instance, waiting a little for one that is
@@ -1166,14 +1438,22 @@ class PersonagentConnector(Star):
             # adapter drops the send and still reports success.
             return "failed", 0
         temps: list = []
+        rules = rules_for(platform)
         chains = self._render(items, platform, is_group, conversation_id, temps, umo=handle)
+        send = (sender_for(platform, inst.get_client(), session.session_id)
+                if platform in ("slack", "misskey") else None)
         sent = 0
         try:
             for n, (chain, done) in enumerate(chains):
                 if n:
                     await asyncio.sleep(random.uniform(0.8, 1.8))
                 try:
-                    ok = await self.context.send_message(handle, MessageChain(chain=chain))
+                    if send is not None:
+                        await send(chain)
+                        ok = True
+                    else:
+                        ok = await self.context.send_message(
+                            handle, self._flagged(MessageChain(chain=chain), rules))
                 except Exception as e:
                     logger.warning(f"personagent: outbox send failed: {e}")
                     ok = False
@@ -1186,11 +1466,14 @@ class PersonagentConnector(Star):
 
     # ---------- outbound: neutral reply items -> AstrBot chains ----------
 
+    @classmethod
+    def _result(cls, event, chain, rules: Rules):
+        return cls._flagged(event.chain_result(chain), rules)
+
     @staticmethod
-    def _result(event, chain, rules: Rules):
-        result = event.chain_result(chain)
+    def _flagged(result, rules: Rules):
         # A persona's bubble is chat, not a picture of text, and on QQ
-        # official not the markdown the adapter defaults to.
+        # official and DingTalk not the markdown the adapter defaults to.
         for method, arg in (("use_t2i", False),) + (
                 (("use_markdown", False),) if rules.plain_text else ()):
             fn = getattr(result, method, None)
@@ -1248,8 +1531,7 @@ class PersonagentConnector(Star):
         if rtype == "text":
             text = item.get("text") or ""
             # The mention and the escapes count toward the platform's limit.
-            reserve = rules.reserve + self._mention_len(
-                self._with_mention(at, "", platform, rules))
+            reserve = self._mention_len(self._with_mention(at, "", platform, rules))
             kind = rules.escape if rules.escape_counts else ""
             out = []
             for n, chunk in enumerate(split_text(text, max_chars, rules.max_bytes,
@@ -1262,7 +1544,7 @@ class PersonagentConnector(Star):
             return out
         if rtype == "image":
             chain = list(prefix)
-            if at and rules.mention in ("at", "at_spaced"):
+            if at and rules.mention in ("at", "at_spaced", "lark"):
                 chain.append(Comp.At(qq=at, name=at))
             chain.append(self._outbound_image(item["b64"], platform, temps))
             return [chain]
@@ -1295,6 +1577,10 @@ class PersonagentConnector(Star):
         if mode == "kook":
             # An At would go out as a message of its own.
             return [Comp.Plain(f"(met){at}(met) {body}")]
+        if mode == "lark":
+            # An At would share its line with a Markdown text, which Feishu
+            # wants alone in a paragraph.
+            return [Comp.Plain(f'<at user_id="{at}"></at> {body}')]
         if mode == "telegram":
             # The adapter writes "@" + At.name, which only a username turns
             # into a mention; a user without one is linked by id instead.
@@ -1315,9 +1601,9 @@ class PersonagentConnector(Star):
 
     @staticmethod
     def _outbound_image(b64: str, platform: str, temps: list):
-        if platform == "kook":
-            # The KOOK client uploads base64 only for JPEG; a file path
-            # uploads any format.
+        if platform in ("kook", "misskey"):
+            # The KOOK client uploads base64 only for JPEG, and Misskey's
+            # uploads files alone; a file path takes any format.
             data = base64.b64decode(b64)
             fd, path = tempfile.mkstemp(prefix="persona_", suffix=image_suffix(data))
             with os.fdopen(fd, "wb") as f:

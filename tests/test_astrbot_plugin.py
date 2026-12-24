@@ -70,7 +70,7 @@ def _import_plugin():
 
     class Filter:
         @staticmethod
-        def event_message_type(_kind):
+        def event_message_type(_kind, **_options):
             return lambda fn: fn
 
     class MessageChain:
@@ -452,9 +452,9 @@ def test_signed_request_uses_canonical_body_and_replay_headers():
     real_token_hex = module.sdk.secrets.token_hex
     module.time.time = lambda: 1_725_000_000
     module.sdk.secrets.token_hex = lambda _n: "00112233445566778899aabbccddeeff"
-    event = {"z": 1, "message": "你好", "a": [True, None]}
+    event = {"z": 1, "message": "你好", "a": [True, None], "connector_id": "me"}
     expected_body = (
-        '{"a":[true,null],"message":"你好","z":1}'.encode("utf-8")
+        '{"a":[true,null],"connector_id":"me","message":"你好","z":1}'.encode("utf-8")
     )
     signed = (
         b"1725000000.00112233445566778899aabbccddeeff." + expected_body
@@ -622,7 +622,8 @@ def test_slack_links_are_unfolded_and_mentions_go_out_as_mrkdwn():
     module = _import_plugin()
     plugin = _plugin_instance(module, {})
     event = _Event(module, private=False, platform="slack")
-    event.message_obj.message = [module.Comp.Plain("look <https://x.io|the site> &amp; <https://y.io>")]
+    event.message_obj.message = [module.Comp.Plain("look [the site](https://x.io) & https://y.io")]
+    event.message_obj.raw_message = {"text": "look <https://x.io|the site> &amp; <https://y.io>"}
     segments, _ = _map(plugin, event, "slack")
     assert segments == [{"type": "text", "text": "look the site (https://x.io) & https://y.io"}], segments
     [(chain, _)] = plugin._render(
@@ -667,6 +668,10 @@ def test_line_media_it_could_not_fetch_is_a_media_segment():
     sent = _group_addressing(module, "satori", [], raw={"message": {"content": '<video src="x"/>'}},
                              message_str="")
     assert sent["segments"] == [{"type": "media", "kind": "video"}], sent
+    task = {"summary": {"title": "", "content": [[{"tag": "text", "text": "buy milk"}]]}}
+    sent = _group_addressing(module, "lark", [], message_str="", raw={
+        "message_type": "todo", "content": json.dumps(task)})
+    assert sent["segments"] == [{"type": "text", "text": "(sent a task: buy milk)"}], sent
     raw = {"message": {"type": "location"}}
     sent = _group_addressing(module, "line", [module.Comp.Plain("[location]")], raw=raw,
                              message_str="[location]")
@@ -816,25 +821,6 @@ def test_a_429_is_retried_after_its_retry_after(monkeypatch):
         assert replies == [{"type": "text", "text": "ok"}]
         assert sleeps == [3.0], (config, sleeps)
         assert len(plugin._client.calls) == 2
-
-
-def test_no_retry_once_the_signed_envelope_would_arrive_stale(monkeypatch):
-    module = _import_plugin()
-    plugin, sleeps, clock = _retry_rig(
-        monkeypatch, module, {"connector_token": "t"},
-        [_StatusResponse(500), _StatusResponse(200)])
-    real_post = plugin._client.post
-
-    async def slow_post(url, **kwargs):
-        response = await real_post(url, **kwargs)
-        clock["now"] += 290  # the first attempt failed 290 s after signing
-        return response
-
-    plugin._client.post = slow_post
-    assert asyncio.run(
-        plugin._post_to_agent({"message": "hi"})) == (False, False, [])
-    assert len(plugin._client.calls) == 1
-    assert sleeps == []
 
 
 # ---------------------------------------------------------------------------
@@ -1084,7 +1070,8 @@ def test_slack_threads_subtypes_and_message_ids():
 def test_kook_emoji_quotes_and_time():
     module = _import_plugin()
     raw = {"msg_timestamp": 1_700_000_700_123,
-           "extra": {"quote": {"id": "q1", "content": "hello (emj)wave(emj)[1/abc]",
+           "extra": {"author": {"nickname": "Fox"},
+                     "quote": {"id": "q1", "content": "hello (emj)wave(emj)[1/abc]",
                                "author": {"id": "bot", "username": "Nova"}}}}
     sent = _group_addressing(
         module, "kook", [module.Comp.Plain("nice (emj)smile(emj)[2/xyz] \\*wow\\*")], raw=raw)
@@ -1097,6 +1084,9 @@ def test_kook_emoji_quotes_and_time():
         {"type": "emoji", "name": "smile", "id": "2/xyz"},
         {"type": "text", "text": " *wow*"},
     ], sent["segments"]
+    assert sent["sender_name"] == "Fox", "the name used in the server"
+    raw["extra"]["author"]["bot"] = True
+    assert _group_addressing(module, "kook", [module.Comp.Plain("hi")], raw=raw) == {}
 
 
 def test_a_wecom_smart_bot_group_is_a_group_that_addressed_the_bot():
@@ -1105,7 +1095,9 @@ def test_a_wecom_smart_bot_group_is_a_group_that_addressed_the_bot():
     event = _Event(module, private=False, platform="wecom_ai_bot")
     event.get_group_id = lambda: ""  # the adapter never sets it
     event.message_obj.raw_message = {"message_data": {"chatid": "chat-9", "msgid": "m-7",
-                                                      "msgtype": "voice"}}
+                                                      "msgtype": "voice",
+                                                      "voice": {"content": "on my way"},
+                                                      "quote": {"msgtype": "file"}}}
     event.message_obj.message = [module.Comp.Plain("[voice消息]")]
     event.message_str = "[voice消息]"
     captured = {}
@@ -1119,7 +1111,8 @@ def test_a_wecom_smart_bot_group_is_a_group_that_addressed_the_bot():
     assert captured["conversation_type"] == "group" and captured["conversation_id"] == "chat-9"
     assert captured["addressed"] is True
     assert captured["message_id"] == "m-7"
-    assert captured["segments"] == [{"type": "media", "kind": "voice"}]
+    assert captured["segments"] == [{"type": "reply", "text": "[file]"},
+                                    {"type": "media", "kind": "voice", "transcript": "on my way"}]
     assert "outbox" not in captured["capabilities"]
 
 
@@ -1207,6 +1200,13 @@ def test_voice_transcripts_ride_along_where_the_platform_has_one():
     event.message_obj.message = [module.Comp.Record(file="a.wav")]
     segments, _ = _map(plugin, event, "wecom")
     assert segments == [{"type": "media", "kind": "voice", "transcript": "call me later"}]
+    # DingTalk refused the download, so the adapter has no audio to hand over.
+    event = _Event(module, private=True, platform="dingtalk")
+    event.message_obj.raw_message = {"message_type": "audio", "extensions": {
+        "content": {"recognition": "on my way"}}}
+    event.message_obj.message = []
+    segments, _ = _map(plugin, event, "dingtalk")
+    assert segments == [{"type": "media", "kind": "voice", "transcript": "on my way"}]
 
 
 def test_wecom_customer_service_hears_only_the_customer():
@@ -1288,6 +1288,30 @@ def test_discord_splits_at_2000_and_keeps_everyone_pings_inert():
     chains = _render(plugin, "discord", {"type": "text", "text": "@everyone " + "word " * 600})
     assert len(chains) == 2 and all(len(c[0][0].text) <= 2000 for c in chains)
     assert chains[0][0][0].text.startswith("@​everyone")
+    # Feishu's Markdown pings with a tag, and turns *these* into italics.
+    [(chain, _)] = _render(plugin, "lark", {"type": "text", "text": "*hm* <at user_id=\"all\"></at>",
+                                            "mention_user_id": "lark:ou_1"})
+    assert chain[0].text == "<at user_id=\"ou_1\"></at> \\*hm* \\<at user_id=\"all\">\\</at>"
+    [(chain, _)] = _render(plugin, "lark", {"type": "text", "text": "**https://a.cn/b_c** _https://b.cn_"})
+    assert chain[0].text == "\\*\\*https://a.cn/b_c** \\_https://b.cn_"
+    [(chain, _)] = _render(plugin, "lark", {"type": "image", "b64": "iVBORw0K",
+                                            "mention_user_id": "lark:ou_1"})
+    assert _names(chain) == ["At", "Image"], "a picture names someone too"
+
+
+def test_a_merged_forward_reads_in_the_order_it_was_said():
+    module = _import_plugin()
+
+    def item(mid, outer, at, text, who):
+        return {"message_id": mid, "upper_message_id": outer, "create_time": str(at),
+                "msg_type": "text" if text else "merge_forward", "sender": {"id": who},
+                "body": {"content": json.dumps({"text": text}) if text else "Merged"}}
+    segments = module.lark_forwarded([
+        item("root", None, 9, "", "me"), item("m3", "root", 3, "third", "a"),
+        item("m1", "root", 1, "first", "a"), item("in", "root", 2, "", "b"),
+        item("m2", "in", 0, "second", "c")])
+    assert [s["text"] for s in segments] == [
+        "person 1: first\n", "person 2: second\n", "person 1: third\n"]
 
 
 def _as_sent(module, platform, chain) -> str:
@@ -1305,19 +1329,17 @@ def _as_sent(module, platform, chain) -> str:
 
 
 def test_split_parts_fit_the_adapter_with_the_mention_and_the_escapes():
-    """Discord cuts a message at 2000 characters and Misskey at 3000 (after
-    putting '@user' in front of one without a mention); Slack refuses a
-    section over 3000. Measuring the text before the mention and the escapes
-    let them push its end off."""
+    """Discord cuts a message at 2000 characters, Misskey refuses a chat
+    message over 2000 and Slack advises at most 4000. Measuring the text
+    before the mention and the escapes let them push its end off."""
     module = _import_plugin()
     plugin = _plugin_instance(module, {})
     for platform, handle in (("telegram", "a_long_username"), ("mattermost", "some.one"),
                              ("misskey", "someone@misskey.example")):
         plugin._people.see(platform, "123456789012345678", handle, "Someone")
     text = "@everyone @here @all & <b> (met)x(met) *hi* 2. " * 200
-    own_mention = len("@" + "u" * 128 + "\n")
-    limits = {"discord": 2000, "misskey": 3000 - own_mention, "slack": 3000,
-              "mattermost": 4000, "kook": 4000, "telegram": 4096}
+    limits = {"discord": 2000, "misskey": 2000, "slack": 4000,
+              "mattermost": 4000, "kook": 4000, "telegram": 4096, "lark": 4000}
     for platform, limit in limits.items():
         chains = plugin._render([{"type": "text", "text": text,
                                   "mention_user_id": f"{platform}:123456789012345678"}],
@@ -1339,18 +1361,19 @@ def test_platforms_without_mentions_drop_them_cleanly():
         assert _names(chain) == ["Plain"] and chain[0].text == "hi", (platform, chain)
 
 
-def test_qq_official_replies_ask_for_plain_text_and_every_reply_skips_t2i():
+def test_qq_official_and_dingtalk_replies_ask_for_plain_text_and_every_reply_skips_t2i():
     module = _import_plugin()
     plugin = _plugin_instance(module, {"groups": ["group-1"]})
-    event = _Event(module, private=False, platform="qq_official")
-    event.chain_result = _Result
 
     async def reply(_neutral):
         return True, True, [{"type": "text", "text": "**hi**"}]
 
     plugin._post_to_agent = reply
-    [result] = _run(plugin, event)
-    assert result.flags == {"t2i": False, "markdown": False}
+    for platform in ("qq_official", "dingtalk"):
+        event = _Event(module, private=False, platform=platform)
+        event.chain_result = _Result
+        [result] = _run(plugin, event)
+        assert result.flags == {"t2i": False, "markdown": False}
 
 
 def test_wecom_splits_by_bytes():
@@ -1564,11 +1587,21 @@ def test_every_platform_that_speaks_first_still_reaches_its_conversations(monkey
     reload."""
     module = _import_plugin()
     platforms = sys.modules[_PACKAGE + ".platforms"]
+    kinds = {"group": "GroupMessage", "dm": "FriendMessage"}
     for name in [p for p, rules in platforms.RULES.items() if rules.outbox]:
         inst = _Inst(name, agent_id="1") if name == "wecom" else _Inst(name)
         plugin, context, _ = _outbox_rig(monkeypatch, module, inst, minted=(),
                                          config=dict(_DM_CONFIG, groups=["group-1"]))
         plugin._outbox_running = lambda: True
+
+        def direct(platform, _client, session_id, context=context):
+            async def send(chain):
+                context.sent.append((sent["reply_handle"], chain))
+                assert sent["reply_handle"] == f"my-{platform}:{kinds[sent['conversation_type']]}:{session_id}"
+            return send
+
+        inst.get_client = lambda: None
+        monkeypatch.setattr(module, "sender_for", direct)
         isolated = _Event(module, private=False, platform=name)
         isolated.unified_msg_origin = f"my-{name}:GroupMessage:user-1"
         events = [_Event(module, private=True, platform=name),

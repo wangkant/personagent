@@ -17,10 +17,10 @@ def test_every_platform_is_listed_once_and_only_scan_platforms_may_ask_for_nothi
         assert item.group in (conn.SCAN, conn.KEY, conn.ADVANCED)
         # A scan platform's fields, if any, are for a bot made elsewhere.
         assert item.fields or item.group == conn.SCAN
-        # The exceptions: an unregistered IRC nickname has no password, and a
-        # Matrix bot signs in either with its user ID and password or with a token.
+        # The exceptions: an unregistered IRC nickname has no password and its
+        # operator may stay unnamed, and a Matrix bot signs in either with its user ID and password or with a token.
         optional = [f.key for f in item.fields if not f.required]
-        assert (not optional or item.group == conn.ADVANCED or optional == ["irc_password"]
+        assert (not optional or item.group == conn.ADVANCED or optional == ["irc_password", "irc_owner"]
                 or optional == ["matrix_user", "matrix_password", "matrix_token"])
         # Only a direct platform with a login flow signs in by link.
         assert item.sign_in in ("", "link")
@@ -32,8 +32,11 @@ def test_every_platform_is_listed_once_and_only_scan_platforms_may_ask_for_nothi
 def test_the_catalog_never_carries_values():
     listed = conn.catalog()
     assert [p["id"] for p in listed] == [p.kind for p in conn.PLATFORMS]
-    assert all(set(f) == {"key", "label", "secret", "required", "kind", "default"}
+    assert all(set(f) == {"key", "label", "secret", "required", "kind", "default", "oneOf"}
                for p in listed for f in p["fields"])
+    # The step that names Connect is the last before the form is sent.
+    assert all(1 < p["connectAfter"] <= len(p["steps"])
+               and "elect Connect" in p["steps"][p["connectAfter"] - 1][0] for p in listed if p["steps"])
     # Steps are [en, zh] pairs like every other text, so translations find them.
     assert all(len(step) == 2 and all(isinstance(s, str) and s.strip() for s in step)
                for p in listed for step in p["steps"])
@@ -44,13 +47,14 @@ def test_the_new_direct_platforms_ask_for_their_own_values():
     irc = conn.platform("irc")
     clean = conn.clean_values(irc, {"irc_nick": "NovaBot", "irc_channels": "#a, #b"})
     assert clean == {"irc_server": "irc.libera.chat", "irc_port": 6697, "irc_nick": "NovaBot",
-                     "irc_channels": "#a, #b", "irc_password": ""}
+                     "irc_channels": "#a, #b", "irc_password": "", "irc_owner": ""}
     with pytest.raises(ValueError, match="invalid_field"):
         conn.clean_values(irc, {"irc_nick": "N", "irc_channels": "#a", "irc_port": "66a"})
     assert conn.clean_values(conn.platform("stoat"), {"stoat_token": "t"})["stoat_api"] == "https://api.stoat.chat"
     assert conn.clean_values(conn.platform("matrix"), {"matrix_token": "t", "matrix_owner": "@me:x.org"}
                              )["matrix_homeserver"] == "https://matrix.org"
     for kind, values in (("zulip", {"zulip_site": "https://z.example", "zulip_email": "b@z"}),
+                         ("matrix", {"matrix_owner": "@me:x.org"}),
                          ("twitch", {"twitch_client_id": "abc"}), ("vk", {})):
         with pytest.raises(ValueError, match="field_required"):
             conn.clean_values(conn.platform(kind), values)
@@ -123,18 +127,18 @@ def test_the_slack_guide_creates_an_app_with_socket_mode_and_what_the_adapter_re
     assert {"chat:write", "app_mentions:read", "im:history"} <= set(manifest["oauth_config"]["scopes"]["bot"])
 
 
-@pytest.mark.parametrize("kind", ["mattermost", "misskey", "kook", "satori"])
+@pytest.mark.parametrize("kind", ["mattermost", "misskey", "kook", "lark", "dingtalk", "satori"])
 def test_each_platform_says_where_its_values_come_from_in_every_page_language(kind):
     import json
 
     from persona_agent import welcome
 
     item = conn.platform(kind)
-    assert all(item.note) and len(item.steps) >= 3
+    assert len(item.steps) >= 3
     assert item.guide.startswith("https://")
-    english = [item.note[0], *(step[0] for step in item.steps)]
+    english = [step[0] for step in item.steps]
     for code in welcome.PAGE_LANGUAGES:
         page = json.loads((welcome.ASSETS / "i18n" / f"{code}.json").read_text(encoding="utf-8"))
         missing = [text for text in english if text not in page["catalog"]]
         assert not missing, (code, missing)
-        assert conn.say(item.note, code) != item.note[0]
+        assert conn.say(item.steps[0], code) != item.steps[0][0]

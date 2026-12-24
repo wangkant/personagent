@@ -339,7 +339,7 @@ def test_send_text_split_mention_image_and_thread():
 
 
 def test_send_goes_on_past_a_failed_item_and_never_writes_into_an_encrypted_room():
-    answers = iter([200, 500])
+    answers = iter([200, 500, 500])      # a message is tried twice under one transaction id
 
     def handler(request):
         if "/send/" in request.url.path:

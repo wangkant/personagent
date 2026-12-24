@@ -1,7 +1,8 @@
-"""Own the local service processes started by the welcome page or `up`."""
+"""Own the local service processes started by the page or `up`."""
 from __future__ import annotations
 
 import argparse
+import contextlib
 import ctypes
 import functools
 import json
@@ -18,11 +19,12 @@ import urllib.error
 import urllib.request
 from typing import Callable, Optional
 
-from . import langs
+from . import approvals, langs
 from . import home as homes
 from .astrbot_install import AstrBotInstallation, hide_dashboard
 from .setup_wizard import _read_json, env_get, write_env
-from .storage import ALREADY_RUNNING, LockUnavailable, RuntimeInstanceLock, atomic_write_text
+from .storage import (ALREADY_RUNNING, LockUnavailable, RuntimeInstanceLock, atomic_write_text, remove,
+                      save_state_text)
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # How much of a failed command's log its error carries.
@@ -300,6 +302,8 @@ class Services:
         # Windows: each running child's own job, which ends what it started.
         self._jobs: dict[str, int] = {}
         self._lock = threading.RLock()
+        # Running, and not answering yet.
+        self.starting: set[str] = set()
         self._shutdown = False
         self.astrbot_log_offset = 0
         #: (wanted, chosen) when the agent's port was taken and another was saved.
@@ -308,6 +312,11 @@ class Services:
     def running(self, name: str) -> bool:
         process = self.processes.get(name)
         return process is not None and process.poll() is None
+
+    def crashed(self, name: str) -> bool:
+        """Ended by itself with an error; the apps' process ends with 0 once nothing is left to run."""
+        process = self.processes.get(name)
+        return process is not None and process.poll() not in (None, 0)
 
     @property
     def agent_url(self) -> str:
@@ -352,8 +361,8 @@ class Services:
         path = self.home / "runtime" / "desktop" / f"children-{os.getpid()}.json"
         if self._launched:
             # The command line tells this process from a later one with its number.
-            atomic_write_text(path, json.dumps({"owner": os.getpid(), "command": _command_line(os.getpid()),
-                                                "children": self._launched}), fsync=False)
+            save_state_text(path, json.dumps({"owner": os.getpid(), "command": _command_line(os.getpid()),
+                                              "children": self._launched}))
         else:
             path.unlink(missing_ok=True)
 
@@ -372,7 +381,7 @@ class Services:
                 pass
             time.sleep(0.2)
         self.stop(name)
-        raise RuntimeError(f"{name} did not become ready; retry from the start page")
+        raise RuntimeError(f"{name} did not become ready; try again on the page")
 
     def start_agent(self) -> None:
         with self._lock:
@@ -400,10 +409,14 @@ class Services:
                         if v is not None})
             env["AGENT_HOME"] = str(self.home)
             cwd = homes.CHECKOUT if homes.is_checkout() else self.home
-            self._spawn("agent", [sys.executable, "-m", "persona_agent", "--home",
-                                 str(self.home), "run", "--host", "127.0.0.1", "--port", str(port)],
-                        cwd=cwd, env=env)
-            self._ready("agent", self.agent_url + "/health")
+            self.starting.add("agent")
+            try:
+                self._spawn("agent", [sys.executable, "-m", "persona_agent", "--home",
+                                     str(self.home), "run", "--host", "127.0.0.1", "--port", str(port)],
+                            cwd=cwd, env=env)
+                self._ready("agent", self.agent_url + "/health")
+            finally:
+                self.starting.discard("agent")
 
     def _started(self, name: str, needle: bytes, offset: int, timeout: float = 90) -> None:
         """Wait for `needle` in what the child has logged since `offset`."""
@@ -421,7 +434,7 @@ class Services:
                 raise RuntimeError(f"{name} could not start; see runtime/desktop/{name}.log")
             time.sleep(0.3)
         self.stop(name)
-        raise RuntimeError(f"{name} did not become ready; retry from the start page")
+        raise RuntimeError(f"{name} did not become ready; try again on the page")
 
     def start_astrbot(self) -> None:
         with self._lock:
@@ -521,14 +534,15 @@ class Services:
     def start_direct(self) -> None:
         """The platforms personagent connects itself, in one process; nothing
         to start when none is stored."""
-        from .direct.base import load_credentials, status_path
+        from .direct.base import load_credentials, status_path, stop_path
 
         with self._lock:
             if self._shutdown:
                 raise RuntimeError("application_closed")
             if self.running("direct") or not load_credentials(self.home):
                 return
-            status_path(self.home).unlink(missing_ok=True)
+            remove(status_path(self.home))
+            remove(stop_path(self.home))
             env = os.environ.copy()
             env["PYTHONUTF8"] = "1"
             for key in ("PYTHONHOME", "PYTHONPATH"):
@@ -538,8 +552,18 @@ class Services:
                         cwd=cwd, env=env)
 
     def restart_direct(self, between: Optional[Callable[[], None]] = None) -> None:
-        """Pick up added or removed platforms; `between` runs while nothing
-        is running, so it can clear state the old process would write back."""
+        """Pick up added or removed platforms, once the replies under way are
+        out; `between` runs while nothing is running, so it can clear state
+        the old process would write back."""
+        from .direct.base import FINISH_S, stop_path
+
+        process = self.processes.get("direct")
+        if process is not None:
+            stop_path(self.home).touch()
+            try:
+                process.wait(timeout=FINISH_S + 5)
+            except subprocess.TimeoutExpired:
+                pass
         with self._lock:
             self.stop("direct")
             if between is not None:
@@ -551,6 +575,8 @@ class Services:
             process = self.processes.pop(name, None)
             job = self._jobs.get(name)
             if process is not None and process.poll() is None:
+                if name == "agent" and os.name == "nt" and name not in self.starting:
+                    self._flush_agent()
                 _signal_child(process, job=job)
                 try:
                     process.wait(timeout=10)
@@ -560,6 +586,16 @@ class Services:
             self._forget_job(name)
             if self._launched.pop(name, None) is not None:
                 self._record()
+
+    def _flush_agent(self) -> None:
+        """Windows ends a process without telling it: it writes the last seconds of its chats first."""
+        with contextlib.suppress(OSError, ValueError):
+            token = (approvals.runtime_of(self.home) / "dashboard.token").read_text(encoding="utf-8").strip()
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            opener.open(urllib.request.Request(
+                self.agent_url + "/api/dashboard/flush", b"{}",
+                {"Content-Type": "application/json", "X-Personagent-Dashboard": "1",
+                 "X-Personagent-Dashboard-Token": token}), timeout=5).close()
 
     def _forget_job(self, name: str) -> None:
         job = self._jobs.pop(name, None)
@@ -625,13 +661,13 @@ def main(argv: list[str] | None = None, prog: str = "personagent up") -> int:
 
 
 def no_display_hint(home: Path) -> str:
-    """Where the setup page is on a computer without a display, and the page that
+    """Where the page is on a computer without a display, and the document that
     says how to open it from another device (an installed copy has no docs/)."""
     from .service import DOCS
     from .setup_wizard import command
 
     served = command("up --page", home)
-    return langs.term(f"On a computer without a display, `{served}` serves the setup page instead; "
+    return langs.term(f"On a computer without a display, `{served}` serves the page instead; "
                       f"{DOCS}#the-page-from-another-device shows how to open it from another device.",
                       keep=(served,))
 
@@ -641,8 +677,8 @@ def _up(argv: list[str] | None, prog: str) -> int:
         prog=prog, description=langs.term("Start personagent and its connected platforms together"),
         epilog=langs.term("It listens on 127.0.0.1 at SERVER_PORT in .env (8080 by default; when that port "
                           "is taken, a free one is picked and saved there). Each process writes its log to "
-                          "runtime/desktop/ in the home. Press Ctrl+C, or end this process, to stop "
-                          "everything."))
+                          "runtime/desktop/ in the personagent folder. Press Ctrl+C, or end this process, "
+                          "to stop everything."))
     parser.add_argument("--page", action="store_true",
                         help=langs.term("also serve the page, without a window or a browser; the default once "
                                         "PAGE_HOST, PAGE_PORT or PAGE_PASSWORD is set"))

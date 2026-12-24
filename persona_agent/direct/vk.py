@@ -1,23 +1,26 @@
 """VK community bots through the Bots Long Poll API
-(https://dev.vk.com/ru/api/bots-long-poll/getting-started): message_new in,
+(https://dev.vk.ru/ru/api/bots-long-poll/getting-started): message_new in,
 messages.send out, with a community access token."""
 from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import logging
 import random
 import re
+from pathlib import Path
 from typing import Any
 
 import httpx
 
-from .base import (MAX_INLINE_IMAGE_BYTES, Platform, Refused, Unsupported, backoff_sleep, send_failed,
-                   has_content, media, plain_name, raw_id, split_text)
+from .base import (MAX_INLINE_IMAGE_BYTES, Client, Platform, Refused, Unsupported, backoff_sleep, send_failed,
+                   has_content, media, plain_name, poll_note, raw_id, split_text)
+from ..storage import load_rebuildable_json, save_state_text
 
 logger = logging.getLogger("personagent.direct.vk")
 
-API = "https://api.vk.com/method"
+API = "https://api.vk.ru/method"
 VERSION = "5.199"
 WAIT_S = 25
 # peer_id of a group chat is 2000000000 + its chat id.
@@ -30,9 +33,16 @@ RATE_LIMITED = {6: 1.0, 9: 5.0, 29: 10.0}
 TRANSIENT = {1, 10}
 # Permission denied / access denied / method unavailable with this token.
 NO_RIGHTS = {7, 15, 27}
-# The chat no longer takes the community's messages: the rest of a reply cannot go either.
-CANNOT_SEND = {7, 15, 901, 902, 917, 945, 946}
+# The chat no longer takes the community's messages (blocked, removed, closed, moved, the
+# messages or the bot switched off): the rest of a reply cannot go either.
+CANNOT_SEND = {7, 15, 900, 901, 902, 912, 917, 922, 932, 936, 945, 946, 983, 984, 993, 996, 1012, 1017, 1021}
 MAX_FORWARDED = 5
+MAX_NOTE = 500
+# Message text arrives escaped; these are all VK escapes.
+ESCAPED = {"&lt;": "<", "&gt;": ">", "&quot;": '"', "&amp;": "&", "<br>": "\n"}
+# Written in a chat, these call everybody in it, with either sign (https://vk.ru/@live-mentions).
+LOUD = re.compile(r"([@*])(?=(?:all|everyone|online|here|все|онлайн|тут|здесь)\b)", re.IGNORECASE)
+DOC_PICTURES = {3, 4}       # a doc's type: gif, image
 
 
 class ApiError(Exception):
@@ -47,13 +57,16 @@ class ApiError(Exception):
 class VK(Platform):
     kind = "vk"
 
-    def __init__(self, values: dict, *, client: httpx.AsyncClient | None = None):
+    def __init__(self, values: dict, *, client: httpx.AsyncClient | None = None, state: Path | None = None):
         super().__init__(values)
+        # The place in VK's event history, kept between runs so nothing sent meanwhile is missed.
+        self.state_path = state
         self.token = str(values.get("vk_token") or "").strip()
-        self.client = client or httpx.AsyncClient(timeout=WAIT_S + 20)
+        self.client = client or Client(timeout=WAIT_S + 20)
         self.group_id = 0
         self.screen_name = ""
         self.names: dict[str, str] = {}
+        self.titles: dict[int, str] = {}
 
     async def call(self, method: str, **params) -> Any:
         """One API call; the token goes in the POST body, never in a URL or a log."""
@@ -137,6 +150,8 @@ class VK(Platform):
     async def run(self, on_event, connected) -> None:
         await self.check()
         session = await self._server()
+        # Events too old to be kept are answered with `failed: 1` and the place to go on from.
+        session["ts"] = self._load() or session["ts"]
         connected()
         failures = 0
         while True:
@@ -172,16 +187,30 @@ class VK(Platform):
                     continue
                 payload = update.get("object") or {}
                 message = payload.get("message") if isinstance(payload.get("message"), dict) else payload
-                event = await self.event(message)
+                event = await self.digest(self.event(message))
                 if event:
                     await on_event(event, event["reply_handle"])
+            self._save(session["ts"])
+
+    def _load(self) -> str:
+        saved = load_rebuildable_json(self.state_path, dict) if self.state_path else None
+        return str(saved.get("ts") or "") if saved and saved.get("group") == self.group_id else ""
+
+    def _save(self, ts: str) -> None:
+        if self.state_path and ts != self._load():
+            save_state_text(self.state_path, json.dumps({"group": self.group_id, "ts": ts}))
 
     async def event(self, message: dict) -> dict | None:
         sender = int(message.get("from_id") or 0)
         peer = int(message.get("peer_id") or 0)
+        action = message.get("action")
+        if isinstance(action, dict) and action.get("type") == "chat_title_update":
+            self.titles[peer] = str(action.get("text") or "")
         # Other communities and the bot itself write with negative ids.
-        if sender <= 0 or message.get("out") or message.get("action"):
+        if sender <= 0 or message.get("out") or action:
             return None
+        if message.get("is_cropped"):
+            message = await self._whole(peer, message)
         uid = str(sender)
         name = await self._name(uid)
         is_dm = peer < CHAT_PEER
@@ -198,28 +227,52 @@ class VK(Platform):
             segments.append({"type": "reply", "message_id": str(quoted.get("id") or quoted.get("conversation_message_id") or ""),
                              "text": _readable(str(quoted.get("text") or "")),
                              "sender_id": str(author or ""),
-                             "sender_name": self.names.get(str(author), "") if author > 0 else ""})
+                             "sender_name": await self._name(str(author)) if author > 0 else ""})
         if mentioned and not is_dm:
             segments.append({"type": "mention", "user_id": self.bot_id, "name": self.screen_name})
         if text:
             segments.append({"type": "text", "text": text})
-        for attachment in message.get("attachments") or []:
-            segments.append(await self._attachment(attachment))
-        forwarded = await self._forwarded(message.get("fwd_messages"))
+        room = MAX_INLINE_IMAGE_BYTES
+        for attachment in _attached(message):
+            segment, used = await self._attachment(attachment, room)
+            segments.append(segment)
+            room -= used
+        forwarded = await self._forwarded(message.get("fwd_messages"), room)
         segments.extend(forwarded)
         if not text:
             text = "\n".join(s["text"] for s in forwarded if s["type"] == "text")
         if not has_content(segments, self.bot_id):
             return None
         return {"conversation_type": "dm" if is_dm else "group",
-                **({} if is_dm else {"conversation_id": str(peer)}),
+                **({} if is_dm else {"conversation_id": str(peer), "conversation_name": await self._title(peer)}),
                 "sender_id": uid, "sender_name": name,
                 "message_id": str(message.get("id") or message.get("conversation_message_id") or ""),
                 "sent_at": int(message.get("date") or 0),
                 "addressed": addressed, "text": text, "segments": segments,
                 "reply_handle": str(peer)}
 
-    async def _forwarded(self, messages: Any) -> list[dict]:
+    async def _whole(self, peer: int, message: dict) -> dict:
+        """A message VK cut down for the bot, read again in full."""
+        try:
+            found = await self.call("messages.getByConversationMessageId", peer_id=peer, group_id=self.group_id,
+                                    conversation_message_ids=message.get("conversation_message_id"))
+            return found["items"][0]
+        except (ApiError, ConnectionError, KeyError, IndexError, TypeError):
+            return message
+
+    async def _title(self, peer: int) -> str:
+        """A chat's name, which VK tells only a community that is the chat's administrator."""
+        if peer not in self.titles:
+            try:
+                found = await self.call("messages.getConversationsById", peer_ids=peer, group_id=self.group_id)
+                self.titles[peer] = str(found["items"][0]["chat_settings"]["title"])
+            except (ApiError, KeyError, IndexError, TypeError):
+                self.titles[peer] = ""
+            except ConnectionError:
+                return ""
+        return self.titles[peer]
+
+    async def _forwarded(self, messages: Any, room: int) -> list[dict]:
         """Forwarded messages as the protocol's `forward` segments, each
         followed by what that message held; never as the sender's own words."""
         segments: list[dict] = []
@@ -232,8 +285,10 @@ class VK(Platform):
             text = _readable(self._mention_re().sub("", str(message.get("text") or ""))).strip()
             if text:
                 segments.append({"type": "text", "text": text})
-            for attachment in message.get("attachments") or []:
-                segments.append(await self._attachment(attachment))
+            for attachment in _attached(message):
+                segment, used = await self._attachment(attachment, room)
+                segments.append(segment)
+                room -= used
         return segments
 
     def _mention_re(self) -> re.Pattern:
@@ -255,51 +310,59 @@ class VK(Platform):
         self.names[uid] = name
         return name
 
-    async def _attachment(self, attachment: dict) -> dict:
+    async def _attachment(self, attachment: dict, room: int) -> tuple[dict, int]:
+        """The segment for one attachment, and how much of `room` its picture took."""
         kind = str(attachment.get("type") or "")
-        if kind == "photo":
-            image = await self._photo(attachment.get("photo") or {})
-            return image or media("photo")
-        if kind == "sticker":
-            sticker = attachment.get("sticker") or {}
-            return {"type": "emoji", "name": "sticker", "id": str(sticker.get("sticker_id") or "")}
         body = attachment.get(kind) if isinstance(attachment.get(kind), dict) else {}
+        if kind in ("photo", "graffiti", "sticker") or kind == "doc" and body.get("type") in DOC_PICTURES:
+            data = await self._picture(_picture_url(kind, body), room)
+            if data:
+                return {"type": "image", "b64": base64.b64encode(data).decode(),
+                        **({"sticker": True} if kind == "sticker" else {})}, len(data)
+            return media("sticker" if kind == "sticker" else "photo"), 0
         if kind == "audio_message":
-            return media("voice", transcript=body.get("transcript"))
+            return media("voice", transcript=body.get("transcript")), 0
         if kind == "video":
-            return media("video")
-        if kind == "graffiti":
-            return media("photo")
+            return media("video"), 0
         if kind == "doc":
-            return media("file", name=body.get("title"))
+            return media("file", name=body.get("title")), 0
         if kind == "audio":
-            return media("file", name=" - ".join(filter(None, (body.get("artist"), body.get("title")))))
-        notes = {"wall": "(shared a post)", "link": "(sent a link)", "poll": "(sent a poll)"}
-        return {"type": "text", "text": notes.get(kind, "(sent an attachment)")}
+            return media("file", name=" - ".join(filter(None, (body.get("artist"), body.get("title"))))), 0
+        if kind == "poll":
+            return poll_note(body.get("question"), [a.get("text") for a in body.get("answers") or []]), 0
+        notes = {"wall": ("shared a post", "text"), "wall_reply": ("shared a comment", "text"),
+                 "link": ("sent a link", "title", "url"), "market": ("shared a product", "title"),
+                 "geo": ("shared a location", "title"), "gift": ("sent a gift",)}
+        what, *fields = notes.get(kind) or ("sent an attachment",)
+        said = ", ".join(_readable(str(body[f])) for f in fields if body.get(f))[:MAX_NOTE]
+        return {"type": "text", "text": f"({what}{': ' + said if said else ''})"}, 0
 
-    async def _photo(self, photo: dict) -> dict | None:
-        sizes = [s for s in photo.get("sizes") or [] if s.get("url")]
-        if not sizes:
-            return None
-        best = max(sizes, key=lambda s: int(s.get("width") or 0) * int(s.get("height") or 0))
+    async def _picture(self, url: str, room: int) -> bytes:
+        """The picture, or nothing when it cannot be fetched or is over `room` bytes."""
         data = bytearray()
+        if not url:
+            return b""
         try:
-            async with self.client.stream("GET", best["url"]) as response:
-                if response.status_code >= 400:
-                    return None
+            async with self.client.stream("GET", url, follow_redirects=True) as response:
+                # A file VK does not hand out is answered with a page.
+                if response.status_code >= 400 or response.headers.get("content-type", "").startswith("text/"):
+                    return b""
                 async for chunk in response.aiter_bytes():
                     data.extend(chunk)
-                    if len(data) > MAX_INLINE_IMAGE_BYTES:
-                        return None
+                    if len(data) > room:
+                        return b""
         except httpx.HTTPError:
-            return None
-        return {"type": "image", "b64": base64.b64encode(bytes(data)).decode()} if data else None
+            return b""
+        return bytes(data)
 
     def target(self, delivery: dict) -> str:
         handle = str(delivery.get("reply_handle") or delivery.get("conversation_id") or "")
         if not handle.lstrip("-").isdigit():
             raise Unsupported()
         return handle
+
+    async def typing(self, target: str) -> None:
+        await self.call("messages.setActivity", peer_id=target, type="typing")
 
     async def send(self, target: str, items: list) -> int:
         sent = 0
@@ -312,7 +375,11 @@ class VK(Platform):
                                     attachment=attachment)
                 elif item.get("type") == "text" and str(item.get("text") or "").strip():
                     mention = raw_id(item.get("mention_user_id"), self.kind)
-                    for i, piece in enumerate(split_text(str(item["text"]), MAX_TEXT - MAX_NAME - 20)):
+                    text = str(item["text"])
+                    if int(target) >= CHAT_PEER:
+                        # A word joiner inside keeps "@all" and "*all*" readable and calls nobody.
+                        text = LOUD.sub("\\1\u2060", text)
+                    for i, piece in enumerate(split_text(text, MAX_TEXT - MAX_NAME - 20)):
                         if i == 0 and mention.isdigit():
                             name = re.sub(r"[\[\]|]", "", self.names.get(mention, "") or f"id{mention}")
                             piece = f"[id{mention}|{name[:MAX_NAME]}] {piece}"
@@ -360,8 +427,28 @@ def _refusal(exc: ApiError) -> Exception:
 
 
 def _readable(text: str) -> str:
-    """[id42|Alex] and [club7|Shop] become @Alex and @Shop."""
-    return re.sub(r"\[(?:id|club|public)\d+\|([^\]]*)\]", r"@\1", text)
+    """[id42|Alex] and [club7|@shop] become @Alex and @shop, and escaped signs themselves."""
+    text = re.sub(r"\[(?:id|club|public)\d+\|@?([^\]]*)\]", r"@\1", text)
+    return re.sub(r"&(?:lt|gt|quot|amp);|<br>", lambda m: ESCAPED[m.group()], text)
+
+
+def _attached(message: dict) -> list[dict]:
+    """The attachments, and a location, which VK puts beside them."""
+    geo = message.get("geo")
+    place = (geo.get("place") if isinstance(geo.get("place"), dict) else {}) if isinstance(geo, dict) else None
+    return [*(message.get("attachments") or []), *([{"type": "geo", "geo": place}] if place is not None else [])]
+
+
+def _picture_url(kind: str, body: dict) -> str:
+    """The largest copy; a sticker's on a plain background, which any model reads."""
+    if kind == "doc":
+        sizes = (((body.get("preview") or {}).get("photo") or {}).get("sizes")) or []
+        sizes = [{**size, "url": size.get("src")} for size in sizes]
+    else:
+        sizes = body.get("images_with_background") or body.get("images") or body.get("sizes") or []
+    best = max((s for s in sizes if s.get("url")), default={},
+               key=lambda s: int(s.get("width") or 0) * int(s.get("height") or 0))
+    return str(best.get("url") or body.get("url") or "")
 
 
 def _random_id() -> int:

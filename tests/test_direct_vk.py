@@ -38,6 +38,7 @@ class FakeVK:
                         "groups.getLongPollServer": {"server": "https://lp.vk.test/wh77", "key": "k1", "ts": "10"},
                         "users.get": [{"id": 42, "first_name": "Alex", "last_name": "P"}],
                         "messages.send": 1,
+                        "messages.getConversationsById": {"items": [{"chat_settings": {"title": "Friends"}}]},
                         "photos.getMessagesUploadServer": {"upload_url": "https://pu.vk.test/upload?sig=s"},
                         "photos.saveMessagesPhoto": [{"id": 5, "owner_id": -77, "access_key": "ak"}],
                         **answers}
@@ -48,7 +49,7 @@ class FakeVK:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         host = request.url.host
-        if host == "api.vk.com":
+        if host == "api.vk.ru":
             method = request.url.path.rsplit("/", 1)[-1]
             body = form(request)
             self.calls.append((method, body))
@@ -182,6 +183,7 @@ def test_run_connects_and_hands_over_group_messages_and_dms(instant):
     event, target = seen[0]
     assert target == "2000000003" and event["reply_handle"] == "2000000003"
     assert event["conversation_type"] == "group" and event["conversation_id"] == "2000000003"
+    assert event["conversation_name"] == "Friends"
     assert event["addressed"] is True and event["text"] == "как дела?"
     assert event["sender_id"] == "42" and event["sender_name"] == "Alex P"
     assert event["message_id"] == "32" and event["sent_at"] == 1790000000
@@ -263,7 +265,7 @@ def test_photos_are_fetched_and_inlined_and_other_attachments_described():
         photo, {"type": "audio_message"}, {"type": "sticker", "sticker": {"sticker_id": 9}}])))
     assert event["segments"][0] == {"type": "image", "b64": base64.b64encode(PNG).decode()}
     assert event["segments"][1] == {"type": "media", "kind": "voice"}
-    assert event["segments"][2]["type"] == "emoji"
+    assert event["segments"][2] == {"type": "media", "kind": "sticker"}
     fetched = [str(r.url) for r in fake.requests if r.url.host == "sun.userapi.test"]
     assert fetched == ["https://sun.userapi.test/x.jpg"]
 

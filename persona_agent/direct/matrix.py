@@ -2,12 +2,13 @@
 long-polled /sync in, PUT /rooms/{id}/send out, as an ordinary bot account.
 
 There is no crypto library here, so end-to-end encrypted rooms cannot be read:
-they are detected and left alone, and invites to them are declined."""
+invites to them are declined, and the page says so of one the bot is in."""
 from __future__ import annotations
 
 import asyncio
 import base64
 import html
+import io
 import json
 import logging
 import re
@@ -15,13 +16,13 @@ import secrets
 import time
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable
 from urllib.parse import quote, unquote, urlsplit
 
 import httpx
 
-from .base import (MAX_INLINE_IMAGE_BYTES, Platform, Refused, Unsupported, backoff_sleep, send_failed,
-                   has_content, media, plain_name, raw_id, split_text)
+from .base import (MAX_INLINE_IMAGE_BYTES, Client, Denied, Platform, Refused, Unsupported, backoff_sleep, send_failed,
+                   has_content, media, plain_name, poll_note, raw_id, split_text)
 from ..storage import atomic_write_text
 
 logger = logging.getLogger("personagent.direct.matrix")
@@ -31,8 +32,23 @@ POLL_MS = 30_000
 CALL_TIMEOUT_S = 30
 # A whole event is capped at 64 KiB, formatted_body and CJK bytes included.
 MAX_TEXT = 4000
-# After a long sleep, messages older than this are not answered.
+# What was written while personagent was off: how far back a private message or a
+# call is read (the agent takes a day), and everything else in a room.
+CATCH_UP_S = 86_000
 MAX_AGE_S = 600
+# Messages asked for when a sync says that it left some out.
+GAP_EVENTS = 100
+# Joining a big room on another server takes minutes; failed joins are tried again.
+JOIN_TIMEOUT_S = 180
+JOIN_RETRY_S = (5, 30, 120)
+# Before a message whose answer never came is sent once more, under the same transaction id.
+RESEND_S = 2
+# How long the sync waits for the rooms it has just brought, so that a restart loses little.
+HAND_OVER_S = 2
+# matrix.org gives back one password attempt in this time.
+LOGIN_WAIT_S = 20
+# The size every Synapse server keeps ready of a picture that is too big to pass on.
+THUMBNAIL = {"width": 800, "height": 600, "method": "scale"}
 # Refreshed while a reply is written, so a sign left behind fades soon.
 TYPING_MS = 10_000
 RATE_LIMIT_MAX_S = 300
@@ -56,6 +72,9 @@ ENCRYPTED_REASON = ("This bot cannot read end-to-end encrypted rooms. "
 _BLOCK_TAGS = frozenset({"p", "div", "li", "blockquote", "pre", "tr", "ul", "ol", "table",
                          "h1", "h2", "h3", "h4", "h5", "h6"})
 _FALLBACK_SENDER = re.compile(r"^\*?\s*<[^>]*>\s?")
+# Polls have no stable name in the specification yet; this is what clients send.
+POLL_START, POLL_TEXT = "org.matrix.msc3381.poll.start", "org.matrix.msc1767.text"
+_REFUSED = re.compile(r": 4\d\d( |$)")
 _MEDIA_NOTES = {"m.image": "(sent an image)", "m.video": "(sent a video)",
                 "m.location": "(shared a location)"}
 
@@ -202,7 +221,20 @@ def media_note(msgtype: str, content: dict) -> str:
                 else f"(sent an audio file: {name})")
     if msgtype == "m.file":
         return f"(sent a file: {name})"
-    return f"(sent a {msgtype or 'message'})"
+    # A type this file does not know: its body is written for just that case.
+    return str(content.get("body") or "(sent a message)").strip()
+
+
+def newest_content(event: dict) -> dict:
+    """The content of a fetched event, in the words of its last edit, which the server puts beside it."""
+    edit = _mapping(_mapping(_mapping(event.get("unsigned")).get("m.relations")).get("m.replace"))
+    return _mapping(_mapping(edit.get("content")).get("m.new_content")) or _mapping(event.get("content"))
+
+
+def poll(content: dict) -> dict:
+    asked = _mapping(content.get(POLL_START))
+    return poll_note(_mapping(asked.get("question")).get(POLL_TEXT),
+                     [_mapping(answer).get(POLL_TEXT) for answer in asked.get("answers") or []])
 
 
 def media_segment(msgtype: str, content: dict) -> dict | None:
@@ -227,6 +259,8 @@ def _caption(content: dict) -> str:
 
 
 def plain_text(event_type: str, content: dict) -> str:
+    if event_type == POLL_START:
+        return poll(content)["text"]
     if event_type == "m.sticker":
         return f"(sent a sticker: {str(content.get('body') or '').strip()})"
     msgtype = str(content.get("msgtype") or "")
@@ -271,16 +305,20 @@ class Matrix(Platform):
         self._password = str(values.get("matrix_password") or "")
         self.device_id = str(values.get("matrix_device_id") or "").strip()
         self._running = False
-        self.client = client or httpx.AsyncClient(timeout=POLL_MS / 1000 + 15)
+        self.client = client or Client(timeout=POLL_MS / 1000 + 15)
         self.state_path = state
         self.display = ""
         self.since = ""
-        self.rooms: dict[str, dict] = {}        # room id -> {"members": n, "encrypted": bool}
+        # room id -> {"members": n, "invited": n, "encrypted": bool, "name": str, "alias": str,
+        #             "heroes": [user id], "joined": unix seconds}; what was not told is not there
+        self.rooms: dict[str, dict] = {}
         self.direct: set[str] = set()
         self.names: dict[tuple[str, str], str] = {}
         self.recent: dict[str, tuple[str, str]] = {}    # event id -> (sender, text)
-        self._invites_done: set[str] = set()
         self._warned: set[str] = set()
+        # room id -> what it was given to do last: a slow picture or join holds up its own room only.
+        self._busy: dict[str, asyncio.Task] = {}
+        self._tasks: set[asyncio.Task] = set()
         self._txn = 0
 
     # ------------------------------------------------------------ transport
@@ -308,11 +346,13 @@ class Matrix(Platform):
             if response.status_code == 429 or code == "M_LIMIT_EXCEEDED":
                 await asyncio.sleep(_retry_after(response, body))
                 continue
+            if code == "M_USER_LOCKED" and self._running:
+                raise Denied("account_deactivated")     # locks are lifted, and the sign-in outlives them
+            if code in ("M_USER_DEACTIVATED", "M_USER_LOCKED"):
+                raise Refused("account_deactivated")
             if response.status_code == 401 or code in ("M_UNKNOWN_TOKEN", "M_MISSING_TOKEN"):
                 # A token that worked before has expired or was signed out.
                 raise Refused("sign_in_expired" if self._running else "token_rejected")
-            if code == "M_USER_DEACTIVATED":
-                raise Refused("account_deactivated")
             if strict and (response.status_code in (404, 405) or answer is None):
                 # Something answered, but not a Matrix homeserver.
                 raise Refused("homeserver_invalid")
@@ -341,7 +381,7 @@ class Matrix(Platform):
     async def _login(self, strict: bool) -> str:
         if not secure_base(self.base):
             raise Refused("homeserver_invalid")
-        if not OWNER_ID.match(self.owner):
+        if not OWNER_ID.match(self.owner) or self.owner == self.user:
             raise Refused("owner_invalid")
         await self._discover()
         if self._password and self.user and strict:
@@ -385,16 +425,22 @@ class Matrix(Platform):
             raise Refused("login_unsupported")
         body = {"type": "m.login.password", "identifier": {"type": "m.id.user", "user": self.user},
                 "password": self._password, "initial_device_display_name": "personagent"}
-        try:
-            response = await self.client.post(self.base + CLIENT + "/login", json=body, timeout=CALL_TIMEOUT_S)
-        except httpx.HTTPError as exc:
-            raise ConnectionError(f"login: {type(exc).__name__}") from None
-        try:
-            answer = _mapping(response.json())
-        except ValueError:
-            answer = {}
+        for last in (False, True):
+            try:
+                response = await self.client.post(self.base + CLIENT + "/login", json=body, timeout=CALL_TIMEOUT_S)
+            except httpx.HTTPError as exc:
+                raise ConnectionError(f"login: {type(exc).__name__}") from None
+            try:
+                answer = _mapping(response.json())
+            except ValueError:
+                answer = {}
+            if response.status_code != 429 or last:
+                break
+            await asyncio.sleep(min(max(_retry_after(response, answer), LOGIN_WAIT_S), 3 * LOGIN_WAIT_S))
         if response.status_code in (400, 401, 403):
-            if answer.get("errcode") == "M_USER_DEACTIVATED":
+            # A full list of devices is refused like a wrong password; only this text tells.
+            logger.warning("matrix: the homeserver refused the sign-in: %s", str(answer.get("error") or "")[:200])
+            if answer.get("errcode") in ("M_USER_DEACTIVATED", "M_USER_LOCKED"):
                 raise Refused("account_deactivated")
             raise Refused("login_rejected")
         if response.status_code >= 400 or not answer.get("access_token"):
@@ -403,6 +449,9 @@ class Matrix(Platform):
         self.device_id = str(answer.get("device_id") or "")
         self.user = str(answer.get("user_id") or self.user)
         self._password = ""
+        if self.user == self.owner:     # typed without its server: leave no session on the owner's account
+            await self.call("POST", "/logout", json={})
+            raise Refused("owner_invalid")
 
     def keep(self) -> dict:
         """What is stored after the check: the token a password sign-in
@@ -459,6 +508,8 @@ class Matrix(Platform):
                 logger.warning("matrix: %s", exc)
                 self.dropped(exc)
                 announced = False
+                if ": 400" in str(exc):
+                    self.since = ""     # a place this server does not know, as after a move: start afresh
                 await backoff_sleep(failures)
                 failures += 1
                 continue
@@ -466,12 +517,40 @@ class Matrix(Platform):
             if not announced:
                 connected()
                 announced = True
+            before = set(self._busy.values())
             # The first sync is the backlog: rooms and invites are read, messages are not answered.
-            await self._absorb(batch, on_event, deliver=not first)
+            self._absorb(batch, on_event, deliver=not first)
+            new = set(self._busy.values()) - before
+            if new:
+                await asyncio.wait(new, timeout=HAND_OVER_S)
             self.since = str(batch["next_batch"])
             self._save()
 
-    async def _absorb(self, batch: dict, on_event, deliver: bool) -> None:
+    def _beside(self, room_id: str, work: Callable[..., Awaitable], *args) -> None:
+        """Do `work` beside the sync, after what the room is still busy with."""
+        before = self._busy.get(room_id)
+
+        async def turn() -> None:
+            if before is not None:
+                await asyncio.wait({before})
+            await self._try(work, *args)
+
+        def done(task: asyncio.Task) -> None:
+            self._tasks.discard(task)
+            if self._busy.get(room_id) is task:
+                del self._busy[room_id]
+        task = self._busy[room_id] = asyncio.create_task(turn())
+        self._tasks.add(task)
+        task.add_done_callback(done)
+
+    @staticmethod
+    async def _try(work: Callable[..., Awaitable], *args) -> None:
+        try:
+            await work(*args)
+        except Exception as exc:    # one malformed event must not stop the rest
+            logger.warning("matrix: something in a room was skipped (%s)", type(exc).__name__)
+
+    def _absorb(self, batch: dict, on_event, deliver: bool) -> None:
         rooms = _mapping(batch.get("rooms"))
         for event in _mapping(batch.get("account_data")).get("events") or []:
             if isinstance(event, dict) and event.get("type") == "m.direct":
@@ -481,38 +560,77 @@ class Matrix(Platform):
             self.rooms.pop(room_id, None)
             self.direct.discard(room_id)
         for room_id, invite in _mapping(rooms.get("invite")).items():
-            await self._invite(str(room_id), _mapping(invite))
+            self._beside(room_id, self._invite, room_id, _mapping(invite))
         for room_id, joined in _mapping(rooms.get("join")).items():
             joined = _mapping(joined)
-            room = self.rooms.setdefault(str(room_id), {"members": 0, "encrypted": False})
-            count = _mapping(joined.get("summary")).get("m.joined_member_count")
-            if isinstance(count, int):
-                room["members"] = count
-            timeline = [e for e in _mapping(joined.get("timeline")).get("events") or [] if isinstance(e, dict)]
+            known = room_id in self.rooms
+            room = self.rooms.setdefault(room_id, {"members": 0, "encrypted": False})
+            if deliver and not known:
+                room["joined"] = int(time.time())
+            summary = _mapping(joined.get("summary"))
+            for key, name, kind in (("m.joined_member_count", "members", int),
+                                    ("m.invited_member_count", "invited", int), ("m.heroes", "heroes", list)):
+                if isinstance(summary.get(key), kind):
+                    room[name] = summary[key]
+            batch_timeline = _mapping(joined.get("timeline"))
+            timeline = [e for e in batch_timeline.get("events") or [] if isinstance(e, dict)]
             for key in ("state", "state_after"):
                 for event in _mapping(joined.get(key)).get("events") or []:
                     if isinstance(event, dict):
-                        self._state_event(str(room_id), event)
+                        self._state_event(room_id, event)
+            # A room just joined is limited too: what was said before the bot came is not a gap.
+            if deliver and known and batch_timeline.get("limited"):
+                self._beside(room_id, self._fill_gap, room_id, batch_timeline.get("prev_batch"), self.since, on_event)
             for event in timeline:
                 if "state_key" in event:
-                    self._state_event(str(room_id), event)
-                    continue
-                if deliver:
-                    await self._timeline_event(str(room_id), event, on_event)
+                    self._state_event(room_id, event)
+                    if deliver and event.get("type") == "m.room.tombstone" and event.get("sender") == self.owner:
+                        self._follow(event)
+                elif deliver:
+                    self._beside(room_id, self._timeline_event, room_id, event, on_event)
 
     def _state_event(self, room_id: str, event: dict) -> None:
         kind = event.get("type")
+        content = _mapping(event.get("content"))
         if kind == "m.room.encryption":
-            self.rooms.setdefault(room_id, {"members": 0, "encrypted": False})["encrypted"] = True
+            self.rooms[room_id]["encrypted"] = True
+        elif kind == "m.room.name":
+            self.rooms[room_id]["name"] = str(content.get("name") or "")
+        elif kind == "m.room.canonical_alias":
+            self.rooms[room_id]["alias"] = str(content.get("alias") or "")
         elif kind == "m.room.member":
-            content = _mapping(event.get("content"))
             user = str(event.get("state_key") or "")
             if content.get("membership") == "join" and content.get("displayname"):
                 self.names[(room_id, user)] = str(content["displayname"])
 
+    async def _fill_gap(self, room_id: str, end: Any, start: str, on_event) -> None:
+        """The messages between two syncs that were too many for the second one."""
+        answer = await self.call("GET", f"/rooms/{quote(room_id, safe='')}/messages",
+                                 params={"dir": "b", "from": str(end or ""), "to": start, "limit": GAP_EVENTS})
+        for event in reversed(answer.get("chunk") or []):
+            if isinstance(event, dict) and "state_key" not in event and event.get("event_id") not in self.recent:
+                await self._try(self._timeline_event, room_id, event, on_event)
+
+    def _follow(self, tombstone: dict) -> None:
+        """The owner upgraded the room: people move on to the new one, and so does the bot."""
+        room_id = str(_mapping(tombstone.get("content")).get("replacement_room") or "")
+        if room_id.startswith("!"):
+            self._beside(room_id, self._join, f"/join/{quote(room_id, safe='')}", {"via": self.owner.split(":", 1)[1]})
+
+    async def _join(self, path: str, params: dict | None = None) -> None:
+        for wait in (*JOIN_RETRY_S, None):
+            try:
+                await self.call("POST", path, json={}, params=params, timeout=JOIN_TIMEOUT_S)
+                break
+            except ConnectionError as exc:
+                if wait is None or _REFUSED.search(str(exc)):
+                    raise
+                logger.warning("matrix: could not join a room yet (%s)", exc)
+            await asyncio.sleep(wait)
+        self.notice("")     # what the page said about an earlier invite is settled
+        logger.info("matrix: joined a room of the owner")
+
     async def _invite(self, room_id: str, invite: dict) -> None:
-        if room_id in self._invites_done:
-            return
         events = [e for e in _mapping(invite.get("invite_state")).get("events") or [] if isinstance(e, dict)]
         mine = next((e for e in events if e.get("type") == "m.room.member"
                      and e.get("state_key") == self.bot_id
@@ -531,20 +649,21 @@ class Matrix(Platform):
                 await self.call("POST", path + "/leave", json={})
             elif encrypted:
                 logger.warning("matrix: declined an invite to an encrypted room; encryption is not supported")
+                self.notice("room_encrypted")
                 await self.call("POST", path + "/leave", json={"reason": ENCRYPTED_REASON})
             else:
-                await self.call("POST", path + "/join", json={})
-                self.rooms.setdefault(room_id, {"members": 0, "encrypted": False})
                 if _mapping(mine.get("content")).get("is_direct"):
                     self.direct.add(room_id)
-                logger.info("matrix: joined a room on the owner's invite")
+                await self._join(path + "/join")
         except ConnectionError as exc:
             logger.warning("matrix: could not answer an invite (%s)", exc)
-            return
-        self._invites_done.add(room_id)
 
     def is_direct(self, room_id: str) -> bool:
-        return room_id in self.direct or self.rooms.get(room_id, {}).get("members") == 2
+        """Two people, or a private chat whose size the server has not said;
+        one that others were brought into is a group."""
+        room = self.rooms.get(room_id, {})
+        people = room.get("members", 0) + room.get("invited", 0)
+        return people == 2 or (people < 2 and room_id in self.direct)
 
     def _remember(self, event_id: str, sender: str, text: str) -> None:
         self.recent[event_id] = (sender, text)
@@ -558,6 +677,7 @@ class Matrix(Platform):
             if room_id not in self._warned:
                 self._warned.add(room_id)
                 logger.warning("matrix: a room is end-to-end encrypted; its messages cannot be read")
+            self.notice("room_encrypted")       # each time: a new session or a join takes it off the page
             return
         event = await self.event(room_id, source)
         if event is None:
@@ -572,27 +692,39 @@ class Matrix(Platform):
         content = _mapping(source.get("content"))
         sender = str(source.get("sender") or "")
         event_id = str(source.get("event_id") or "")
-        if kind not in ("m.room.message", "m.sticker") or not sender or not event_id or not content:
+        if (kind not in ("m.room.message", "m.sticker", POLL_START) or not sender or not event_id
+                or not content):
             return None
-        self._remember(event_id, sender, plain_text(kind, content))
         msgtype = str(content.get("msgtype") or "")
         relates = _mapping(content.get("m.relates_to"))
-        # Notices are bot talk (answering them is how bots loop); edits repeat a message.
-        if (sender == self.bot_id or msgtype == "m.notice" or "m.new_content" in content
-                or relates.get("rel_type") == "m.replace"):
+        if "m.new_content" in content or relates.get("rel_type") == "m.replace":
+            # An edit repeats a message: not answered again, but quoted in its new words.
+            edited = str(relates.get("event_id") or "")
+            if self.recent.get(edited, ("",))[0] == sender:
+                self._remember(edited, sender, plain_text(kind, _mapping(content.get("m.new_content"))))
+            return None
+        self._remember(event_id, sender, plain_text(kind, content))
+        # Notices are bot talk (answering them is how bots loop); a request to verify a device is no message.
+        if sender == self.bot_id or msgtype in ("m.notice", "m.server_notice", "m.key.verification.request"):
             return None
         try:
             sent_at = int(source["origin_server_ts"]) // 1000
         except (KeyError, TypeError, ValueError):
             return None
-        if time.time() - sent_at > MAX_AGE_S:
+        age = time.time() - sent_at
+        if age > CATCH_UP_S:
             return None
         dm = self.is_direct(room_id)
+        if not dm and sent_at < self.rooms.get(room_id, {}).get("joined", 0) - MAX_AGE_S:
+            return None     # said to others before the bot came
         name = await self.member_name(room_id, sender)
         segments: list[dict] = []
         parent_id = str(_mapping(relates.get("m.in_reply_to")).get("event_id") or "")
-        if relates.get("rel_type") == "m.thread" and relates.get("is_falling_back"):
-            parent_id = ""      # a thread's fallback for older clients, not a quote
+        thread = str(relates.get("event_id") or "") if relates.get("rel_type") == "m.thread" else ""
+        # In a thread, answering none of its messages in particular: the quote is there for older clients.
+        follows = bool(thread) and (not parent_id or bool(relates.get("is_falling_back")))
+        if follows and parent_id != thread:
+            parent_id = ""      # kept in the first message, which answers the root
         body, fallback = str(content.get("body") or ""), ""
         if parent_id:
             body, fallback = strip_reply_fallback(body)
@@ -601,7 +733,18 @@ class Matrix(Platform):
             addressed = self.bot_id in (mentions.get("user_ids") or [])
         else:
             addressed = bool(self.bot_id) and self.bot_id in body
-        addressed = addressed or dm or _starts_with_name(body, [self.display, localpart(self.bot_id)])
+        words: list[dict] = []
+        if msgtype in ("m.text", "m.emote"):
+            formatted = str(content.get("formatted_body") or "")
+            if content.get("format") == HTML_FORMAT and formatted:
+                words = formatted_segments(formatted, self.bot_id)
+            else:
+                words = _trim([{"type": "text", "text": body}])
+        addressed = (addressed or dm or _starts_with_name(body, [self.display, localpart(self.bot_id)])
+                     or any(word["type"] == "mention" for word in words))
+        if follows and not addressed:
+            # A thread on the bot's message. In any other, talk after the bot's words may be between others.
+            addressed = (await self._parent(room_id, thread) or ("",))[0] == self.bot_id
         if parent_id:
             parent = await self._parent(room_id, parent_id)
             quote_segment: dict = {"type": "reply", "message_id": parent_id, "text": fallback,
@@ -611,41 +754,46 @@ class Matrix(Platform):
                                      sender_name=await self.member_name(room_id, parent[0]))
                 addressed = addressed or parent[0] == self.bot_id
             segments.append(quote_segment)
+        if age > MAX_AGE_S and not addressed:
+            return None
         if kind == "m.sticker":
             image = await self._image(content)
             segments.append(dict(image, sticker=True) if image
                             else {"type": "emoji", "name": str(content.get("body") or "sticker"), "id": ""})
             text = plain_text(kind, content)
         elif msgtype in ("m.text", "m.emote"):
-            formatted = str(content.get("formatted_body") or "")
-            if content.get("format") == HTML_FORMAT and formatted:
-                parts = formatted_segments(formatted, self.bot_id)
-            else:
-                parts = _trim([{"type": "text", "text": body}])
             if msgtype == "m.emote":
-                parts.insert(0, {"type": "text", "text": f"* {name} "})
-            addressed = addressed or any(p.get("type") == "mention" for p in parts)
-            segments.extend(parts)
+                words.insert(0, {"type": "text", "text": f"* {name} "})
+            segments.extend(words)
             text = body.strip()
-        elif msgtype == "m.image":
-            image = await self._image(content)
-            segments.append(image or media("photo"))
-            if _caption(content):
-                segments.append({"type": "text", "text": _caption(content)})
-            text = plain_text(kind, content)
         else:
             text = plain_text(kind, content)
-            part = media_segment(msgtype, content)
+            part = await self._image(content) if msgtype == "m.image" else None
+            part = part or media_segment(msgtype, content)
             segments.append(part or {"type": "text", "text": text})
             if part and _caption(content):
                 segments.append({"type": "text", "text": _caption(content)})
         if not has_content(segments, self.bot_id):
             return None
         return {"conversation_type": "dm" if dm else "group",
-                **({} if dm else {"conversation_id": room_id}),
+                **({} if dm else {"conversation_id": room_id, "conversation_name": await self.room_name(room_id)}),
                 "sender_id": sender, "sender_name": name, "message_id": event_id,
                 "sent_at": sent_at, "addressed": bool(addressed), "text": text,
                 "segments": segments, "reply_handle": room_id}
+
+    async def room_name(self, room_id: str) -> str:
+        """The room's name, else its address, else the people in it, as apps show it."""
+        room = self.rooms.get(room_id, {})
+        if room and "name" not in room:
+            # The server leaves out what has not changed since the last sync.
+            try:
+                found = await self.call("GET", f"/rooms/{quote(room_id, safe='')}/state/m.room.name")
+                room["name"] = str(found.get("name") or "")
+            except ConnectionError as exc:
+                if ": 404" in str(exc):
+                    room["name"] = ""
+        named = plain_name(room.get("name"), room.get("alias"))
+        return named or ", ".join([await self.member_name(room_id, str(user)) for user in room.get("heroes", [])])
 
     async def member_name(self, room_id: str, user_id: str) -> str:
         key = (room_id, user_id)
@@ -667,7 +815,7 @@ class Matrix(Platform):
             return None
         if not source.get("sender"):
             return None
-        found = (str(source["sender"]), plain_text(str(source.get("type") or ""), _mapping(source.get("content"))))
+        found = (str(source["sender"]), plain_text(str(source.get("type") or ""), newest_content(source)))
         self._remember(event_id, *found)
         return found
 
@@ -675,22 +823,25 @@ class Matrix(Platform):
         """Authenticated media needs the token, so the bytes go inline, never a URL."""
         mxc = str(content.get("url") or "")
         size = _mapping(content.get("info")).get("size")
-        if not mxc.startswith("mxc://") or (isinstance(size, int) and size > MAX_INLINE_IMAGE_BYTES):
+        if not mxc.startswith("mxc://"):
             return None     # encrypted media ("file") cannot be opened without keys
         server, _, media = mxc[len("mxc://"):].partition("/")
         if not server or not media:
             return None
         where = f"{quote(server, safe='')}/{quote(media, safe='')}"
-        for path in (f"/_matrix/client/v1/media/download/{where}", f"/_matrix/media/v3/download/{where}"):
-            data = await self._download(self.base + path)
-            if data is not None:
-                return {"type": "image", "b64": base64.b64encode(data).decode()} if data else None
+        too_big = isinstance(size, int) and size > MAX_INLINE_IMAGE_BYTES
+        for way, params in (("thumbnail", THUMBNAIL),) if too_big else (("download", None), ("thumbnail", THUMBNAIL)):
+            data = await self._download(f"{self.base}/_matrix/client/v1/media/{way}/{where}", params)
+            if data is None:
+                data = await self._download(f"{self.base}/_matrix/media/v3/{way}/{where}", params)
+            if data:
+                return {"type": "image", "b64": base64.b64encode(data).decode()}
         return None
 
-    async def _download(self, url: str) -> bytes | None:
+    async def _download(self, url: str, params: dict | None) -> bytes | None:
         """The bytes, b"" when too big or refused, None to try the older endpoint."""
         try:
-            async with self.client.stream("GET", url, headers=self._headers(), timeout=CALL_TIMEOUT_S,
+            async with self.client.stream("GET", url, params=params, headers=self._headers(), timeout=CALL_TIMEOUT_S,
                                           follow_redirects=True) as response:
                 if response.status_code in (404, 405):
                     return None     # a server from before authenticated media (Matrix 1.11)
@@ -726,12 +877,21 @@ class Matrix(Platform):
         return f"pa{int(time.time() * 1000)}.{self._txn}.{secrets.token_hex(4)}"
 
     async def _post(self, room_id: str, content: dict) -> str:
-        answer = await self.call("PUT", f"/rooms/{quote(room_id, safe='')}/send/m.room.message/"
-                                        f"{self._next_txn()}", json=content)
+        path = f"/rooms/{quote(room_id, safe='')}/send/m.room.message/{self._next_txn()}"
+        try:
+            answer = await self.call("PUT", path, json=content)
+        except ConnectionError as exc:
+            if _REFUSED.search(str(exc)) or str(exc).endswith("rate limited"):
+                raise
+            await asyncio.sleep(RESEND_S)
+            answer = await self.call("PUT", path, json=content)
         return str(answer.get("event_id") or "")
 
     def place(self, target: Any) -> str:
         return target if isinstance(target, str) else str(target[0])
+
+    def topic(self, event: dict, target: Any) -> Any:
+        return target[1]        # the thread; a room has one reply_handle
 
     async def typing(self, target: Any) -> None:
         await self._typing(self.place(target), True)
@@ -780,11 +940,19 @@ class Matrix(Platform):
         return sent
 
     async def _image_content(self, data: bytes) -> dict:
+        from PIL import Image
+
         mimetype, extension = image_type(data)
         filename = f"image.{extension}"
+        info: dict = {"mimetype": mimetype, "size": len(data)}
+        try:
+            with Image.open(io.BytesIO(data)) as picture:
+                info["w"], info["h"] = picture.size     # apps lay the picture out by it
+        except OSError:
+            pass
         uploaded = await self._upload(data, mimetype, filename)
         return {"msgtype": "m.image", "body": filename, "filename": filename, "url": uploaded,
-                "info": {"mimetype": mimetype, "size": len(data)}, "m.mentions": {}}
+                "info": info, "m.mentions": {}}
 
     async def _upload(self, data: bytes, mimetype: str, filename: str) -> str:
         for _ in range(5):
@@ -811,6 +979,8 @@ class Matrix(Platform):
         raise ConnectionError("upload: rate limited")
 
     async def close(self) -> None:
+        for task in list(self._tasks):
+            task.cancel()
         await self.client.aclose()
 
 

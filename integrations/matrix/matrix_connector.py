@@ -68,6 +68,12 @@ KNOWN_KEYS = (
 # The agent refuses a request body over 8 MB, and base64 adds a third.
 MAX_INLINE_IMAGE_BYTES = 4_000_000
 DOWNLOAD_TIMEOUT_S = 30.0
+# The preview every Synapse server keeps ready of an image that is too big to pass on.
+THUMBNAIL = (800, 600)
+# Without a filter a sync carries ten messages of a room and drops the ones before them.
+SYNC_FILTER = {"room": {"timeline": {"limit": 100}}}
+# A failed join is tried again after these waits; the homeserver tells of an invite only once.
+JOIN_RETRY_S = (5, 30, 120)
 TYPING_TIMEOUT_MS = 30_000
 TYPING_REFRESH_S = 20.0
 MAX_CONCURRENT_TURNS = 16
@@ -382,7 +388,14 @@ def media_note(msgtype: str, content: Mapping) -> str:
         return f"[{kind}: {media['name']}]" if media.get("name") else f"[{kind}]"
     if msgtype == "m.location":
         return "(shared a location)"
-    return f"(sent a {msgtype or 'message'})"
+    # A type this file does not know: its body is written for just that case.
+    return str(content.get("body") or "(sent a message)").strip()
+
+
+def newest_content(event: Mapping) -> Mapping:
+    """The content of a fetched event, in the words of its last edit, which the server puts beside it."""
+    edit = _mapping(_mapping(_mapping(event.get("unsigned")).get("m.relations")).get("m.replace"))
+    return _mapping(_mapping(edit.get("content")).get("m.new_content")) or _mapping(event.get("content"))
 
 
 def plain_text(event_type: str, content: Mapping) -> str:
@@ -457,8 +470,8 @@ class MatrixConnector:
     """Room events in, agent replies out, over one logged-in client.
 
     `client` is a matrix-nio AsyncClient, or anything with the same few
-    methods: room_send, room_typing, upload, download, room_get_event,
-    room_read_markers, join, list_direct_rooms, stop_sync_forever, and the
+    methods: room_send, room_typing, upload, download, thumbnail,
+    room_get_event, room_read_markers, join, list_direct_rooms, stop_sync_forever, and the
     `rooms` and `user_id` attributes."""
 
     def __init__(self, client: Any, settings: Settings, agent: sdk.Connector, *,
@@ -483,6 +496,7 @@ class MatrixConnector:
         self._posted: dict[str, asyncio.Future] = {}
         self._turns = asyncio.Semaphore(MAX_CONCURRENT_TURNS)
         self._joining: set[str] = set()
+        self._joins: set[asyncio.Future] = set()
         self._warned: set[str] = set()
 
     @property
@@ -540,8 +554,14 @@ class MatrixConnector:
                 or matches(self.settings.invite_from, inviter)
                 or (is_direct and matches(self.settings.dm_users, inviter)))
 
+    def on_invited(self, room: Any, event: Any) -> None:
+        """nio callback for InviteMemberEvent. It returns at once, like
+        on_room_event: joining a big room can take minutes."""
+        task = asyncio.ensure_future(self.on_invite(room, event))
+        self._joins.add(task)
+        task.add_done_callback(self._joins.discard)
+
     async def on_invite(self, room: Any, event: Any) -> None:
-        """nio callback for InviteMemberEvent."""
         room_id = str(getattr(room, "room_id", ""))
         if (getattr(event, "state_key", None) != self.me
                 or getattr(event, "membership", None) != "invite"
@@ -556,9 +576,16 @@ class MatrixConnector:
             return
         self._joining.add(room_id)
         try:
-            response = await self.client.join(room_id)
-        except Exception as exc:
-            response = exc
+            for wait in (*JOIN_RETRY_S, None):
+                try:
+                    response = await self.client.join(room_id)
+                except Exception as exc:
+                    response = exc
+                if (getattr(response, "room_id", None) or wait is None
+                        or getattr(response, "status_code", "") in ("M_FORBIDDEN", "M_NOT_FOUND")):
+                    break
+                logger.warning("could not join %s yet: %s", room_id, response)
+                await self.sleep(wait)
         finally:
             # Only while the join is in flight: the bot may be invited back
             # after a kick or a leave.
@@ -644,7 +671,7 @@ class MatrixConnector:
         if not isinstance(source, dict) or not source.get("sender"):
             return None
         found = (str(source["sender"]),
-                 plain_text(str(source.get("type") or ""), source.get("content") or {}))
+                 plain_text(str(source.get("type") or ""), newest_content(source)))
         self._remember(event_id, *found)
         return found
 
@@ -653,13 +680,17 @@ class MatrixConnector:
         mxc = str((encrypted or {}).get("url") or content.get("url") or "")
         info = _mapping(content.get("info"))
         size = info.get("size")
-        if not mxc.startswith("mxc://") or (isinstance(size, int) and size > MAX_INLINE_IMAGE_BYTES):
+        too_big = isinstance(size, int) and size > MAX_INLINE_IMAGE_BYTES
+        # The homeserver has no preview of an encrypted image, which it cannot read.
+        if not mxc.startswith("mxc://") or (too_big and encrypted):
             return None
+        server, _, media_id = mxc[len("mxc://"):].partition("/")
         try:
             # Authenticated media (Matrix 1.11): the bytes need the bot's
             # token, so they travel to the agent inline, never as a URL.
-            response = await asyncio.wait_for(self.client.download(mxc=mxc),
-                                              DOWNLOAD_TIMEOUT_S)
+            response = await asyncio.wait_for(
+                self.client.thumbnail(server, media_id, *THUMBNAIL) if too_big
+                else self.client.download(mxc=mxc), DOWNLOAD_TIMEOUT_S)
             data = getattr(response, "body", None)
             if not isinstance(data, (bytes, bytearray)):
                 raise SendError(str(response))
@@ -683,10 +714,17 @@ class MatrixConnector:
         room_id = str(getattr(room, "room_id", ""))
         if etype not in ("m.room.message", "m.sticker") or not sender or not event_id:
             return None
-        self._remember(event_id, sender, plain_text(etype, content))
         msgtype = str(content.get("msgtype") or "")
+        relates = _mapping(content.get("m.relates_to"))
+        if _is_edit(content):
+            # Not answered again, but quoted in its new words.
+            edited = str(relates.get("event_id") or "")
+            if self._recent.get(edited, ("",))[0] == sender:
+                self._remember(edited, sender, plain_text(etype, _mapping(content.get("m.new_content"))))
+            return None
+        self._remember(event_id, sender, plain_text(etype, content))
         if (sender == self.me or matches(self.settings.ignore_users, sender)
-                or msgtype == "m.notice" or _is_edit(content)):
+                or msgtype in ("m.notice", "m.server_notice", "m.key.verification.request")):
             return None  # notices are bot talk; answering them is how bots loop
         try:
             timestamp = int(source["origin_server_ts"]) / 1000
@@ -701,14 +739,19 @@ class MatrixConnector:
 
         name = self.member_name(room, sender)
         segments: list[dict] = []
-        relates = _mapping(content.get("m.relates_to"))
         parent_id = str(_mapping(relates.get("m.in_reply_to")).get("event_id") or "")
-        if relates.get("rel_type") == "m.thread" and relates.get("is_falling_back"):
-            parent_id = ""  # a thread's fallback reply, not a quote
+        thread_root = str(relates.get("event_id") or "") if relates.get("rel_type") == "m.thread" else ""
+        # In a thread, answering none of its messages in particular: the quote is there for older clients.
+        follows = bool(thread_root) and (not parent_id or bool(relates.get("is_falling_back")))
+        if follows and parent_id != thread_root:
+            parent_id = ""  # kept in the first message, which answers the root
         body, fallback = str(content.get("body") or ""), ""
         if parent_id:
             body, fallback = strip_reply_fallback(body)
         addressed = etype == "m.room.message" and mentions_user(content, self.me, body)
+        if follows and not dm and not addressed:
+            # A thread on the bot's message. In any other, talk after the bot's words may be between others.
+            addressed = (await self._parent(room, thread_root) or ("",))[0] == self.me
         if parent_id:
             parent = await self._parent(room, parent_id)
             quote = {"type": "reply", "message_id": parent_id}
@@ -747,11 +790,12 @@ class MatrixConnector:
             text = plain_text(etype, content)
             segments.append({"type": "text", "text": text})
 
-        thread_root = str(relates.get("event_id") or "") if relates.get("rel_type") == "m.thread" else ""
+        room_name = "" if dm else str(getattr(room, "display_name", "") or "")
         event = {
             "platform": PLATFORM,
             "conversation_type": "dm" if dm else "group",
             "conversation_id": sender if dm else room_id,
+            **({"conversation_name": room_name} if room_name else {}),
             "sender_id": sender,
             "sender_name": name,
             "bot_id": self.me,
@@ -800,7 +844,10 @@ class MatrixConnector:
                     posted: Optional[asyncio.Future] = None) -> None:
         room_id = room.room_id
         thread_root = event.pop("_thread_root", "")
-        await self._typing_start(room_id)
+        # Only a message that is sure to be answered puts the sign up.
+        expected = event["conversation_type"] == "dm" or event["addressed"]
+        if expected:
+            await self._typing_start(room_id)
         try:
             if posted is not None:
                 # The next event wakes after this post has started.
@@ -826,7 +873,8 @@ class MatrixConnector:
                              thread_root=thread_root, in_reply_to=event["message_id"])
             await self.send_items(target, answer.get("replies") or [])
         finally:
-            await self._typing_stop(room_id)
+            if expected:
+                await self._typing_stop(room_id)
 
     # ----- outbound -----
 
@@ -988,6 +1036,8 @@ class MatrixConnector:
             logger.debug("ignored: %s", exc)
 
     async def drain(self) -> None:
+        for task in list(self._joins):
+            task.cancel()
         if self._tasks:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
 
@@ -1076,7 +1126,7 @@ async def run(settings: Settings, *, nio_module: Any = None,
                               or default_connector_id(client.user_id),
                               timeout_s=settings.timeout_s, client=agent_client)
         connector = MatrixConnector(client, settings, agent)
-        client.add_event_callback(connector.on_invite, nio.InviteMemberEvent)
+        client.add_event_callback(connector.on_invited, nio.InviteMemberEvent)
         if settings.e2ee_enabled and client.should_upload_keys:
             await client.keys_upload()
         # The first sync is the backlog: its messages were sent before this
@@ -1091,7 +1141,7 @@ async def run(settings: Settings, *, nio_module: Any = None,
         client.add_response_callback(connector.on_sync_error, nio.SyncError)
         logger.info("listening as %s on %s", client.user_id, settings.homeserver)
 
-        jobs = [asyncio.ensure_future(client.sync_forever(timeout=30_000)),
+        jobs = [asyncio.ensure_future(client.sync_forever(timeout=30_000, sync_filter=SYNC_FILTER)),
                 asyncio.ensure_future(stop.wait())]
         if settings.outbox_enabled:
             jobs.append(asyncio.ensure_future(agent.run_outbox(connector.deliver, stop=stop)))

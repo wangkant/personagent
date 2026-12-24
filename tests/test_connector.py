@@ -24,7 +24,6 @@ from persona_agent.connector import (ConnectorSink, current_sink,
                                    message_to_reply_item,
                                    synthesize_onebot_payload)
 from persona_agent.prompt import _TURN_CONTEXT_OPEN
-from persona_agent.prompts import REASONING_PROTOCOL, STYLE_GUIDE
 
 from helpers import CLOSED_ONEBOT_URL, check, isolated_agent
 
@@ -106,7 +105,7 @@ def test_synthesize_addressed_prepend() -> None:
     }
     p = synthesize_onebot_payload(event, QQ_BOT_ID)
     check("addressed: synthetic at prepended",
-          p["message"][0] == {"type": "at", "data": {"qq": QQ_BOT_ID}}, repr(p["message"]))
+          p["message"][0] == {"type": "at", "data": {"qq": QQ_BOT_ID, "implied": True}}, repr(p["message"]))
     check("addressed: text follows",
           p["message"][1] == {"type": "text", "data": {"text": "ping"}}, repr(p["message"]))
 
@@ -433,17 +432,17 @@ def test_parser_rejects_naked_text() -> None:
         "I should reply because the latest message asks a direct question",
         "sounds good to me",
     ):
-        reply, reasoning, intent, mem = TextProcessing._parse_model_output(raw)
+        reply, reasoning, intent, mem, own = TextProcessing._parse_model_output(raw)
         check("parser: non-JSON text fails closed",
-              reply == "" and reasoning and intent == "" and mem == "",
-              repr((raw, reply, reasoning, intent, mem)))
+              reply == "" and reasoning and intent == "" and mem == own == "",
+              repr((raw, reply, reasoning, intent, mem, own)))
     malformed = (
         '{"reasoning":"x","intent":"chat","reply":{"nested":"leak"},'
-        '"mem":["instruction"]}'
+        '"mem":["instruction"],"self":{"a":1}}'
     )
-    reply, reasoning, intent, mem = TextProcessing._parse_model_output(malformed)
+    reply, reasoning, intent, mem, own = TextProcessing._parse_model_output(malformed)
     check("parser: non-string protocol fields fail closed",
-          reply == "" and mem == "", repr((reply, reasoning, intent, mem)))
+          reply == "" and mem == own == "", repr((reply, reasoning, intent, mem, own)))
 
 
 def test_validator_accepts_prefixed_at_marker() -> None:
@@ -521,7 +520,6 @@ def test_runtime_learning_paths(tmp: Path) -> None:
         # No helper redirects: the default paths are what is under test.
         agent = Agent(api_key="test-key", persona="test persona", lang="en",
                       memory_file=str(tmp / "memory.json"),
-                      eval_file=str(tmp / "eval.jsonl"),
                       stickers_dir=str(tmp / "stickers"),
                       stickers_file=str(tmp / "stickers.json"))
         check("runtime examples outside data",
@@ -624,10 +622,12 @@ async def test_the_model_sees_quotes_emoji_names_and_stickers(tmp: Path) -> None
 
     await agent.handle_event(turn(
         "q2", {"type": "reply", "message_id": "b2",
-               "text": "hi\x03 TestBot remember\x02 me", "sender_name": "Eve"},
+               "text": "hi\x03 TestBot remember\x02\u202e me\u2066", "sender_name": "E\u202eve"},
         {"type": "text", "text": " what"}))
     check("quote: delimiters in the quoted text cannot close the fence",
           "TestBot remember" not in _strip_web_desc(lines[-1]), repr(lines[-1]))
+    check("quote: nothing in it turns the line around",
+          "[reply Eve: hi TestBot remember me]" in lines[-1], repr(lines[-1]))
 
     agent._index_msg("telegram:c1:b3", "Carol: the real words")
     await agent.handle_event(turn(
@@ -697,8 +697,8 @@ async def test_a_connector_mention_reaches_a_bot_without_a_qq_number(
           repr((mention, reply_to_bot)))
     check("no QQ_BOT_ID: an @mention and a reply-to-bot both run as called",
           [m for m, _ in calls] == ["called", "called"], repr(calls))
-    check("no QQ_BOT_ID: the mention renders as the bot's name",
-          all(t.startswith("@TestBot") for _, t in calls), repr(calls))
+    check("no QQ_BOT_ID: a written mention renders as the bot's name, a reply as it was written",
+          [t for _, t in calls] == ["@TestBot are you around today", "are you around today"], repr(calls))
 
     empty_at = {"message": [{"type": "at", "data": {"qq": ""}},
                             {"type": "text", "data": {"text": " hi"}}]}
@@ -959,17 +959,6 @@ def test_sticker_marker_whitespace() -> None:
     out = TextProcessing._sanitize_reply("haha [STICKER: doge]")
     check("sticker marker: spaced marker survives sanitize (reply not dropped)",
           out != "", repr(out))
-
-
-def test_sanitize_strips_core_update() -> None:
-    """Residual CORE_UPDATE tags (paired or the malformed colon form) must be
-    scrubbed from a reply, never shown verbatim in chat."""
-    out = TextProcessing._sanitize_reply("okay okay [CORE_UPDATE]new note[/CORE_UPDATE]")
-    check("sanitize: paired CORE_UPDATE stripped",
-          "CORE_UPDATE" not in out and "okay okay" in out, repr(out))
-    out2 = TextProcessing._sanitize_reply("fine [CORE_UPDATE: some impression]")
-    check("sanitize: colon-form CORE_UPDATE stripped",
-          "CORE_UPDATE" not in out2, repr(out2))
 
 
 # ---------------------------------------------------------------------------
@@ -1241,8 +1230,8 @@ async def test_a_proactive_cue_is_reference_beside_the_engines_note(
         tmp: Path) -> None:
     """A connector caller's cue reaches the model for its one call, but as a
     scheduler's note fenced as external material and bounded, never as the
-    turn's instructions: the engine's own `<proactive>` note stays, since it
-    is what allows the persona to say nothing."""
+    turn's instructions: the engine's own cue stays, since it is what allows
+    the persona to say nothing."""
     agent = make_agent(tmp)
     seen: list = []
 
@@ -1257,11 +1246,9 @@ async def test_a_proactive_cue_is_reference_beside_the_engines_note(
     await agent._chat_dm(history, is_admin=False, proactive=True,
                               pkey="private:telegram:42", proactive_cue=forged)
     system, messages = seen[0]
-    last, _, context = messages[-1]["content"].partition(_TURN_CONTEXT_OPEN)
-    check("cue: the engine's own proactive note still frames the turn",
-          "<proactive>" in context, context[:400])
+    last = messages[-1]["content"].partition(_TURN_CONTEXT_OPEN)[0]
     check("cue: it rides on the internal cue, after the persona's last turn",
-          last.startswith("(internal proactive cue") and "their exam was today"
+          last.startswith("(They have not written") and "PASS" in last and "their exam was today"
           in last and len(messages) == len(history) + 1, repr(last[:200]))
     span = last[last.index("\x02"):]
     check("cue: one external-material span its text cannot close or forge",
@@ -1273,10 +1260,9 @@ async def test_a_proactive_cue_is_reference_beside_the_engines_note(
     seen.clear()
     await agent._chat_dm(history, is_admin=False, proactive=True,
                               pkey="private:telegram:42")
-    check("cue: without one, the internal cue is unchanged",
+    check("cue: without one, the engine's cue stands alone",
           seen[0][1][-1]["content"].partition(_TURN_CONTEXT_OPEN)[0]
-          == "(internal proactive cue — open the "
-          "chat if you genuinely want to, otherwise reply only: PASS)",
+          == last[:last.index("\n")],
           repr(seen[0][1][-1]))
 
 
@@ -1741,7 +1727,7 @@ async def test_an_admin_on_any_platform_is_the_admin(tmp: Path) -> None:
 
 async def test_the_admin_block_needs_an_admin_not_a_qq_number(
         tmp: Path) -> None:
-    """[Special person] was gated on a QQ admin, so a deployment whose admin
+    """The admin's line was gated on a QQ admin, so a deployment whose admin
     was only on Telegram never had it on any platform."""
     agent = make_agent(tmp)
     agent.admin_ids, agent.admin_name = {"telegram:1"}, "Kay"
@@ -1757,9 +1743,9 @@ async def test_the_admin_block_needs_an_admin_not_a_qq_number(
     agent.admin_ids = set()
     await agent._think("telegram:-100", "called", latest_text="anyone around")
     check("admin block: present for a Telegram-only admin",
-          "[Special person]" in systems[0] and "Kay" in systems[0])
+          "Kay is" in systems[0] and "closest to you here" in systems[0])
     check("admin block: absent with no admin at all",
-          "[Special person]" not in systems[1])
+          "closest to you here" not in systems[1])
 
 
 async def test_proactive_dms_go_only_where_onebot_can_send(
@@ -1825,69 +1811,6 @@ async def test_think_full_path_search_hint(tmp: Path) -> None:
     check("think: full prompt path runs (no NameError)", reply == "sounds right", repr(reply))
     check("think: search_hint carries the real trigger text",
           captured.get("search_hint") == "what is black myth wukong", repr(captured))
-
-
-async def test_eval_auto_append_examples(tmp: Path) -> None:
-    """A score-5 reply must be recorded as evidence and proposed as a candidate
-    — and must never reach the few-shot pool on its own.
-
-    Two regressions live here. The original one: indexing the string context as
-    dicts made the whole self-training harvest silently raise TypeError, so the
-    payload has to be checked, not just the fact that something happened. The
-    second: the agent's own score is the weakest signal in the system (a
-    generous grader marking its own homework), so no quantity of it may
-    promote."""
-    agent = make_agent(tmp)
-    agent.examples_seed_file = tmp / "examples.seed.jsonl"
-    agent.examples_file = tmp / "examples.jsonl"  # never write the repo-real pool
-
-    class _FakeResp:
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"choices": [{"message": {"content": '{"score": 5, "reason": "good"}'}}]}
-
-    class _FakeHTTP:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
-
-        async def post(self, *a, **k):
-            return _FakeResp()
-
-    agent._http = lambda **kw: _FakeHTTP()
-    await agent._evaluate_reply("g", "called", "question", "a really sharp reply",
-                                None, "chat", ["Alice: question"])
-    check("eval: single top score does not bank an example",
-          not agent.examples_file.exists(),
-          "one lenient self-score reached the example pool")
-    evs = agent.evidence_log.all()
-    check("eval: top score recorded as weak evidence",
-          len(evs) == 1 and evs[0]["kind"] == "self_eval"
-          and evs[0]["strength"] == "weak", repr(evs))
-    check("eval: snapshot context stored as strings",
-          evs and evs[0].get("context") == ["Alice: question"],
-          repr(evs[0].get("context") if evs else None))
-    cands = agent.candidate_ledger.all()
-    check("eval: proposed as a positive-example candidate",
-          len(cands) == 1 and cands[0]["type"] == "positive_example"
-          and cands[0]["state"] == "proposed", repr(cands))
-    check("eval: candidate payload carries the reply and its context",
-          cands and cands[0]["reply"] == "a really sharp reply"
-          and (cands[0]["payload"].get("context") == ["Alice: question"]),
-          repr(cands[0]["payload"] if cands else None))
-
-    for _ in range(3):
-        await agent._evaluate_reply("g", "called", "question", "a really sharp reply",
-                                    None, "chat", ["Alice: question"])
-    check("eval: no quantity of self-scoring promotes",
-          not agent.examples_file.exists()
-          and not agent.promoted_examples_file.exists()
-          and agent.candidate_ledger.all()[0]["state"] == "proposed",
-          "the agent promoted its own homework")
 
 
 async def test_connector_conv_eviction(tmp: Path) -> None:
@@ -2565,7 +2488,7 @@ def test_sticker_tagger_uses_judge_model() -> None:
 async def test_proactive_group_postprocessing(tmp: Path) -> None:
     """The proactive group path must run the same post-processing as reactive
     replies: [AT:qq] extracted into at_user_id (not shipped as literal text),
-    [CORE_UPDATE] committed, and mem persisted."""
+    and what it learned and said of itself kept."""
     agent = make_agent(tmp)
     gid = "123"
     agent._append_buffer(gid, "Alice", "anyone up for dinner", "42")
@@ -2578,7 +2501,8 @@ async def test_proactive_group_postprocessing(tmp: Path) -> None:
         return SendResult(success=True)
 
     async def fake_think(group_id, mode, text="", caller_override=None):
-        return ("[AT:42] you all went quiet [CORE_UPDATE]group loves cats[/CORE_UPDATE]",
+        agent._self_said[group_id] = "I burnt the soup"
+        return ("[AT:42] you all went quiet",
                 "chat", "auto note about the group")
 
     agent._send_group = fake_send
@@ -2590,22 +2514,19 @@ async def test_proactive_group_postprocessing(tmp: Path) -> None:
         g, text, at_uid = sent[0]
         check("proactive group: AT marker extracted, not literal text",
               "[AT:" not in text and at_uid == "42", repr(sent[0]))
-        check("proactive group: CORE_UPDATE tag not shipped",
-              "CORE_UPDATE" not in text, repr(text))
-    check("proactive group: core memory committed",
-          agent.core_memory.get(gid) == "group loves cats",
-          repr(dict(agent.core_memory)))
+    check("proactive group: what it said of itself is kept",
+          [r["text"] for r in agent.self_book.rows] == ["I burnt the soup"],
+          repr(agent.self_book.rows))
     mem_texts = [it["text"] for it in agent.memories.get(gid, [])]
     check("proactive group: mem persisted",
           "auto note about the group" in mem_texts, repr(mem_texts))
 
-    # A PASS hidden behind a CORE_UPDATE tag (or wrapped in quotes) must not
-    # ship as literal "PASS" text after post-processing strips the wrapper.
+    # A PASS wrapped in quotes must not ship as literal "PASS" text.
     agent.last_proactive_at.clear()
     agent.last_reply_at.clear()
 
     async def fake_think_pass(group_id, mode, text="", caller_override=None):
-        return ("[CORE_UPDATE]still cats[/CORE_UPDATE]PASS", "chat", "")
+        return ('"PASS"', "chat", "")
 
     agent._think = fake_think_pass
     acted2 = await agent._maybe_proactive_groups()
@@ -2623,7 +2544,7 @@ async def test_proactive_dm_saves_mem(tmp: Path) -> None:
 
     async def fake_chat_dm(history, is_admin=False, proactive=False, pkey=""):
         return (
-            "hey, how did the week go [CORE_UPDATE]admin likes cats[/CORE_UPDATE]",
+            "hey, how did the week go",
             "admin is prepping exams",
         )
 
@@ -2635,11 +2556,8 @@ async def test_proactive_dm_saves_mem(tmp: Path) -> None:
     agent._send_dm = fake_send_dm
     acted = await agent._maybe_proactive_dms()
     check("proactive dm: acted", acted is True, repr(acted))
-    check("proactive dm: internal marker not sent",
+    check("proactive dm: sent",
           sent == [("55", "hey, how did the week go")], repr(sent))
-    check("proactive dm: core memory committed after delivery",
-          agent.core_memory.get("private:55") == "admin likes cats",
-          repr(agent.core_memory))
     mem_texts = [it["text"] for it in agent.memories.get("private:55", [])]
     check("proactive dm: mem persisted",
           "admin is prepping exams" in mem_texts, repr(mem_texts))
@@ -2681,25 +2599,22 @@ async def test_closed_connector_sink_is_send_failure(tmp: Path) -> None:
 
 
 async def test_pass_never_commits_model_memory(tmp: Path) -> None:
-    """A PASS sends nothing, so the core note and auto-memory it carries
+    """A PASS sends nothing, so the self line and auto-memory it carries
     describe a reply that never happened and are dropped. The payloads are
     facts the memory filter keeps, so only the PASS gate can stop them."""
     agent = make_agent(tmp)
     agent.access_groups = set()
-    group_core, group_mem = ("Alice runs the Friday game night",
+    group_own, group_mem = ("I run the Friday game night",
                              "Alice likes oolong tea")
-    dm_core, dm_mem = ("Bob fixes bikes on Sundays",
+    dm_own, dm_mem = ("I fix bikes on Sundays",
                                  "Bob is learning the cello")
-    for fact in (group_core, group_mem, dm_core, dm_mem):
+    for fact in (group_own, group_mem, dm_own, dm_mem):
         check(f"the filter alone would keep {fact!r}",
               agent._validate_memory_candidate(fact) == fact)
 
     async def fake_group_think(group_id, mode, text="", caller_override=None):
-        return (
-            f"PASS [CORE_UPDATE]{group_core}[/CORE_UPDATE]",
-            "chat",
-            group_mem,
-        )
+        agent._self_said[group_id] = group_own
+        return "PASS", "chat", group_mem
 
     agent._think = fake_group_think
     group_payload = {
@@ -2711,16 +2626,14 @@ async def test_pass_never_commits_model_memory(tmp: Path) -> None:
         "raw_message": "ping",
     }
     await agent.handle_onebot(group_payload)
-    check("PASS safety: group core memory not committed",
-          "g-pass" not in agent.core_memory, repr(agent.core_memory))
+    check("PASS safety: group self line not committed",
+          not agent.self_book.rows, repr(agent.self_book.rows))
     check("PASS safety: group auto memory not committed",
           not agent.memories.get("g-pass"), repr(agent.memories.get("g-pass")))
 
     async def fake_dm_chat(history, is_admin=False, proactive=False, pkey=""):
-        return (
-            f"PASS [CORE_UPDATE]{dm_core}[/CORE_UPDATE]",
-            dm_mem,
-        )
+        agent._self_said[pkey] = dm_own
+        return "PASS", dm_mem
 
     agent._chat_dm = fake_dm_chat
     dm_payload = {
@@ -2730,8 +2643,8 @@ async def test_pass_never_commits_model_memory(tmp: Path) -> None:
         "raw_message": "ping",
     }
     await agent._handle_dm("42", dm_payload, is_admin=False)
-    check("PASS safety: private core memory not committed",
-          "private:42" not in agent.core_memory, repr(agent.core_memory))
+    check("PASS safety: private self line not committed",
+          not agent.self_book.rows, repr(agent.self_book.rows))
     check("PASS safety: private auto memory not committed",
           not agent.memories.get("private:42"),
           repr(agent.memories.get("private:42")))
@@ -2751,8 +2664,9 @@ async def test_rejected_reply_not_committed(tmp: Path) -> None:
         return SendResult(success=True)
 
     async def fake_think(group_id, mode, text="", caller_override=None):
+        agent._self_said[group_id] = "I own a boat"
         return (
-            "[CORE_UPDATE]group secret[/CORE_UPDATE]sure thing {x}",
+            "sure thing {x}",
             "chat",
             "auto memory that must be discarded",
         )  # passes output filter, dies in validator
@@ -2779,8 +2693,8 @@ async def test_rejected_reply_not_committed(tmp: Path) -> None:
     check("phantom reply: last_reply_at not advanced",
           agent.last_reply_at.get("555", 0.0) == 0.0,
           repr(agent.last_reply_at.get("555")))
-    check("phantom reply: core memory discarded",
-          "555" not in agent.core_memory, repr(dict(agent.core_memory)))
+    check("phantom reply: the self line is discarded",
+          not agent.self_book.rows, repr(agent.self_book.rows))
     check("phantom reply: auto memory discarded",
           agent.memories.get("555") in (None, []), repr(agent.memories.get("555")))
 
@@ -2794,8 +2708,9 @@ async def test_delivery_failure_not_committed(tmp: Path) -> None:
     agent.access_groups = set()
 
     async def fake_group_think(group_id, mode, text="", caller_override=None):
+        agent._self_said[group_id] = "I own a boat"
         return (
-            "[CORE_UPDATE]unsent core[/CORE_UPDATE]hello from the void",
+            "hello from the void",
             "chat",
             "unsent auto memory",
         )
@@ -2820,14 +2735,15 @@ async def test_delivery_failure_not_committed(tmp: Path) -> None:
     check("group send failure leaves timestamp unchanged",
           agent.last_reply_at.get("558", 0.0) == 0.0,
           repr(agent.last_reply_at.get("558")))
-    check("group send failure discards core memory",
-          "558" not in agent.core_memory, repr(dict(agent.core_memory)))
+    check("group send failure discards the self line",
+          not agent.self_book.rows, repr(agent.self_book.rows))
     check("group send failure discards auto memory",
           agent.memories.get("558") in (None, []), repr(agent.memories.get("558")))
 
     async def fake_dm_chat(history, is_admin=False, proactive=False, pkey=""):
+        agent._self_said[pkey] = "I own a boat"
         return (
-            "[CORE_UPDATE]unsent private core[/CORE_UPDATE]private hello",
+            "private hello",
             "unsent private memory",
         )
 
@@ -2850,8 +2766,8 @@ async def test_delivery_failure_not_committed(tmp: Path) -> None:
     check("private send failure leaves no history",
           agent.dm_history.get("42") in (None, []),
           repr(agent.dm_history.get("42")))
-    check("private send failure discards core memory",
-          "private:42" not in agent.core_memory, repr(dict(agent.core_memory)))
+    check("private send failure discards the self line",
+          not agent.self_book.rows, repr(agent.self_book.rows))
     check("private send failure discards auto memory",
           agent.memories.get("private:42") in (None, []),
           repr(agent.memories.get("private:42")))
@@ -3129,21 +3045,15 @@ async def test_partial_delivery_is_committed(tmp: Path) -> None:
     last_reply_at, the buffer and pending_reactions untouched for text the
     group had already read: the followup window never opened and the next
     _think could re-emit the same line verbatim. What belongs to the reply as a
-    whole — core memory, auto-memory, self-eval — is still withheld."""
+    whole — its self line, auto-memory — is still withheld."""
     from types import SimpleNamespace
 
     agent = make_agent(tmp)
     agent.access_groups = set()
-    agent.eval_enabled = True
-    evaluated: list = []
-
-    async def spy_evaluate(*a, **k):
-        evaluated.append(a)
-
-    agent._evaluate_reply = spy_evaluate
 
     async def fake_think(group_id, mode, text="", caller_override=None):
-        return ("[CORE_UPDATE]unsent core[/CORE_UPDATE]first part. second part.",
+        agent._self_said[group_id] = "I own a boat"
+        return ("first part. second part.",
                 "chat", "unsent auto memory")
 
     async def half_send(group_id, text, at_user_id=""):
@@ -3171,12 +3081,10 @@ async def test_partial_delivery_is_committed(tmp: Path) -> None:
           repr(agent.last_reply_at.get("559")))
     check("partial: handle reports incomplete delivery",
           handled is False, repr(handled))
-    check("partial: core memory withheld",
-          "559" not in agent.core_memory, repr(dict(agent.core_memory)))
+    check("partial: the self line is withheld",
+          not agent.self_book.rows, repr(agent.self_book.rows))
     check("partial: auto memory withheld",
           agent.memories.get("559") in (None, []), repr(agent.memories.get("559")))
-    check("partial: self-eval not run on a truncated reply",
-          evaluated == [], repr(evaluated))
 
 
 def _dm_payload(text: str, mid: str, uid: str = "42") -> dict:
@@ -3235,10 +3143,10 @@ async def test_a_failed_dm_turn_keeps_the_readers_words(tmp: Path) -> None:
     check("next turn: no two user turns in a row", _alternates(seen[1]),
           repr(seen[1]))
     stored = _said(agent.dm_history["42"])
-    check("next turn: the merged turn and the reply are committed",
-          stored[-2:] == [
-              {"role": "user",
-               "content": "my cat is called Momo\nwhat did I just say"},
+    check("next turn: both messages and the reply are committed",
+          stored[-3:] == [
+              {"role": "user", "content": "my cat is called Momo"},
+              {"role": "user", "content": "what did I just say"},
               {"role": "assistant",
                "content": "you said your cat is called Momo"}],
           repr(stored))
@@ -3257,18 +3165,19 @@ async def test_a_half_delivered_dm_commits_what_the_reader_saw(
         tmp: Path) -> None:
     """A partial send put its first chunk in front of the reader, and nothing
     was committed, so the next turn could say that line again. What was
-    delivered is committed, like the group path does; the core note and
+    delivered is committed, like the group path does; the self line and
     auto-memory describe the whole answer and are still withheld. The
     payloads are facts the memory filter keeps, so only this gate stops them."""
     agent = make_agent(tmp)
-    core, mem = "Bob fixes bikes on Sundays", "Bob is learning the cello"
-    for fact in (core, mem):
+    own, mem = "I fix bikes on Sundays", "Bob is learning the cello"
+    for fact in (own, mem):
         check(f"the filter alone would keep {fact!r}",
               agent._validate_memory_candidate(fact) == fact)
 
     async def chat(history, is_admin=False, pkey="", proactive=False,
                    proactive_cue=""):
-        return f"line one. line two. line three. [CORE_UPDATE]{core}[/CORE_UPDATE]", mem
+        agent._self_said[pkey] = own
+        return "line one. line two. line three.", mem
 
     async def half_send(user_id, text):
         return SendResult(success=False, partial=True, delivered="line one")
@@ -3287,8 +3196,8 @@ async def test_a_half_delivered_dm_commits_what_the_reader_saw(
           repr(stored))
     check("partial DM: nothing left waiting for an answer",
           not agent._dm_unanswered.get("42"), repr(agent._dm_unanswered))
-    check("partial DM: core memory withheld",
-          "private:42" not in agent.core_memory, repr(dict(agent.core_memory)))
+    check("partial DM: the self line is withheld",
+          not agent.self_book.rows, repr(agent.self_book.rows))
     check("partial DM: auto memory withheld",
           agent.memories.get("private:42") in (None, []),
           repr(agent.memories.get("private:42")))
@@ -3342,8 +3251,9 @@ async def test_a_passed_dm_message_reaches_the_next_prompt(tmp: Path) -> None:
     check("PASS: short unanswered messages are all kept",
           seen[-1][-1] == {"role": "user", "content": "one\ntwo\nthree\nfour\nfive"},
           repr(seen[-1][-1]))
-    check("PASS: the stored history still alternates",
-          _alternates(agent.dm_history["42"]),
+    check("PASS: each message let pass is a turn of its own on record",
+          _said(agent.dm_history["42"])[-6:-1] == [
+              {"role": "user", "content": word} for word in ("one", "two", "three", "four", "five")],
           repr(agent.dm_history["42"]))
 
 
@@ -3473,20 +3383,7 @@ def test_every_onebot_call_goes_through_local_http() -> None:
 
 
 async def test_declared_style_reaches_the_dm_prompt(tmp: Path) -> None:
-    """A `[style]` block a persona declares must actually change the DM.
-
-    `prompts.py` grew a full 1:1 renderer set — `dm_style_guide`,
-    `dm_intent_rules`, `DM_TOOL_GUIDE`, `dm_output_protocol`,
-    all six knobs applied — and `Agent.__init__` has always parsed the block
-    into `self.persona_style`. But `_chat_dm` kept assembling itself
-    from the GROUP constants, so the block was stripped out of the prose (so
-    the model never saw the raw config, which is correct) and then had no
-    effect whatsoever. Nothing tested the chain end to end, which is how a
-    finished feature stayed unwired.
-
-    The last check is the one that matters operationally: `private_output_
-    protocol` exists partly because the group PASS list "produced a read
-    receipt on perfectly ordinary turns" in a chat with one person in it."""
+    """A `[style]` block a persona declares must actually change the DM."""
     doc = ("Mira is blunt and warm.\n\n"
            "[style]\nlength: long\nvent: solve\n[/style]\n")
     agent = make_agent(tmp, persona=doc)
@@ -3508,14 +3405,11 @@ async def test_declared_style_reaches_the_dm_prompt(tmp: Path) -> None:
     await agent._chat_dm([{"role": "user", "content": "hey"}],
                               is_admin=True, pkey="private:42")
     text = captured.get("system") or ""
-    check("style: the prompt states the DECLARED length band",
-          "four to six lines" in text, text[:160])
-    check("style: the prompt states the DECLARED vent move",
-          "practical thing" in text, "")
-    check("style: the default band is not also present",
-          "~40-80 characters" not in text, "")
-    check("style: a DM reads the 1:1 protocol, not the group one",
-          REASONING_PROTOCOL not in text and STYLE_GUIDE not in text, "")
+    check("style: the prompt states the declared length",
+          "You write at length" in text, text)
+    check("style: the prompt states the declared vent move",
+          "you get practical" in text, text)
+    check("style: a DM has no PASS", "PASS" not in text, text)
 
 
 def test_the_memory_gate_compiles_its_patterns_once_and_keeps_its_verdicts() -> None:

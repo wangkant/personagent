@@ -8,7 +8,7 @@ from dotenv import dotenv_values
 from fastapi.testclient import TestClient
 import pytest
 
-from persona_agent import access, approvals, chatlangs, welcome
+from persona_agent import access, approvals, chatlangs, setup_wizard as sw, welcome
 from persona_agent.direct.__main__ import admits
 
 from helpers import CLOSED_ONEBOT_URL, check, isolated_agent
@@ -130,8 +130,7 @@ def test_policy_and_the_live_settings(tmp: Path) -> None:
     check("policy: on", approvals.set_policy(home, "Telegram", True))
     check("policy: on twice changes nothing", not approvals.set_policy(home, "telegram", True))
     approvals.set_policy(home, "discord", True)
-    check("the page and the API never ask",
-          not approvals.set_policy(home, "browser", True) and not approvals.set_policy(home, "api", True))
+    check("the page never asks", not approvals.set_policy(home, "browser", True))
     check("both are listed", approvals.policy(_env(home)) == {"telegram", "discord"})
     check("the running service sees the change", live.get(access.APPROVAL_SETTING) == "telegram,discord")
     approvals.set_policy(home, "telegram", False)
@@ -153,7 +152,7 @@ def test_who_waits_for_approval() -> None:
           dm("555", "aiocqhttp", set(), set(), on, via_connector=True))
     check("a namespaced id on the QQ webhook is refused, not held",
           not dm("telegram:42", "qq", set(), set(), {"qq"}, via_connector=False))
-    check("the page and the API never ask", access.approval_platforms("browser,api,Telegram") == {"telegram"})
+    check("the page never asks", access.approval_platforms("browser,Telegram") == {"telegram"})
     group = access.awaits_group_approval
     check("an unlisted group waits", group("telegram:-1", "telegram", set(), on, via_connector=True))
     check("a listed group does not", not group("telegram:-1", "telegram", {"telegram:-1"}, on, via_connector=True))
@@ -270,7 +269,7 @@ async def test_an_unapproved_group_stays_silent(tmp: Path) -> None:
     called = await agent.handle_event(_group("telegram", "-100", "42", 2, conversation_name="Book club"))
     texts = " ".join(item.get("text", "") for item in called["replies"])
     waiting = approvals.Store(approvals.path_in(tmp)).snapshot()["waiting"]
-    check("addressed: one fixed line", "not approved this group" in texts and served == [], repr(texts))
+    check("addressed: one fixed line", "approved this group yet" in texts and served == [], repr(texts))
     check("the group waits under its name",
           waiting and waiting[0]["kind"] == "group" and waiting[0]["name"] == "Book club", repr(waiting))
     again = await agent.handle_event(_group("telegram", "-100", "43", 3))
@@ -372,30 +371,48 @@ def test_the_page_lists_decides_and_switches(client, workspace) -> None:
     code, _ = store.note(platform="telegram", kind="dm", chat_id="telegram:42", name="<b>Ann</b>",
                          words="<img src=x onerror=alert(1)>")
     assert client.get("/api/approvals").status_code == 403
-    state = client.get("/api/state", headers=HEADERS).json()
-    assert state["approvalsWaiting"] == {"telegram": 1}
-    assert state["platformApproval"] == {"telegram": True}
-    assert state["platformReach"]["telegram"] == "approval"
-    body = client.get("/api/approvals", headers=HEADERS).json()
-    item = body["waiting"][0]
-    assert "code" not in item and item["hasAdmin"] is False and item["kind"] == "dm"
-    assert item["id"] == "telegram:42" and code not in json.dumps(body), "the page never shows the code"
+    [app] = client.get("/api/state", headers=HEADERS).json()["apps"]
+    assert (app["id"], app["waiting"], app["approval"], app["reach"]) == ("telegram", 1, True, "approval")
+    assert client.get("/api/approvals", headers=HEADERS).json().keys() == {"approved", "declined", "policy", "policyLocked"}
+    body = client.get("/api/chats", headers=HEADERS).json()
+    [item] = body["requests"]
+    assert item["id"] == "private:telegram:42" and item["hasAdmin"] is False and item["kind"] == "dm"
+    assert code not in json.dumps(body), "the page never shows the code"
     assert item["name"] == "<b>Ann</b>", "kept as text: the page shows it with textContent"
     post = lambda path, payload: client.post(f"/api/approvals/{path}", headers=HEADERS, json=payload)
     assert post("decide", {"id": "telegram:42", "action": "nope"}).json() == {"error": "approvals_bad_request"}
-    done = post("decide", {"id": "telegram:42", "action": "admin", "code": code}).json()
-    assert done["waiting"] == [] and [a["id"] for a in done["approved"] if a["admin"]] == ["telegram:42"]
+    # Under the id the list of chats has it by, or the one it is stored under.
+    done = post("decide", {"id": "private:telegram:42", "action": "admin", "code": code}).json()
+    assert not store.snapshot()["waiting"] and [a["id"] for a in done["approved"] if a["admin"]] == ["telegram:42"]
+    # Yours by the settings, and by the code; taken out of both at once.
+    sw.write_env(workspace.env, {"ADMIN_IDS": "telegram:42,discord:7", "LLM_API_KEY": "k"})
+    you = client.get("/api/memory", headers=HEADERS).json()["you"]
+    assert you["accounts"] == [{"id": "telegram:42", "name": "<b>Ann</b>", "proved": True},
+                               {"id": "discord:7", "name": "", "proved": False}]
+    left = client.post("/api/people/unlink", headers=HEADERS, json={"id": "telegram:42"}).json()
+    assert left["accounts"] == [{"id": "discord:7", "name": "", "proved": False}] and left["state"]["apps"]
+    assert workspace.config()["ADMIN_IDS"] == "discord:7" and store.snapshot()["approved"] == []
+    assert client.post("/api/people/unlink", headers=HEADERS, json={"id": "telegram:42"}).json() == {
+        "error": "invalid_person"}
+    sw.write_env(workspace.env, {"ADMIN_IDS": ""})
+    code, _ = store.note(platform="telegram", kind="dm", chat_id="telegram:42", name="Ann")
+    post("decide", {"id": "telegram:42", "action": "admin", "code": code})
+    # Allowed, it is listed before anybody writes; forgotten, not until somebody does.
+    listed = lambda: [c["id"] for c in client.get("/api/chats", headers=HEADERS).json()["chats"]]
+    assert listed() == ["page", "private:telegram:42"]
+    client.post("/api/chats/forget", headers=HEADERS, json={"id": "private:telegram:42"})
+    assert listed() == ["page"] and [a["id"] for a in store.snapshot()["approved"]] == ["telegram:42"]
     assert post("decide", {"id": "telegram:42", "action": "approve"}).json() == {"error": "approvals_gone"}
     store.note(platform="telegram", kind="dm", chat_id="telegram:43")
-    assert client.get("/api/approvals", headers=HEADERS).json()["waiting"][0]["hasAdmin"] is True
+    assert client.get("/api/chats", headers=HEADERS).json()["requests"][0]["hasAdmin"] is True
     declined = post("decide", {"id": "telegram:43", "action": "decline"}).json()
     assert [d["id"] for d in declined["declined"]] == ["telegram:43"]
     assert post("undo", {"id": "telegram:43"}).json()["declined"] == []
     assert post("undo", {"id": "telegram:43"}).json() == {"error": "approvals_gone"}
     assert post("undo", {"id": "telegram:42"}).json()["approved"] == []
     assert post("policy", {"platform": "telegram", "approve": False}).json()["policy"] == []
-    state = client.get("/api/state", headers=HEADERS).json()
-    assert state["platformApproval"] == {"telegram": False} and state["platformReach"]["telegram"] != "approval"
+    [app] = client.get("/api/state", headers=HEADERS).json()["apps"]
+    assert app["approval"] is False and app["reach"] != "approval"
     assert post("policy", {"platform": "twitch", "approve": True}).json() == {"error": "approvals_bad_request"}
     assert post("policy", {"platform": "browser", "approve": True}).json() == {"error": "approvals_bad_request"}
 
@@ -444,15 +461,3 @@ def test_the_terminal_commands(tmp_path, monkeypatch, capsys) -> None:
     listed = json.loads(capsys.readouterr().out)
     assert listed["policy"] == ["discord", "telegram"] and listed["waiting"] == []
     assert [a["id"] for a in listed["approved"]] == ["telegram:42"]
-
-
-def test_the_settings_page_takes_the_platform_list() -> None:
-    from persona_agent.panels import tuning
-
-    field = tuning.BY_KEY[access.APPROVAL_SETTING]
-    check("read live: saving it restarts nothing", field.live)
-    check("names are lowercased and deduplicated",
-          tuning.clean(field, "Telegram, discord，telegram") == "telegram,discord")
-    for bad in ("tele gram", "telegram:1", "${X}", "1abc"):
-        with pytest.raises(ValueError):
-            tuning.clean(field, bad)

@@ -4,16 +4,19 @@ WebSocket gateway for C2C and group messages, and the v2 send endpoints.
 
 Replies to a message are passive (carry its msg_id) while QQ allows them;
 anything else is an active message, which QQ rate-limits and a person can
-switch off."""
+switch off. What a quote refers to is known by a reference id of its own
+(REFIDX_...), which every message and every sent answer carries."""
 from __future__ import annotations
 
 import asyncio
 import base64
 import collections
+import itertools
 import json
 import logging
 import os
 import random
+import re
 import time
 from datetime import datetime
 from typing import Any, Callable
@@ -21,7 +24,8 @@ from urllib.parse import quote
 
 import httpx
 
-from .base import Platform, Refused, Unsupported, backoff_sleep, send_failed, media, split_text
+from .base import (PERMISSION_MISSING, Client, Denied, Platform, Refused, Unsupported, backoff_sleep, has_content,
+                   media, plain_name, send_failed, split_text, tagged_segments)
 
 logger = logging.getLogger("personagent.direct.qq")
 
@@ -31,16 +35,39 @@ API_HOSTS = ("https://api.bot.qq.com", "https://api.sgroup.qq.com")
 GROUP_AND_C2C_EVENT = 1 << 25
 # QQ states no text limit, only an error when one is exceeded.
 MAX_TEXT = 2000
-# How long a message can be replied to passively, and how many times.
-PASSIVE_S = {"group": 5 * 60, "c2c": 60 * 60}
-PASSIVE_REPLIES = {"group": 5, "c2c": 4}
+# How long a message can be replied to passively (a group's too since November 2026), and how many
+# times: in a group 5, or 50 where the bot's developer owns or runs it; QQ says which by refusing.
+PASSIVE_S = 60 * 60
+PASSIVE_REPLIES = {"group": 50, "c2c": 4}
+# Refusals of the msg_id itself: expired, unknown, answered often enough.
+REPLY_OVER = {304027, 304103, 40034005, 40034024, 40034031, 40034036, 40034128}
+# The msg_seq is used up: on a repeat, the message went out after all.
+SEQ_USED = {40034014, 40054005}
+# The group's owner has not let the bot speak without being called.
+NOT_UNASKED = 40034105
+TOKEN_LAPSED = 40011027
+# Token errors that pass; the others mean a wrong AppID or AppSecret.
+TOKEN_BUSY = {100001}
+# How often a send QQ failed on its side (a 5xxxxxxx code) is repeated.
+RESENDS = 2
+# The typing sign: private chats only, up for as long as asked.
+SIGN_S = 30
+# Quotable messages remembered per bot, and how much of the bot's own text.
+KNOWN_MAX = 1000
+KNOWN_CHARS = 500
 FATAL = {4914: "bot_offline", 4915: "bot_banned", 4013: "invalid_intents", 4014: "intents_not_allowed",
          4010: "invalid_shard", 4011: "sharding_required", 4012: "invalid_api_version"}
-# Close codes after which the session cannot be resumed: identify again.
-FRESH = {4004, 4006, 4007}
+# The only gateway errors a session survives; after any other, identify again.
+RESUMABLE = {4008, 4009}
 # An @ of the bot can arrive both as a group @-message and as a plain group
 # message with one id; the plain copy waits this long for the @ copy.
 AT_GRACE_S = 1.5
+# A face in a message's text; `ext` is base64 JSON that holds its name.
+FACE = re.compile(r'<faceType=\d+,faceId="(\d*)",ext="([^"]*)">')
+# A person in a text, by openid.
+AT = re.compile(r"<@!?(\w+)>")
+# message_type: several messages in one, a forwarded chat record, a quote.
+SEVERAL, RECORD, QUOTING = 101, 102, 103
 
 # Scan to bind, as Tencent's MIT-licensed qqbot-agent-sdk does it
 # (onboard.py): mobile QQ creates or picks a bot when someone confirms the
@@ -50,6 +77,14 @@ BIND_PAGE = PORTAL + "/qqbot/openclaw/connect.html?task_id={task}&_wv=2"
 BIND_TTL_S = 300
 BIND_REFRESHES = 3
 BIND_POLL_S = 2
+
+
+class Failed(ConnectionError):
+    """QQ answered a request with an error."""
+
+    def __init__(self, path: str, code: int):
+        super().__init__(f"{path}: {code}")
+        self.code = code
 
 
 class BindFailed(Exception):
@@ -80,8 +115,8 @@ def _unseal(sealed: str, key: str) -> str:
         raise BindFailed("unreadable secret") from None
 
 
-async def bind(client: httpx.AsyncClient, show: Callable[[str], None]) -> dict:
-    """Show bind pages through `show(url)` until someone confirms one in
+async def bind(client: httpx.AsyncClient, show: Callable[[str, float], None]) -> dict:
+    """Show bind pages through `show(url, seconds it lasts)` until someone confirms one in
     mobile QQ; returns the values to store."""
     # Missing, it would fail only after someone confirmed, losing that bot's secret.
     import cryptography.hazmat.primitives.ciphers.aead  # noqa: F401
@@ -92,7 +127,7 @@ async def bind(client: httpx.AsyncClient, show: Callable[[str], None]) -> dict:
         task = str((await _portal(client, "/lite/create_bind_task", {"key": key})).get("task_id") or "")
         if not task:
             raise BindFailed("no task")
-        show(BIND_PAGE.format(task=quote(task)))
+        show(BIND_PAGE.format(task=quote(task)), BIND_TTL_S)
         deadline = loop.time() + BIND_TTL_S
         while loop.time() < deadline:
             await asyncio.sleep(BIND_POLL_S)
@@ -111,17 +146,91 @@ async def bind(client: httpx.AsyncClient, show: Callable[[str], None]) -> dict:
     raise BindFailed("expired")
 
 
+def _face_name(match: re.Match) -> str:
+    """[微笑], the way QQ shows a face where it cannot draw it."""
+    try:
+        name = str(json.loads(base64.b64decode(match[2]))["text"]).strip("/[] ")
+    except (ValueError, KeyError, TypeError):
+        name = ""
+    return f"[{name or 'face'}]"
+
+
+def _face_tag(match: re.Match) -> str:
+    return f"<:{_face_name(match)[1:-1]}:{match[1] or 0}>"
+
+
+def _elements(elements: Any):
+    """The messages inside another one, nested ones included."""
+    for element in elements or []:
+        yield element
+        yield from _elements(element.get("msg_elements"))
+
+
+def _files(attachments: Any) -> list[dict]:
+    segments = []
+    for attachment in attachments or []:
+        url = str(attachment.get("url") or "")
+        if url.startswith("//"):
+            url = "https:" + url
+        kind = str(attachment.get("content_type") or "")
+        if kind.startswith("image/") and url.startswith("http"):
+            segments.append({"type": "image", "url": url})
+        elif kind.startswith("image/"):
+            segments.append(media("photo"))
+        elif kind.startswith(("voice", "audio/")):
+            segments.append(media("voice", transcript=attachment.get("asr_refer_text")))
+        elif kind.startswith("video/"):
+            segments.append(media("video"))
+        else:
+            segments.append(media("file", name=attachment.get("filename")))
+    return segments
+
+
+def _said(element: dict, names: dict[str, str], face: Callable = _face_tag) -> str:
+    """The text of a message or of one inside it; nobody reads a raw openid."""
+    text = str(element.get("content") or "").strip()
+    card = element.get("ark_data") or {}
+    if not text and card:
+        about = plain_name((card.get("fields") or {}).get("title"), card.get("prompt"))
+        text = f"[{card.get('ark_name') or 'card'}] {about}".strip()
+    text = text.replace("<@all>", "@全体成员")
+    return FACE.sub(face, AT.sub(lambda m: m[0] if m[1] in names else "@someone", text))
+
+
+def _in_words(element: dict) -> str:
+    """A quoted message as text, a picture or a voice note named as such."""
+    words = [_said(element, {}, _face_name)]
+    for part in _files(element.get("attachments")):
+        what = part.get("transcript") or part.get("name")
+        words.append(f"[{part.get('kind') or 'image'}{f': {what}' if what else ''}]")
+    return " ".join(word for word in words if word)
+
+
+def _path(target: tuple[str, str], what: str) -> str:
+    scene, ident = target
+    return f"/v2/{'groups' if scene == 'group' else 'users'}/{ident}/{what}"
+
+
+def _scene(data: dict, key: str) -> str:
+    """A value of message_scene.ext, a list of key=value strings."""
+    for entry in (data.get("message_scene") or {}).get("ext") or []:
+        name, _, value = str(entry).partition("=")
+        if name == key:
+            return value
+    return ""
+
+
 class QQ(Platform):
     kind = "qq_official"
     # Missing intents are refused only when the gateway session opens.
     refuses_in_session = True
-    capabilities = ("outbox",)
 
     def __init__(self, values: dict, *, client: httpx.AsyncClient | None = None, connect=None):
         super().__init__(values)
         self.app_id = str(values.get("appid") or "")
         self.secret = str(values.get("secret") or "")
-        self.client = client or httpx.AsyncClient(timeout=30)
+        self.bot_id = self.app_id       # until the session names it
+        self.client = client or Client(timeout=30)
         self._connect = connect
         self.token, self.token_until = "", 0.0
         self.api = API_HOSTS[0]
@@ -131,6 +240,12 @@ class QQ(Platform):
         self.held: dict[str, tuple[asyncio.Task, dict, tuple[str, str]]] = {}
         # (scene, id) -> [msg_id, received monotonic, replies used]
         self.passive: dict[tuple[str, str], list] = {}
+        # reference id -> (message id, sender id, sender name, text)
+        self.known: collections.OrderedDict[str, tuple[str, str, str, str]] = collections.OrderedDict()
+        # target -> when its typing sign needs putting up again
+        self.signed: dict[tuple[str, str], float] = {}
+        # Clear of the msg_seq replies use: QQ drops a repeated pair.
+        self.sign_seq = itertools.count(1000)
 
     async def access_token(self) -> str:
         if self.token and time.monotonic() < self.token_until:
@@ -146,6 +261,8 @@ class QQ(Platform):
                 # QQ hands out a new token in its last 60 seconds.
                 self.token_until = time.monotonic() + max(60, int(answer.get("expires_in") or 7200) - 60)
                 return self.token
+            if isinstance(answer, dict) and answer.get("code") in TOKEN_BUSY:
+                raise Failed("token", answer["code"])
             if response.status_code < 500 and isinstance(answer, dict) and answer.get("code") is not None:
                 # Wrong credentials come back as a code with HTTP 200.
                 raise Refused("app_rejected")
@@ -153,6 +270,16 @@ class QQ(Platform):
         raise ConnectionError("token endpoint unavailable")
 
     async def rest(self, method: str, path: str, **kwargs) -> Any:
+        try:
+            return await self._ask(method, path, **kwargs)
+        except Failed as exc:
+            if exc.code not in (401, TOKEN_LAPSED):
+                raise
+        # Turned down unread for an old token: once more with a new one.
+        self.token = ""
+        return await self._ask(method, path, **kwargs)
+
+    async def _ask(self, method: str, path: str, **kwargs) -> Any:
         token = await self.access_token()
         headers = {"Authorization": f"QQBot {token}"}
         for host in (self.api, *[h for h in API_HOSTS if h != self.api]):
@@ -164,16 +291,18 @@ class QQ(Platform):
                 # It may have arrived; repeating a send could post it twice.
                 raise ConnectionError(f"{path}: {type(exc).__name__}") from None
             self.api = host
-            if response.status_code == 401:
-                self.token = ""
-                raise ConnectionError(f"{path}: 401")
-            if response.status_code >= 400:
-                try:
-                    code = response.json().get("code") or response.status_code
-                except ValueError:
-                    code = response.status_code
-                raise ConnectionError(f"{path}: {code}")
-            return response.json() if response.content else None
+            try:
+                answer = response.json() if response.content else None
+            except ValueError:
+                answer = None
+            said = answer if isinstance(answer, dict) else {}
+            if response.status_code == 401:     # the token, whichever of several codes the body names
+                raise Failed(path, 401)
+            if response.status_code >= 400 or said.get("err_code"):
+                # Older endpoints name the error `code`.
+                code = int(said.get("err_code") or said.get("code") or response.status_code)
+                raise Denied(PERMISSION_MISSING) if code == NOT_UNASKED else Failed(path, code)
+            return answer
         raise ConnectionError(f"{path}: unreachable")
 
     async def check(self) -> str:
@@ -192,18 +321,25 @@ class QQ(Platform):
     async def run(self, on_event, connected) -> None:
         await self.check()
         failures = 0
+
+        def up() -> None:
+            nonlocal failures
+            failures = 0
+            connected()
         while True:
+            cause = None
             try:
                 gateway = (await self.rest("GET", "/gateway/bot"))["url"]
-                await self._session(gateway, on_event, connected)
-                failures = 0
+                await self._session(gateway, on_event, up)
             except Refused:
                 raise
             except Exception as exc:
                 logger.warning("qq: gateway dropped (%s)", type(exc).__name__)
-                self.dropped(exc)
-                await backoff_sleep(failures)
-                failures += 1
+                cause = exc
+            self.dropped(cause)
+            # After an orderly close too: QQ allows 1000 connections a day.
+            await backoff_sleep(failures)
+            failures += 1
 
     async def _session(self, url: str, on_event, connected) -> None:
         socket = await self._open(url)
@@ -246,7 +382,7 @@ class QQ(Platform):
             await socket.close()
             if code in FATAL:
                 raise Refused(FATAL[code])
-            if code in FRESH:
+            if code and 4000 <= code < 5000 and code not in RESUMABLE:
                 self.session_id, self.seq = "", None
                 if code == 4004:    # the token lapsed: get a new one
                     self.token = ""
@@ -254,7 +390,9 @@ class QQ(Platform):
     async def _dispatch(self, name: str, data: dict, on_event, connected) -> None:
         if name == "READY":
             self.session_id = str(data.get("session_id") or "")
-            self.bot_id = str((data.get("user") or {}).get("id") or self.app_id)
+            user = data.get("user") or {}
+            self.bot_id = str(user.get("id") or self.app_id)
+            self.account = plain_name(user.get("username"))
             connected()
         elif name == "RESUMED":
             connected()
@@ -300,26 +438,43 @@ class QQ(Platform):
         target = ("c2c", uid) if is_dm else ("group", str(data.get("group_openid") or ""))
         if not uid or author.get("bot"):
             return None, target
-        text = str(data.get("content") or "").strip()
-        segments: list[dict] = []
-        if text:
-            segments.append({"type": "text", "text": text})
-        for attachment in data.get("attachments") or []:
-            url = str(attachment.get("url") or "")
-            if url.startswith("//"):
-                url = "https:" + url
-            kind = str(attachment.get("content_type") or "")
-            if kind.startswith("image/") and url.startswith("http"):
-                segments.append({"type": "image", "url": url})
-            elif kind.startswith("image/"):
-                segments.append(media("photo"))
-            elif kind.startswith(("voice", "audio/")):
-                segments.append(media("voice"))
-            elif kind.startswith("video/"):
-                segments.append(media("video"))
-            else:
-                segments.append(media("file", name=attachment.get("filename")))
-        if not segments:
+        name_of_sender = plain_name(author.get("member_nickname"), author.get("username"))
+        kind = data.get("message_type")
+        names, me = {}, []
+        for mention in data.get("mentions") or []:
+            ident = str(mention.get("member_openid") or mention.get("id") or "")
+            names[ident] = plain_name(mention.get("member_nickname"), mention.get("nickname"),
+                                      mention.get("username"))
+            if mention.get("is_you") and mention.get("scope") != "all":
+                me.append(ident)
+        if name == "GROUP_AT_MESSAGE_CREATE":
+            # The one person QQ leaves out of this event's mentions is the bot.
+            me += [ident for ident in AT.findall(str(data.get("content"))) if ident not in names and ident != "all"]
+            names.update(dict.fromkeys(me, ""))
+        text = _said(data, names)
+        quoted = self._quoted(data) if kind == QUOTING else {}
+        segments: list[dict] = [quoted] if quoted else []
+        addressed = bool(me or name != "GROUP_MESSAGE_CREATE"
+                         or quoted and self.bot_id and quoted["sender_id"] == self.bot_id)
+        files = _files(data.get("attachments"))
+        if kind in (SEVERAL, RECORD):
+            said = [_said(element, names) for element in _elements(data.get("msg_elements"))]
+            text = "\n".join([line for line in (text, *said) if line and (line is text or line not in text)])
+            for element in _elements(data.get("msg_elements")):
+                files.extend(part for part in _files(element.get("attachments")) if part not in files)
+        at = f"<@{self.bot_id}>"
+        for ident in me:
+            text = text.replace(f"<@{ident}>", at)
+        words = text.replace(at, "").strip()
+        if kind == RECORD:
+            segments.append({"type": "forward", "name": ""})
+            text = words
+        elif name == "GROUP_AT_MESSAGE_CREATE" and at not in text:
+            text = f"{at} {text}"
+        segments.extend([*tagged_segments(text, names), *files])
+        self._remember(_scene(data, "msg_idx"), str(data.get("id")), uid, name_of_sender)
+        # "@bot" on a quote asks about what is quoted.
+        if not has_content(segments, self.bot_id) and not (addressed and quoted.get("text")):
             return None, target
         try:
             sent_at = int(datetime.fromisoformat(str(data.get("timestamp"))).timestamp())
@@ -328,10 +483,24 @@ class QQ(Platform):
         handle = f"{target[0]}:{target[1]}"
         return ({"conversation_type": "dm" if is_dm else "group",
                  **({} if is_dm else {"conversation_id": target[1]}),
-                 "sender_id": uid, "sender_name": str(author.get("username") or ""),
+                 "sender_id": uid, "sender_name": name_of_sender,
                  "message_id": str(data.get("id")), "sent_at": sent_at,
-                 "addressed": name != "GROUP_MESSAGE_CREATE", "text": text, "segments": segments,
+                 "addressed": addressed, "text": words, "segments": segments,
                  "reply_handle": handle}, target)
+
+    def _remember(self, ref: str, message_id: str, sender_id: str, name: str = "", text: str = "") -> None:
+        if ref:
+            self.known[ref] = (message_id, sender_id, name, text[:KNOWN_CHARS])
+            while len(self.known) > KNOWN_MAX:
+                self.known.popitem(last=False)
+
+    def _quoted(self, data: dict) -> dict:
+        """The quoted message, with who wrote it when it passed through here."""
+        element = (data.get("msg_elements") or [{}])[0]
+        ref = _scene(data, "ref_msg_idx") or str(element.get("msg_idx") or "")
+        message_id, sender_id, name, text = self.known.get(ref, (ref, "", "", ""))
+        return {"type": "reply", "message_id": message_id, "text": _in_words(element) or text,
+                "sender_id": sender_id, "sender_name": name}
 
     def target(self, delivery: dict) -> tuple[str, str]:
         scene, _, ident = str(delivery.get("reply_handle") or "").partition(":")
@@ -339,24 +508,88 @@ class QQ(Platform):
             raise Unsupported()
         return scene, ident
 
+    def _answers(self, target: tuple[str, str]) -> list | None:
+        """The message a passive reply can still refer to."""
+        passive = self.passive.get(target)
+        if (passive and time.monotonic() - passive[1] < PASSIVE_S
+                and passive[2] < PASSIVE_REPLIES[target[0]]):
+            return passive
+        return None
+
+    async def typing(self, target: tuple[str, str]) -> None:
+        passive = self._answers(target)
+        now = time.monotonic()
+        if target[0] != "c2c" or passive is None or now < self.signed.get(target, 0.0):
+            return
+        self.signed[target] = now + SIGN_S - 5
+        await self.rest("POST", _path(target, "messages"), json={
+            "msg_type": 6, "input_notify": {"input_type": 1, "input_second": SIGN_S},
+            "msg_id": passive[0], "msg_seq": next(self.sign_seq)})
+
+    async def _post(self, target: tuple[str, str], body: dict) -> str:
+        """Send one message, passively while QQ takes replies to the last one
+        received; returns the reference id a quote of it will carry."""
+        while True:
+            passive = self._answers(target)
+            refers = {}
+            if passive is not None:
+                passive[2] += 1
+                refers = {"msg_id": passive[0], "msg_seq": passive[2]}
+            try:
+                ref = await self._post_once(target, {**body, **refers}, bool(refers))
+            except Denied:
+                self.permission(target, {}, missing=True)
+                raise
+            except Failed as exc:
+                if passive is None or exc.code not in REPLY_OVER | SEQ_USED:
+                    raise
+                if exc.code in REPLY_OVER:
+                    passive[2] = PASSIVE_REPLIES[target[0]]
+            else:
+                if passive is None:
+                    self.permission(target, {}, missing=False)
+                return ref
+
+    async def _post_once(self, target: tuple[str, str], body: dict, repeatable: bool) -> str:
+        attempt = 0
+        while True:
+            try:
+                answer = await self.rest("POST", _path(target, "messages"), json=body) or {}
+            except Failed as exc:
+                if attempt and exc.code in SEQ_USED:
+                    return ""
+                # Only a msg_id with a msg_seq keeps a repeat from being posted twice.
+                if not repeatable or attempt >= RESENDS or not 50_000_000 <= exc.code < 60_000_000:
+                    raise
+                await asyncio.sleep(2 ** attempt + random.random())
+                attempt += 1
+            else:
+                self.signed.pop(target, None)
+                return str((answer.get("ext_info") or {}).get("ref_idx") or "")
+
+    async def _picture(self, target: tuple[str, str], b64: str) -> dict:
+        """Upload a picture for this chat; returns the message that shows it."""
+        name = "picture.gif" if b64.startswith("R0lG") else "picture.jpg" if b64.startswith("/9j/") else "picture.png"
+        stored = await self.rest("POST", _path(target, "files"), json={
+            "file_type": 1, "file_name": name, "file_data": b64, "srv_send_msg": False})
+        return {"msg_type": 7, "media": {"file_info": str((stored or {}).get("file_info") or "")}}
+
     async def send(self, target: tuple[str, str], items: list) -> int:
-        scene, ident = target
-        path = f"/v2/groups/{ident}/messages" if scene == "group" else f"/v2/users/{ident}/messages"
         sent = 0
         for item in items:
             text = str(item.get("text") or "").strip() if item.get("type") == "text" else ""
-            if not text:
-                continue        # images need QQ's media upload first, not done here
+            b64 = str(item.get("b64") or "") if item.get("type") == "image" else ""
+            if not text and not b64:
+                continue
             await self.pace(target, item)
             try:
-                for piece in split_text(text, MAX_TEXT):
-                    body: dict = {"msg_type": 0, "content": piece}
-                    passive = self.passive.get(target)
-                    if (passive and time.monotonic() - passive[1] < PASSIVE_S[scene]
-                            and passive[2] < PASSIVE_REPLIES[scene]):
-                        passive[2] += 1
-                        body.update({"msg_id": passive[0], "msg_seq": passive[2]})
-                    await self.rest("POST", path, json=body)
+                if b64:
+                    bodies = [await self._picture(target, b64)]
+                else:
+                    bodies = [{"msg_type": 0, "content": piece} for piece in split_text(text, MAX_TEXT)]
+                for body in bodies:
+                    self._remember(await self._post(target, body), "", self.bot_id,
+                                   text=str(body.get("content") or "[image]"))
             except (ConnectionError, Refused) as exc:
                 if not send_failed(self.kind, item, exc, sent):
                     break

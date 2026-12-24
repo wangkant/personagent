@@ -4,8 +4,9 @@ A connector gets a platform message in, posts it with ``send_event`` (to
 ``<base URL>/v1/events``), and delivers what comes back. If the platform can
 send unprompted, it also runs ``run_outbox`` with a ``deliver`` coroutine,
 which pulls ``<base URL>/v1/outbox``. Signing, the loopback/HTTPS rule,
-at-most-once delivery and acks are handled here; everything about the
-platform stays in the connector.
+the order of a chat's messages, an agent that is restarting, at-most-once
+delivery and acks are handled here; everything about the platform stays in
+the connector.
 
 Only depends on httpx, so it can be copied next to a connector as one file.
 A complete example is in integrations/sdk/README.md.
@@ -37,6 +38,9 @@ _LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 #: Paths under the agent's base URL (e.g. http://127.0.0.1:8080).
 EVENTS_PATH = "/v1/events"
 OUTBOX_PATH = "/v1/outbox"
+
+#: Seconds between two tries to hand over an event while the agent is away.
+RESEND_PAUSE_S = 1.0
 
 
 def endpoint_allowed(url: str, token: str) -> bool:
@@ -108,10 +112,14 @@ def endpoint_url(base_url: str, path: str) -> str:
 
 
 class Connector:
-    """One connector instance talking to one agent at ``base_url``."""
+    """One connector instance talking to one agent at ``base_url``.
+
+    ``resend_s``: how long events are kept while the agent cannot be
+    reached, as when it restarts. One away longer gets a single try each."""
 
     def __init__(self, base_url: str, token: str = "", *, connector_id: str,
-                 timeout_s: float = 420.0, client: Optional[httpx.AsyncClient] = None):
+                 timeout_s: float = 420.0, resend_s: float = 600.0,
+                 client: Optional[httpx.AsyncClient] = None):
         if not endpoint_allowed(base_url, token):
             raise ValueError("base_url must be loopback, or HTTPS with a token")
         self.events_url = endpoint_url(base_url, EVENTS_PATH)
@@ -119,11 +127,18 @@ class Connector:
         self.token = token
         self.connector_id = connector_id
         self.timeout_s = timeout_s
+        self.resend_s = resend_s
         self._client = client
         self._owns_client = client is None
         # Delivery ids already started; a delivery is never sent twice.
         self._started: collections.deque[str] = collections.deque(maxlen=512)
         self._pending_acks: list[dict] = []
+        # Events the agent does not have yet: place of arrival -> chat.
+        self._waiting: dict[int, tuple] = {}
+        self._arrived = 0
+        self._handed_over = asyncio.Condition()
+        # When the agent was first found away, until it answers again.
+        self._away_since: Optional[float] = None
 
     async def _http(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -135,14 +150,20 @@ class Connector:
             await self._client.aclose()
             self._client = None
 
-    async def _post(self, url: str, payload: dict, timeout_s: float) -> httpx.Response:
+    async def _post(self, url: str, payload: dict, timeout_s: float, **kwargs) -> httpx.Response:
         body = canonical_body(payload)
         client = await self._http()
-        return await client.post(url, content=body, timeout=timeout_s,
-                                 headers=signed_headers(body, self.token))
+        response = await client.post(url, content=body, timeout=timeout_s,
+                                     headers=signed_headers(body, self.token), **kwargs)
+        self._away_since = None
+        return response
 
     async def send_event(self, event: dict) -> dict:
         """Post one neutral event; returns the agent's JSON response.
+
+        The events of one chat reach the agent in the order of these calls,
+        which may overlap. An event that finds the agent restarting is sent
+        again for up to ``resend_s``; the agent ignores one it has answered.
 
         Adds ``connector_id`` when the event has none. Raises httpx errors and
         ``httpx.HTTPStatusError`` for a non-2xx answer, whose body carries the
@@ -150,9 +171,47 @@ class Connector:
         code."""
         event = dict(event)
         event.setdefault("connector_id", self.connector_id)
-        response = await self._post(self.events_url, event, self.timeout_s)
+        chat = (event.get("platform"), event.get("conversation_type"),
+                event.get("conversation_id") or event.get("sender_id"))
+        self._arrived += 1
+        place = self._arrived
+
+        async def sent(step: str, _info: dict) -> None:
+            # The answer takes the whole turn, so the next event only waits for this.
+            if step.endswith("send_request_body.complete"):
+                await self._hand_over(place)
+        kept_since = None
+        try:
+            while True:
+                self._waiting[place] = chat
+                async with self._handed_over:
+                    await self._handed_over.wait_for(lambda: self._gone(self._away_since) or not any(
+                        other < place and self._waiting[other] == chat for other in self._waiting))
+                try:
+                    response = await self._post(self.events_url, event, self.timeout_s,
+                                                extensions={"trace": sent})
+                    break
+                except (httpx.NetworkError, httpx.RemoteProtocolError):
+                    self._waiting[place] = chat
+                    kept_since = kept_since or time.monotonic()
+                    if self._away_since is None:
+                        self._away_since = kept_since
+                        logger.info("the agent is away; messages are kept and sent again")
+                    if self._gone(self._away_since) or self._gone(kept_since):
+                        raise
+                await asyncio.sleep(RESEND_PAUSE_S)
+        finally:
+            await self._hand_over(place)
         response.raise_for_status()
         return response.json()
+
+    def _gone(self, since: Optional[float]) -> bool:
+        return since is not None and time.monotonic() - since >= self.resend_s
+
+    async def _hand_over(self, place: int) -> None:
+        self._waiting.pop(place, None)
+        async with self._handed_over:
+            self._handed_over.notify_all()
 
     async def pull_once(self, *, wait_s: int = 25, max_deliveries: int = 10) -> dict:
         acks, self._pending_acks = self._pending_acks, []

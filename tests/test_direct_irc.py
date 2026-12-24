@@ -74,7 +74,8 @@ def network(sasl="PLAIN,EXTERNAL", password=PASSWORD, after_join=(), nick_taken=
                 server.say(":srv 904 Nova :SASL authentication failed")
         elif line == "CAP END":
             server.say(":srv 001 Nova :Welcome to the network, Nova",
-                       ":srv 005 Nova CASEMAPPING=rfc1459 CHANTYPES=# :are supported by this server")
+                       ":srv 005 Nova CASEMAPPING=rfc1459 CHANTYPES=# BOT=B :are supported by this server",
+                       ":srv 422 Nova :MOTD File is missing")
         elif line.startswith("JOIN "):
             for channel in line[5:].split(","):
                 server.say(f":Nova!~nova@user/nova JOIN {channel}")
@@ -119,7 +120,7 @@ def test_check_logs_in_with_sasl_plain_and_returns_the_nick():
     bot = irc.IRC(values(irc_password=PASSWORD), connect=connect)
     assert run(bot.check()) == "Nova" and bot.bot_id == "nova"
     lines = connect.servers[0].lines
-    assert lines[:3] == ["CAP LS 302", "NICK Nova", "USER Nova 0 * :personagent"]
+    assert lines[:3] == ["CAP LS 302", "NICK Nova", "USER Nova 0 * :AI chat bot (personagent)"]
     assert "CAP REQ :sasl" in lines and f"AUTHENTICATE {SECRET_B64}" in lines
     assert lines.index("CAP END") > lines.index(f"AUTHENTICATE {SECRET_B64}")
     assert lines[-1].startswith("QUIT") and connect.opened == [("irc.libera.chat", 6697)]
@@ -170,6 +171,7 @@ def test_check_reports_an_unreachable_server_as_a_connection_error(monkeypatch):
 
 def test_run_hands_channel_messages_and_dms_over_and_reconnects_after_a_drop(monkeypatch, caplog):
     instant(monkeypatch)
+    monkeypatch.setattr(irc, "IDENTIFY_WAIT_S", 60)     # the greeting ends first
     caplog.set_level(logging.DEBUG, logger="personagent")
     first = network(after_join=(
         ":Alex!~a@host PRIVMSG #Room :just chatting",
@@ -195,16 +197,18 @@ def test_run_hands_channel_messages_and_dms_over_and_reconnects_after_a_drop(mon
         run(bot.run(on_event, lambda: states.append("connected")))
 
     assert states == ["connected", "connecting", "connected"]
-    assert "JOIN #room,#lounge" in connect.servers[0].lines
+    lines = connect.servers[0].lines
+    assert lines.index("MODE Nova +B") < lines.index("JOIN #room,#lounge")
     assert "PONG :tick" in connect.servers[0].lines
     assert not any("#trap" in line for line in connect.servers[0].lines)
     assert [t for _, t in seen] == ["#room", "#room", "#room", "alex"]
     plain, called, named, dm = (e for e, _ in seen)
     assert plain["conversation_type"] == "group" and plain["conversation_id"] == "#room"
+    assert plain["conversation_name"] == "#room"
     assert plain["addressed"] is False and plain["sender_id"] == "~alex" and plain["sender_name"] == "Alex"
     assert plain["segments"] == [{"type": "text", "text": "just chatting"}]
     assert called["addressed"] is True and called["text"] == "how are you?"
-    assert called["segments"][-1] == {"type": "mention", "user_id": "nova", "name": "Nova"}
+    assert called["segments"][0] == {"type": "mention", "user_id": "nova", "name": "Nova"}
     assert named["addressed"] is True and named["text"] == "I think Nova knows"
     assert dm["conversation_type"] == "dm" and "conversation_id" not in dm and dm["addressed"] is True
     assert dm["reply_handle"] == "alex" and dm["sent_at"] > 0

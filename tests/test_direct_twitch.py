@@ -48,7 +48,7 @@ def welcome(session="s1"):
 
 
 def chat(mid, text, *, user="42", login="alex", channel="300", fragments=None, reply=None, **extra):
-    event = {"broadcaster_user_id": channel, "chatter_user_id": user, "chatter_user_login": login,
+    event = {"broadcaster_user_id": channel, "broadcaster_user_name": "Alex Live", "chatter_user_id": user, "chatter_user_login": login,
              "chatter_user_name": login.title(), "message_id": f"m-{mid}",
              "message": {"text": text, "fragments": fragments or [{"type": "text", "text": text}]}}
     if reply:
@@ -210,11 +210,11 @@ def test_run_subscribes_hands_over_chat_and_reconnects_after_a_drop(caplog):
     assert [e["message_id"] for e, _ in seen] == ["m-1", "m-3", "m-4"]
     mention, plain, reply = (e for e, _ in seen)
     assert all(t == "300" for _, t in seen)
-    assert mention == {"conversation_type": "group", "conversation_id": "300", "sender_id": "42",
-                       "sender_name": "Alex", "message_id": "m-1", "sent_at": 1794304800,
+    assert mention == {"conversation_type": "group", "conversation_id": "300",
+                       "conversation_name": "Alex Live", "sender_id": "42", "sender_name": "Alex", "message_id": "m-1", "sent_at": 1794304800,
                        "addressed": True, "text": "hi @NovaBot",
-                       "segments": [{"type": "mention", "user_id": "900", "name": "novabot"},
-                                    {"type": "text", "text": "hi @NovaBot"}],
+                       "segments": [{"type": "text", "text": "hi "},
+                                    {"type": "mention", "user_id": "900", "name": "novabot"}],
                        "reply_handle": "300"}
     assert plain["addressed"] is False and plain["sender_id"] == "43"
     assert reply["addressed"] is True and reply["segments"][0] == {
@@ -247,11 +247,12 @@ def test_a_session_reconnect_moves_to_the_new_url_without_subscribing_again():
     assert len(server.subscriptions) == 2
 
 
-def test_a_login_without_the_chat_scopes_is_refused_at_subscribe():
+def test_channels_that_ban_the_character_are_named_and_tried_again():
     bot = twitch.Twitch(VALUES, client=mock(Twitch(subscribe_status=403)),
                         connect=lambda url: asyncio.sleep(0, Socket([welcome()])))
-    with pytest.raises(base.Refused, match="token_rejected"):
-        run(bot.run(None, lambda: None))
+    run(bot.check())
+    with pytest.raises(base.Denied, match="channel_refused"):
+        run(bot._session(None, lambda: None))
 
 
 def test_only_listed_channels_reach_the_character_and_there_are_no_dms():
@@ -342,8 +343,8 @@ def test_login_shows_the_activation_link_and_returns_the_tokens(monkeypatch):
         status, body = next(polls)
         return httpx.Response(status, json=body)
     shown = []
-    values = run(twitch.login(mock(handler), shown.append, {"twitch_client_id": "cid", "twitch_channels": "streamer"}))
-    assert [u.rsplit("=", 1)[1] for u in shown] == ["dev-1", "dev-2"]
+    values = run(twitch.login(mock(handler), lambda uri, lasts: shown.append((uri, lasts)), {"twitch_client_id": "cid", "twitch_channels": "streamer"}))
+    assert [(u.rsplit("=", 1)[1], lasts) for u, lasts in shown] == [("dev-1", 1800), ("dev-2", 1800)]
     assert values == {"twitch_client_id": "cid", "twitch_channels": "streamer",
                       "twitch_access_token": "a1", "twitch_refresh_token": "r1"}
 
@@ -351,6 +352,6 @@ def test_login_shows_the_activation_link_and_returns_the_tokens(monkeypatch):
 def test_login_refuses_an_unknown_app():
     bad = mock(lambda r: httpx.Response(400, json={"status": 400, "message": "invalid client"}))
     with pytest.raises(twitch.LoginFailed, match="app_rejected"):
-        run(twitch.login(bad, lambda uri: None, {"twitch_client_id": "nope"}))
+        run(twitch.login(bad, lambda uri, lasts: None, {"twitch_client_id": "nope"}))
     with pytest.raises(twitch.LoginFailed, match="app_rejected"):
-        run(twitch.login(bad, lambda uri: None, {}))
+        run(twitch.login(bad, lambda uri, lasts: None, {}))

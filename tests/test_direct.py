@@ -54,6 +54,13 @@ def test_telegram_marks_mentions_replies_and_dms_as_addressed():
     plain = run(bot.event(tg_message()))
     assert plain["conversation_type"] == "group" and plain["conversation_id"] == "-100"
     assert plain["addressed"] is False and plain["reply_handle"] == "-100"
+    # Its name and address: by its public name, else as its members open it.
+    for chat, name, link in (
+            ({"id": -100123, "type": "supergroup", "title": "Games\nnight"}, "Games night", "https://t.me/c/123/1"),
+            ({"id": -100123, "type": "supergroup", "title": "Games", "username": "games"}, "Games", "https://t.me/games"),
+            ({"id": -123, "type": "group", "title": "Small"}, "Small", "")):
+        there = run(bot.event(tg_message(chat=chat)))
+        assert (" ".join(there["conversation_name"].split()), there["conversation_link"]) == (name, link)
     text = "嗨 @NovaBot 在吗"
     mention = run(bot.event(tg_message(text=text, entities=[
         {"type": "mention", "offset": 2, "length": 8}])))
@@ -168,6 +175,7 @@ def test_discord_skips_bots_and_mentions_people_it_replies_to():
         return httpx.Response(200, json={"id": "2"})
     bot.client = mock(handler)
     assert run(bot.send("77", [{"type": "text", "text": "ok", "mention_user_id": "discord:42"}])) == 1
+    assert posts[0].pop("nonce") and posts[0].pop("enforce_nonce") is True
     assert posts[0] == {"content": "<@42> ok", "allowed_mentions": {"parse": [], "users": ["42"]}}
 
 
@@ -188,7 +196,7 @@ def test_weixin_login_shows_the_code_and_returns_the_bot_token():
     shown = []
     weixin.asyncio.sleep, real_sleep = (lambda s: real_sleep(0)), weixin.asyncio.sleep
     try:
-        values = run(weixin.login(mock(handler), shown.append))
+        values = run(weixin.login(mock(handler), lambda url, lasts: shown.append(url)))
     finally:
         weixin.asyncio.sleep = real_sleep
     assert shown == ["https://scan.example/q1"]
@@ -225,7 +233,7 @@ def test_qq_bind_shows_a_fresh_page_when_one_expires_and_unseals_the_secret():
     shown = []
     qq.asyncio.sleep, real_sleep = (lambda s: real_sleep(0)), qq.asyncio.sleep
     try:
-        values = run(qq.bind(mock(handler), shown.append))
+        values = run(qq.bind(mock(handler), lambda url, lasts: shown.append(url)))
     finally:
         qq.asyncio.sleep = real_sleep
     assert values == {"appid": "102030", "secret": "the-secret"}
@@ -249,7 +257,7 @@ def test_qq_bind_refuses_an_answer_it_cannot_open_or_a_portal_error():
     try:
         for handler in (sealed_for_another_key, portal_error):
             with pytest.raises(qq.BindFailed):
-                run(qq.bind(mock(handler), lambda url: None))
+                run(qq.bind(mock(handler), lambda url, lasts: None))
     finally:
         qq.asyncio.sleep = real_sleep
 
@@ -303,6 +311,13 @@ def test_weixin_keeps_context_tokens_and_echoes_them_when_replying(tmp_path, mon
         again.target({"reply_handle": "stranger@im.wechat"})
     assert run(again.send("u@im.wechat", [{"type": "text", "text": "在呢"}, {"type": "image", "b64": "x"}])) == 1
     assert sent[0]["context_token"] == "ctx-1" and sent[0]["item_list"][0]["text_item"]["text"] == "在呢"
+
+    # Taking the typing sign down may not hold the chat.
+    async def hangs(target):
+        await asyncio.Event().wait()
+    again.typing_done = hangs
+    monkeypatch.setattr(weixin, "TYPING_CALL_MAX_S", 0.01)
+    assert run(asyncio.wait_for(again.send("u@im.wechat", [{"type": "text", "text": "嗯"}]), 5)) == 1
 
 
 # ---------------------------------------------------------------- bridge
@@ -397,6 +412,12 @@ def test_qq_identifies_for_group_and_c2c_and_drops_repeated_pushes():
     assert [t for _, t in seen] == [("group", "G"), ("c2c", "U")]
     group_event = seen[0][0]
     assert group_event["text"] == "在吗" and group_event["addressed"] and group_event["reply_handle"] == "group:G"
+    assert group_event["segments"][0] == {"type": "mention", "user_id": "bot", "name": ""}
+    # QQ sends this event only for an @ of the bot, whoever else was called in the same message.
+    both, _ = bot.event("GROUP_AT_MESSAGE_CREATE", dict(group_at, content="<@all> 来玩"))
+    assert both["addressed"] and both["text"] == "@全体成员 来玩"
+    all_of_us = dict(group_at, content="<@all> 来玩", mentions=[{"scope": "all", "is_you": True}])
+    assert not bot.event("GROUP_MESSAGE_CREATE", all_of_us)[0]["addressed"]
 
 
 def test_qq_replies_passively_while_allowed_then_actively():
@@ -406,9 +427,40 @@ def test_qq_replies_passively_while_allowed_then_actively():
     run(bot.send(("group", "G"), [{"type": "text", "text": "a"}, {"type": "text", "text": "b"}]))
     assert [p[1].get("msg_seq") for p in posts] == [1, 2]
     assert all(p[1]["msg_id"] == "m1" and p[0] == "/v2/groups/G/messages" for p in posts)
-    bot.passive[("group", "G")][1] -= 6 * 60          # past QQ's five-minute window
+    bot.passive[("group", "G")][1] -= 61 * 60         # past QQ's hour
     run(bot.send(("group", "G"), [{"type": "text", "text": "c"}]))
     assert "msg_id" not in posts[-1][1]
+
+    # QQ may end a reply's time early; and a 401 is the token's, whatever code its body names.
+    tokens, refusals = [], [(400, 40034036), (401, 11244)]
+
+    def refusing(request):
+        if request.url.path.endswith("getAppAccessToken"):
+            tokens.append(1)
+            return httpx.Response(200, json={"access_token": f"t{len(tokens)}", "expires_in": "7200"})
+        posts.append((request.headers["Authorization"], json.loads(request.content)))
+        if refusals:
+            status, code = refusals.pop(0)
+            return httpx.Response(status, json={"err_code": code})
+        return httpx.Response(200, json={"id": "sent"})
+    late = qq.QQ({"appid": "1", "secret": "good"}, client=mock(refusing))
+    late.passive[("group", "G")] = ["m1", qq.time.monotonic(), 0]
+    posts.clear()
+    assert run(late.send(("group", "G"), [{"type": "text", "text": "d"}])) == 1
+    assert [(who, body.get("msg_id")) for who, body in posts] == [
+        ("QQBot t1", "m1"), ("QQBot t1", None), ("QQBot t2", None)]
+    # A reply's time is over, its number is taken, a repeat had arrived, the group wants no unasked message.
+    notices = []
+    late.notice = lambda *said: notices.append(said)
+    late.places[str(("group", "G"))] = "Study group"
+    for codes, past, sent, went in (([304027], 0, 1, [1, None]), ([40034014], 0, 1, [1, 2]),
+                                    ([50015014, 40034014], 0, 1, [1, 1]), ([40034105], 3601, 0, [None])):
+        late.passive[("group", "G")] = ["m2", qq.time.monotonic() - past, 0]
+        refusals[:] = [(400, code) for code in codes]
+        posts.clear()
+        assert run(late.send(("group", "G"), [{"type": "text", "text": "d"}])) == sent, codes
+        assert [body.get("msg_seq") for _, body in posts] == went, codes
+    assert notices == [("permission_missing", "Study group")]
     assert bot.target({"reply_handle": "c2c:U"}) == ("c2c", "U")
     with pytest.raises(base.Unsupported):
         bot.target({"reply_handle": "elsewhere"})
@@ -540,13 +592,24 @@ def test_qq_tells_an_outage_from_wrong_credentials_and_never_resends_after_a_rea
     assert len(hosts) == 1
 
 
-def test_qq_starts_a_fresh_session_after_an_invalid_session_close():
+def test_qq_starts_a_fresh_session_after_an_invalid_session_close(monkeypatch):
     socket = Socket([{"op": 10, "d": {"heartbeat_interval": 41250}}], close_code=4006)
     bot = qq.QQ({"appid": "1", "secret": "good"}, client=mock(qq_rest([])),
                 connect=lambda url: asyncio.sleep(0, socket))
     bot.session_id, bot.seq = "old", 9
     run(bot._session("wss://x", None, lambda: None))
     assert socket.sent[0]["op"] == 6 and bot.session_id == "" and bot.seq is None
+
+    # An orderly close waits before the next connection too: QQ allows 1000 a day.
+    class Waited(Exception):
+        pass
+
+    async def wait(attempt):
+        raise Waited()
+    monkeypatch.setattr(qq, "backoff_sleep", wait)
+    socket.frames = [json.dumps({"op": 10, "d": {"heartbeat_interval": 41250}})]
+    with pytest.raises(Waited):
+        run(bot.run(None, lambda: None))
 
 
 def test_qq_lets_the_at_copy_of_a_group_message_through_as_addressed(monkeypatch):

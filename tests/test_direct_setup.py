@@ -56,8 +56,8 @@ def flow(shown: str, values: dict | None = None, error: BaseException | None = N
     class Failed(Exception):
         pass
 
-    async def scan(client, show, given):
-        show(shown)
+    async def scan(client, show, given, ask):
+        show(shown, 300)
         if error is not None:
             raise error
         return {**given, **(values or {})}
@@ -188,7 +188,7 @@ def test_values_are_asked_in_a_terminal_with_the_catalog_labels(home, monkeypatc
     for item in spec.fields:
         check(f"asked with its label: {item.label[0]}", any(item.label[0] in p for p in prompts), str(prompts))
     for i, step in enumerate(spec.steps, 1):
-        check(f"step {i} is shown", f"{i}. {step[0]}" in out)
+        check(f"step {i} is shown", f"{i}. {step[0]}".replace("`", "") in out)
     check("the note is shown", spec.note[0] in out)
     check("the default homeserver was taken",
           saved(home)["matrix"] == {"matrix_homeserver": "https://matrix.org", "matrix_token": "syt_token",
@@ -296,8 +296,8 @@ def test_a_declined_sign_in_is_reported_and_nothing_saved(home, monkeypatch, cap
     class Declined(Exception):
         pass
 
-    async def scan(client, show, given):
-        show("https://www.twitch.tv/activate")
+    async def scan(client, show, given, ask):
+        show("https://www.twitch.tv/activate", 300)
         raise Declined("denied")
     monkeypatch.setattr(direct, "sign_in_for", lambda kind: (scan, Declined))
     code = sw.connect_main(["twitch", "--twitch-client-id", "cid", "--twitch-channels", "nova"])

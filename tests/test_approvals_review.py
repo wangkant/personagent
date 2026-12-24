@@ -132,10 +132,6 @@ def _post(client, path, payload):
 def test_this_is_me_needs_the_code_the_owners_chat_received(client) -> None:
     store = approvals.Store(approvals.store_path(client.home))
     code, _ = store.note(platform="telegram", kind="dm", chat_id="telegram:42", name="Kant")
-    shown = client.get("/api/approvals", headers=HEADERS).json()
-    row = shown["waiting"][0]
-    check("the page shows the id beside a chosen name, and never the code",
-          row["id"] == "telegram:42" and row["name"] == "Kant" and code not in json.dumps(shown))
     check("without the code: refused",
           _post(client, "decide", {"id": "telegram:42", "action": "admin"}) == {"error": "approvals_code_mismatch"})
     wrong = "ACDEFG" if code != "ACDEFG" else "HJKMNP"
@@ -190,7 +186,7 @@ def test_the_page_says_when_the_list_is_full(client) -> None:
     store = approvals.Store(approvals.store_path(client.home))
     for n in range(approvals.MAX_WAITING["group"]):
         store.note(platform="telegram", kind="group", chat_id=f"telegram:-{n}")
-    check("full is named", client.get("/api/approvals", headers=HEADERS).json()["full"] == ["telegram:group"])
+    check("full is named", client.get("/api/chats", headers=HEADERS).json()["full"] == ["telegram:group"])
 
 
 # 6 ---------------------------------------------------------------------------

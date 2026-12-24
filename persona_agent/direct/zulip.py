@@ -7,13 +7,16 @@ import base64
 import json
 import logging
 import re
+import time
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 
-from .base import (MAX_INLINE_IMAGE_BYTES, Platform, Refused, Unsupported, backoff_sleep, send_failed,
-                   has_content, media, plain_name, raw_id, split_text)
+from .base import (MAX_INLINE_IMAGE_BYTES, TYPING_CALL_MAX_S, Client, Platform, Refused, Unsupported,
+                   backoff_sleep, has_content, media, plain_name, raw_id, send_failed, split_text)
+from ..storage import load_rebuildable_json, save_state_text
 
 logger = logging.getLogger("personagent.direct.zulip")
 
@@ -30,9 +33,29 @@ GONE = {"STREAM_DOES_NOT_EXIST"}
 UPLOAD = re.compile(r"(!?)\[([^\]]*)\]\((/user_uploads/(\d+)/([^)\s]+))\)")
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
 VIDEO_EXT = (".mp4", ".webm", ".mov", ".mkv")
-# The quote-and-reply header: a silent mention of the author and a link to the message.
-QUOTE = re.compile(r"^@_\*\*([^*|]*)\|(\d+)\*\* \[[^\]]*\]\(([^)]*)\):?\s*\n"
-                   r"(`{3,}|~{3,})quote\n(.*?)\n\4[ \t]*(?:\n|$)", re.DOTALL)
+# A quoted or forwarded message. Its header is a silent mention of the author and, on the same line,
+# a link to the message; the words between them, and their order, follow the sender's language. Of
+# several quoted at once, one by the author of the one before has no header.
+QUOTE = re.compile(r"^(?:@_\*\*([^*|\n]*)\|(\d+)\*\*([^\n]*\]\([^\n]*)\n)?"
+                   r"(`{3,}|~{3,})quote\n(.*?)\n\4[ \t]*(?:\n|$)", re.DOTALL | re.MULTILINE)
+# Mentions of people, user groups and channels as they stand in a message's source.
+PERSON = re.compile(r"@_?\*\*([^*|\n]+)(?:\|\d+)?\*\*")
+GROUP = re.compile(r"@_?\*([^*\n]+)\*")
+CHANNEL = re.compile(r"#\*\*([^*\n]+)\*\*")
+# Mentions that notify a whole channel, topic or user group.
+LOUD = re.compile(r"@(?=\*\*(?:all|everyone|channel|stream|topic)\*\*|\*[^*\s][^*\n]*\*(?!\*))")
+# The realm of Zulip's own Notification Bot and its like.
+SYSTEM_REALM = "zulipinternal"
+# Zulip's documented start of the ![name](link) form, which shows the picture without its link.
+IMAGE_SYNTAX_LEVEL = 437
+# Clients keep the typing sign for 45 seconds; register says how often to repeat it.
+TYPING_AGAIN_S = 10.0
+# A queue ends ten minutes after the last poll. What came later is read from the
+# history: how many messages are asked for, how many of them from channels are
+# handed over, and how far back (the agent takes a day).
+CATCH_UP = 1000
+CATCH_UP_ROOMS = 100
+CATCH_UP_S = 86_000
 
 
 class QueueGone(Exception):
@@ -53,14 +76,22 @@ def site_url(raw: Any) -> str:
 class Zulip(Platform):
     kind = "zulip"
 
-    def __init__(self, values: dict, *, client: httpx.AsyncClient | None = None):
+    def __init__(self, values: dict, *, client: httpx.AsyncClient | None = None, state: Path | None = None):
         super().__init__(values)
+        self.state_path = state
+        # The last message read, kept between runs.
+        self.read_upto = (load_rebuildable_json(state, lambda d: int(d["read_upto"])) if state else None) or 0
+        self._saved = self.read_upto
+        self.newest = 0
         self.site = site_url(values.get("zulip_site"))
         self.auth = httpx.BasicAuth(str(values.get("zulip_email") or "").strip(),
                                     str(values.get("zulip_api_key") or "").strip())
-        self.client = client or httpx.AsyncClient(timeout=30)
+        self.client = client or Client(timeout=30)
         self.full_name = ""
         self.names: dict[str, str] = {}
+        self.bots: dict[str, bool] = {}
+        self.signs: dict[str, float] = {}
+        self.typing_again_s = TYPING_AGAIN_S
         self.queue_id = ""
         self.longpoll_s = LONGPOLL_S
         self.max_text = MAX_TEXT
@@ -125,7 +156,7 @@ class Zulip(Platform):
         try:
             answer = await self.call("POST", "/register", data={
                 "event_types": json.dumps(["message"]),
-                "fetch_event_types": json.dumps(["realm"]),
+                "fetch_event_types": json.dumps(["realm", "message"]),
                 "all_public_streams": "false", "apply_markdown": "false",
                 "client_gravatar": "true"})
         except ApiError as exc:
@@ -139,6 +170,10 @@ class Zulip(Platform):
         self.longpoll_s = float(answer.get("event_queue_longpoll_timeout_seconds") or LONGPOLL_S)
         self.max_text = int(answer.get("max_message_length") or MAX_TEXT)
         self.feature_level = int(answer.get("zulip_feature_level") or 0)
+        self.typing_again_s = float(answer.get("server_typing_started_wait_period_milliseconds")
+                                    or TYPING_AGAIN_S * 1000) / 1000
+        self.newest = int(answer.get("max_message_id") or 0)
+        self.read_upto = self.read_upto or self.newest
         return int(answer.get("last_event_id", -1))
 
     async def run(self, on_event, connected) -> None:
@@ -151,6 +186,7 @@ class Zulip(Platform):
                     if pending:
                         connected()
                         pending = False
+                    await self._catch_up(on_event)
                 answer = await self.call("GET", "/events", timeout=self.longpoll_s + 15, params={
                     "queue_id": self.queue_id, "last_event_id": last})
             except QueueGone:
@@ -172,9 +208,41 @@ class Zulip(Platform):
             for item in answer.get("events") or []:
                 last = max(last, int(item.get("id", last)))
                 if item.get("type") == "message" and isinstance(item.get("message"), dict):
-                    event = await self.event(item["message"], item.get("flags") or [])
-                    if event:
-                        await on_event(event, event["reply_handle"])
+                    await self._receive(item["message"], item.get("flags") or [], on_event)
+            self._save()
+
+    async def _receive(self, message: dict, flags: list, on_event) -> None:
+        self.read_upto = max(self.read_upto, int(message.get("id") or 0))
+        event = await self.digest(self.event(message, flags))
+        if event:
+            await on_event(event, event["reply_handle"])
+
+    def _save(self) -> None:
+        if self.state_path and self.read_upto != self._saved:
+            save_state_text(self.state_path, json.dumps({"read_upto": self.read_upto}))
+            self._saved = self.read_upto
+
+    async def _catch_up(self, on_event) -> None:
+        """Hand over what came while no queue was open: every direct message, and the latest in channels."""
+        if self.read_upto >= self.newest:
+            return
+        try:
+            answer = await self.call("GET", "/messages", params={
+                "anchor": "newest", "num_before": CATCH_UP, "num_after": 0,
+                "apply_markdown": "false", "client_gravatar": "true"})
+        except ConnectionError as exc:
+            logger.warning("zulip: missed messages were not read (%s)", exc)
+            return
+        oldest = time.time() - CATCH_UP_S
+        # What came after `newest` is in the queue.
+        missed = [m for m in answer.get("messages") or []
+                  if self.read_upto < int(m.get("id") or 0) <= self.newest and int(m.get("timestamp") or 0) >= oldest]
+        rooms = [m["id"] for m in missed if m.get("type") == "stream"]
+        skipped = set(rooms[:-CATCH_UP_ROOMS])
+        for message in missed:
+            if message["id"] not in skipped:
+                await self._receive(message, message.get("flags") or [], on_event)
+        self._save()
 
     async def _drop(self, exc: Exception, failures: int) -> int:
         logger.warning("zulip: %s", exc)
@@ -184,44 +252,38 @@ class Zulip(Platform):
 
     async def event(self, message: dict, flags: list) -> dict | None:
         uid = str(message.get("sender_id") or "")
-        if not uid or uid == self.bot_id:
+        if not uid or uid == self.bot_id or message.get("sender_realm_str") == SYSTEM_REALM \
+                or await self._is_bot(uid):
             return None
         name = plain_name(message.get("sender_full_name"), message.get("sender_email"), uid)
         self.names[uid] = name
-        text = str(message.get("content") or "")
+        text, quotes = _quotes(str(message.get("content") or ""))
         segments: list[dict] = []
         addressed = "mentioned" in flags
-        quote = QUOTE.match(text)
-        if quote:
-            author_name, author_id, link, _, quoted = quote.groups()
-            addressed = addressed or author_id == self.bot_id
-            near = re.search(r"/near/(\d+)", link)
-            segments.append({"type": "reply", "message_id": near.group(1) if near else "",
-                             "text": quoted.strip(), "sender_id": author_id, "sender_name": author_name})
-            text = text[quote.end():]
+        called = False
         if self.bot_id:
             mine = re.compile(r"@_?\*\*" + re.escape(self.full_name) + r"(\|" + self.bot_id + r")?\*\*"
                               if self.full_name else r"@_?\*\*[^*|]*\|" + self.bot_id + r"\*\*")
-            if mine.search(text) and "mentioned" in flags:
-                segments.append({"type": "mention", "user_id": self.bot_id, "name": self.full_name})
+            called = addressed and bool(mine.search(text))
             text = mine.sub("", text)
-        images, files = [], []
-        for _, label, _, realm, rest in UPLOAD.findall(text):
-            if rest.lower().endswith(IMAGE_EXT) and len(images) < MAX_IMAGES:
-                images.append((realm, rest))
-            else:
-                files.append((label or rest.rsplit("/", 1)[-1], rest.lower()))
-        # An upload's link is dropped: the model reads it as the media below.
-        text = UPLOAD.sub("", text)
-        text = re.sub(r"[ \t]+", " ", text).strip()
-        if text:
-            segments.append({"type": "text", "text": text})
-        for realm, rest in images:
-            image = await self._image(realm, rest)
-            segments.append(image or media("photo"))
-        for label, kind in files:
-            segments.append(media("photo") if kind.endswith(IMAGE_EXT) else media("video")
-                            if kind.endswith(VIDEO_EXT) else media("file", name=label))
+        if quotes and text.strip():
+            # An answer to the first message quoted, or to the bot's own among them.
+            answered = next((q for q in quotes if q["sender_id"] == self.bot_id), quotes[0])
+            quotes.remove(answered)
+            addressed = addressed or answered["sender_id"] == self.bot_id
+            said = _readable(UPLOAD.sub(r"[\2]", answered["text"])).strip()
+            segments.append({"type": "reply", **answered, "text": said})
+        if called:
+            segments.append({"type": "mention", "user_id": self.bot_id, "name": self.full_name})
+        text, held, room = await self._content(text, MAX_INLINE_IMAGE_BYTES)
+        segments += held
+        # The other quotes, or all of them without a word of the sender's own, are passed on.
+        passed_on = []
+        for quote in quotes:
+            said, held, room = await self._content(quote["text"], room)
+            segments += [{"type": "forward", "name": quote["sender_name"]}, *held]
+            passed_on.append(said)
+        text = text or "\n".join(filter(None, passed_on))
         if not has_content(segments, self.bot_id):
             return None
         if message.get("type") == "stream":
@@ -230,6 +292,7 @@ class Zulip(Platform):
                 return None
             topic = str(message.get("subject") or message.get("topic") or "")
             conversation, handle, is_dm = stream, f"stream/{stream}/{topic}", False
+            place = f"#{message.get('display_recipient') or stream}"
         else:
             people = message.get("display_recipient")
             ids = sorted({str(p.get("id")) for p in people if isinstance(p, dict) and p.get("id") is not None}
@@ -238,29 +301,65 @@ class Zulip(Platform):
             is_dm = len(others) == 1
             conversation = ",".join(ids)
             handle = "dm/" + ",".join(others)
+            place = ", ".join(str(p.get("full_name")) for p in people or []
+                              if isinstance(p, dict) and str(p.get("id")) in others and p.get("full_name"))
             addressed = addressed or is_dm
         return {"conversation_type": "dm" if is_dm else "group",
-                **({} if is_dm else {"conversation_id": conversation}),
+                **({} if is_dm else {"conversation_id": conversation, "conversation_name": place}),
                 "sender_id": uid, "sender_name": name, "message_id": str(message.get("id")),
                 "sent_at": int(message.get("timestamp") or 0), "addressed": addressed,
                 "text": text, "segments": segments, "reply_handle": handle}
 
-    async def _image(self, realm: str, rest: str) -> dict | None:
+    async def _content(self, text: str, room: int) -> tuple[str, list[dict], int]:
+        """A text as it reads, its segments with the files linked in it, and what they left of `room`."""
+        images, files = [], []
+        for _, label, _, realm, rest in UPLOAD.findall(text):
+            if rest.lower().endswith(IMAGE_EXT) and len(images) < MAX_IMAGES:
+                images.append((realm, rest))
+            else:
+                files.append((label or rest.rsplit("/", 1)[-1], rest.lower()))
+        # An upload's link is dropped: the model reads it as the media below.
+        text = re.sub(r"[ \t]+", " ", _readable(UPLOAD.sub("", text))).strip()
+        segments: list[dict] = [{"type": "text", "text": text}] if text else []
+        for realm, rest in images:
+            data = await self._image(realm, rest, room)
+            room -= len(data)
+            segments.append({"type": "image", "b64": base64.b64encode(data).decode()} if data else media("photo"))
+        for label, kind in files:
+            segments.append(media("photo") if kind.endswith(IMAGE_EXT) else media("video")
+                            if kind.endswith(VIDEO_EXT) else media("file", name=label))
+        return text, segments, room
+
+    async def _is_bot(self, uid: str) -> bool:
+        """Message events do not say; two bots answering each other would never stop."""
+        if uid not in self.bots:
+            try:
+                user = (await self.call("GET", f"/users/{uid}")).get("user") or {}
+            except (ConnectionError, Refused, QueueGone):
+                return False
+            self.bots[uid] = bool(user.get("is_bot"))
+        return self.bots[uid]
+
+    async def _image(self, realm: str, rest: str, room: int) -> bytes:
+        """The picture, or nothing when it cannot be fetched or is over `room` bytes."""
+        data = bytearray()
         try:
             # A short-lived link that needs no key, fetched at once and never passed on.
             answer = await self.call("GET", f"/user_uploads/{realm}/{rest}")
             link = str(answer.get("url") or "")
             if not link:
-                return None
+                return b""
             if link.startswith("/"):
                 link = self.site + link
-            response = await self.client.get(link, follow_redirects=True)
-            response.raise_for_status()
+            async with self.client.stream("GET", link, follow_redirects=True) as response:
+                response.raise_for_status()
+                async for chunk in response.aiter_bytes():
+                    data.extend(chunk)
+                    if len(data) > room:
+                        return b""
         except (ConnectionError, Refused, QueueGone, httpx.HTTPError):
-            return None
-        if not response.content or len(response.content) > MAX_INLINE_IMAGE_BYTES:
-            return None
-        return {"type": "image", "b64": base64.b64encode(response.content).decode()}
+            return b""
+        return bytes(data)
 
     def target(self, delivery: dict) -> str:
         handle = str(delivery.get("reply_handle") or "")
@@ -277,7 +376,34 @@ class Zulip(Platform):
         legacy = self.feature_level is not None and self.feature_level < 174
         return {"type": "private" if legacy else "direct", "to": json.dumps(ids)}
 
+    async def _sign(self, target: str, op: str) -> None:
+        where = self._where(target)
+        if where["type"] == "stream":
+            where = {"type": "stream", "stream_id": where["to"], "topic": where["topic"]}
+        await self.call("POST", "/typing", data={**where, "op": op})
+
+    async def typing(self, target: str) -> None:
+        now = time.monotonic()
+        if now - self.signs.get(target, float("-inf")) < self.typing_again_s:
+            return
+        self.signs[target] = now
+        await self._sign(target, "start")
+
+    async def typing_done(self, target: str) -> None:
+        # A message does not take the sign down; without this it stays for 45 seconds.
+        if self.signs.pop(target, None) is not None:
+            await self._sign(target, "stop")
+
     async def send(self, target: str, items: list) -> int:
+        try:
+            return await self._send(target, items)
+        finally:
+            try:
+                await asyncio.wait_for(self.typing_done(target), TYPING_CALL_MAX_S)
+            except (ConnectionError, Refused, QueueGone, asyncio.TimeoutError):
+                logger.debug("zulip: the typing sign was left to fade")
+
+    async def _send(self, target: str, items: list) -> int:
         where = self._where(target)
         sent = 0
         for item in items:
@@ -290,12 +416,15 @@ class Zulip(Platform):
                     link = str(uploaded.get("url") or uploaded.get("uri") or "")
                     if not link:
                         raise ConnectionError("user_uploads: no url")
-                    await self.call("POST", "/messages", data={**where, "content": f"[{name}]({link})"})
+                    mark = "!" if (self.feature_level or 0) >= IMAGE_SYNTAX_LEVEL else ""
+                    await self.call("POST", "/messages", data={**where, "content": f"{mark}[{name}]({link})"})
                 elif item.get("type") == "text" and str(item.get("text") or "").strip():
                     mention = raw_id(item.get("mention_user_id"), self.kind)
                     name = re.sub(r"[*|]", "", self.names.get(mention, ""))[:MAX_NAME]
                     lead = f"@**{name}|{mention}** " if mention.isdigit() and name else ""
-                    for i, piece in enumerate(split_text(str(item["text"]), self.max_text - MAX_NAME - 20)):
+                    # Silent, so a channel is never notified as a whole, nor the message refused for trying.
+                    text = LOUD.sub("@_", str(item["text"]))
+                    for i, piece in enumerate(split_text(text, self.max_text - MAX_NAME - 20)):
                         await self.call("POST", "/messages", data={
                             **where, "content": (lead if i == 0 else "") + piece})
                 else:
@@ -316,6 +445,30 @@ class Zulip(Platform):
                 logger.debug("zulip: the event queue was left to expire")
             self.queue_id = ""
         await self.client.aclose()
+
+
+def _quotes(text: str) -> tuple[str, list[dict]]:
+    """The sender's own words, and the messages quoted among them."""
+    own, quotes, at = "", [], 0
+    for match in QUOTE.finditer(text):
+        name, uid, header, _, said = match.groups()
+        between = text[at:match.start()]
+        if uid is None:
+            if not quotes or between.strip():
+                continue        # a block the sender typed
+            name, uid, header = quotes[-1]["sender_name"], quotes[-1]["sender_id"], ""
+        near = re.search(r"/near/(\d+)", header)
+        quotes.append({"message_id": near.group(1) if near else "", "text": said,
+                       "sender_id": uid, "sender_name": name})
+        own += between
+        at = match.end()
+    return own + text[at:], quotes
+
+
+def _readable(text: str) -> str:
+    """Mentions and channel links the way Zulip shows them."""
+    text = PERSON.sub(r"@\1", text)
+    return CHANNEL.sub(lambda m: "#" + m.group(1).replace(">", " > "), GROUP.sub(r"@\1", text))
 
 
 def _retry_after(answer: dict, response: httpx.Response) -> float:

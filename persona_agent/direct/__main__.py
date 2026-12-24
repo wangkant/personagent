@@ -12,7 +12,7 @@ from dotenv import dotenv_values
 
 from persona_agent import langs
 from . import platform_for
-from .base import Bridge, Status, load_credentials, sdk
+from .base import FINISH_S, Bridge, Status, load_credentials, sdk, stop_path
 
 
 def admits(home: Path):
@@ -41,11 +41,12 @@ def admits(home: Path):
         if not env_bool("AGENT_ENABLED", True, env=values):
             return False
         identity = access.identity_from_env(values)
-        group = access.canonical_id(f"{event.get('platform')}:{event.get('conversation_id')}",
-                                    identity.native_platforms)
-        if group in identity.paused_groups:
+        own, parent = (access.canonical_id(f"{event.get('platform')}:{event[key]}", identity.native_platforms)
+                       if event.get(key) else "" for key in ("conversation_id", "parent_id"))
+        if own in identity.paused_groups or parent in identity.paused_groups:
             return False
         decided = store.view()
+        group = access.door(own, parent, identity.groups, decided["group"], decided["declined"])
         if group in decided["group"]:
             return True
         if group in decided["declined"] and group not in identity.groups:
@@ -87,7 +88,17 @@ async def serve(home: Path) -> int:
                             connector_id=f"direct-{kind}", timeout_s=420)
         bridges.append(Bridge(platform, agent, status, admits=admits(home)))
     print(langs.term(f"direct: running {', '.join(b.platform.kind for b in bridges)}"), flush=True)
+
+    async def end_when_asked() -> None:
+        while not stop_path(home).exists():
+            await asyncio.sleep(0.2)
+        until = loop.time() + FINISH_S
+        while any(bridge.busy for bridge in bridges) and loop.time() < until:
+            await asyncio.sleep(0.1)
+        stop.set()
+    ending = asyncio.create_task(end_when_asked())
     await asyncio.gather(*(bridge.run(stop) for bridge in bridges))
+    ending.cancel()
     return 0
 
 

@@ -1,4 +1,5 @@
-"""What each AstrBot adapter can and cannot do, read from AstrBot 4.25.5.
+"""What each AstrBot adapter can and cannot do, read from AstrBot 4.25.5
+and checked again against 4.30.5.
 
 Everything here is plain data or a pure function over an adapter's raw
 message object, so it can be tested without AstrBot. main.py applies it.
@@ -7,7 +8,9 @@ goes through _get and tolerates a missing field.
 """
 from __future__ import annotations
 
+import io
 import ipaddress
+import json
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -22,7 +25,7 @@ class Rules:
     outbox: bool = False
     # How a reply names someone: "at" (At component, then a space),
     # "at_spaced" (the adapter adds the space), "telegram", "slack", "kook",
-    # "name" (At with a username the plugin has seen), or "none".
+    # "lark", "name" (At with a username the plugin has seen), or "none".
     mention: str = "at"
     # A Reply component makes the adapter quote the message.
     quote: bool = False
@@ -30,8 +33,6 @@ class Rules:
     # mention and the escapes included. 0 is no limit.
     max_chars: int = 0
     max_bytes: int = 0
-    # Characters the adapter may put in front of a message on its own.
-    reserve: int = 0
     # Text escaping the adapter's renderer needs to show the text as typed.
     escape: str = ""
     # The escapes count toward max_chars (not so for markup the platform
@@ -56,17 +57,18 @@ RULES: dict[str, Rules] = {
     # The adapter cuts at 2000.
     "discord": Rules(outbox=True, mention="at", quote=True,
                      max_chars=2000, escape="discord"),
-    # Slack refuses a section over 3000.
-    "slack": Rules(outbox=True, mention="slack", max_chars=3000, escape="slack"),
+    # Slack advises at most 4000 characters in a message; the escapes count.
+    "slack": Rules(outbox=True, mention="slack", max_chars=4000, escape="slack"),
     "mattermost": Rules(outbox=True, mention="name", max_chars=4000, escape="mattermost"),
-    # The adapter cuts at 3000, after starting a message without a mention
-    # with "@<username>\n" (Misskey usernames run to 128 characters).
-    "misskey": Rules(outbox=True, mention="name", max_chars=3000, reserve=130,
-                     escape="misskey"),
+    # Misskey refuses a chat message over 2000.
+    "misskey": Rules(outbox=True, mention="name", max_chars=2000, escape="misskey"),
     "kook": Rules(outbox=True, mention="kook", quote=True,
                   max_chars=4000, escape="kook"),
-    "lark": Rules(outbox=True, mention="at"),
-    "dingtalk": Rules(outbox=True, mention="none"),
+    # A text is a Markdown paragraph of a post. Feishu refuses a post over
+    # 30 KB, and in its JSON a Chinese character takes seven bytes.
+    "lark": Rules(outbox=True, mention="lark", max_chars=4000, escape="lark"),
+    # The adapter's default is a Markdown card titled "AstrBot".
+    "dingtalk": Rules(outbox=True, mention="none", plain_text=True),
     "line": Rules(outbox=True, mention="none", max_chars=5000, batch=5),
     "satori": Rules(outbox=True, mention="at"),
     "webchat": Rules(outbox=True, mention="none"),
@@ -198,6 +200,188 @@ def kook_segments(text: str) -> list[dict]:
     return out
 
 
+_SLACK_TOKEN = re.compile(r"<([^<>|][^<>]*)>")
+
+
+def slack_segments(text: str, names: dict) -> list[dict]:
+    """A Slack text as segments. Slack writes people, channels and links as
+    <...> and escapes &, < and >; `names` has the names of the ids."""
+    out: list[dict] = []
+
+    def say(chunk: str) -> None:
+        chunk = chunk.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+        if out and out[-1]["type"] == "text":
+            out[-1]["text"] += chunk
+        elif chunk:
+            out.append({"type": "text", "text": chunk})
+
+    pos = 0
+    for m in _SLACK_TOKEN.finditer(text):
+        say(text[pos:m.start()])
+        pos = m.end()
+        target, _, label = m.group(1).partition("|")
+        if target[0] == "@":
+            out.append({"type": "mention", "user_id": target[1:],
+                        "name": names.get(target[1:]) or label})
+        elif target[0] == "#":
+            say("#" + (names.get(target[1:]) or label or "channel"))
+        elif target.startswith("!subteam^"):
+            say(label or "@group")
+        elif target.startswith("!date^"):
+            say(label)
+        elif target[0] == "!":
+            say("@" + target[1:])
+        elif not label or target.endswith(("/" + label, ":" + label)):
+            # Slack links a typed "example.com" as <http://example.com|example.com>.
+            say(label or target)
+        else:
+            say(f"{label} ({target})")
+    say(text[pos:])
+    return out
+
+
+def dingtalk_quote(raw) -> tuple | None:
+    """(message id, text, sender id) of the message a DingTalk message quotes.
+    dingtalk-stream keeps the fields it has no name for in `extensions`."""
+    for place in (_get(raw, "text", "extensions"), _get(raw, "extensions", "content")):
+        quoted = _get(place, "repliedMsg")
+        if isinstance(quoted, dict):
+            break
+    else:
+        return None
+    content = _content(quoted.get("content"))
+    text = content.get("text") or quoted.get("text") or content.get("recognition") or "".join(
+        str(part.get("text") or "") for part in content.get("richText") or []
+        if isinstance(part, dict))
+    kind = {"picture": "[image]", "audio": "[voice]", "video": "[video]",
+            "file": "[file]"}.get(str(quoted.get("msgType") or ""), "")
+    # Ids as the adapter spells them.
+    sender = str(quoted.get("senderId") or "").removeprefix("$:LWCP_v1:$")
+    return quoted.get("msgId"), text or kind, sender
+
+
+def _content(value) -> dict:
+    """A message's content, which some payloads carry as JSON text."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    return value if isinstance(value, dict) else {}
+
+
+# Feishu messages the adapter has no component for: what each is, and the
+# field of its content that names it.
+_LARK_NOTES = {
+    "location": ("location", "name"),
+    "share_chat": ("group card", ""),
+    "share_user": ("contact card", ""),
+    "share_calendar_event": ("calendar event", "summary"),
+    "calendar": ("calendar event", "summary"),
+    "general_calendar": ("calendar event", "summary"),
+    "video_chat": ("video call", "topic"),
+    "vote": ("poll", "topic"),
+    "todo": ("task", "summary"),
+    "hongbao": ("red packet", ""),
+    "interactive": ("card", "title"),
+}
+_LARK_MEDIA = {"image": "photo", "audio": "voice", "media": "video",
+               "file": "file", "folder": "file"}
+
+
+def sent_note(what: str, name="") -> dict:
+    """A text for something the protocol has no segment for."""
+    name = " ".join(str(name or "").split())[:200]
+    return {"type": "text", "text": f"(sent a {what}: {name})" if name else f"(sent a {what})"}
+
+
+def _lark_note(kind: str, content: dict) -> dict:
+    what, field = _LARK_NOTES[kind]
+    name = content.get(field)
+    return sent_note(what, _lark_post(name) if isinstance(name, dict) else name)
+
+
+def lark_unmapped(raw) -> list[dict]:
+    """Segments for a Feishu message the adapter hands over empty."""
+    kind = _get(raw, "message_type")
+    if kind == "sticker":
+        return [{"type": "emoji", "name": "sticker"}]
+    content = _content(_get(raw, "content"))
+    if kind == "folder":
+        name = str(content.get("file_name") or "")
+        return [{"type": "media", "kind": "file", **({"name": name} if name else {})}]
+    return [_lark_note(kind, content)] if kind in _LARK_NOTES else []
+
+
+def _lark_post(content: dict) -> str:
+    """The words of a rich-text message."""
+    lines = [str(content.get("title") or "")]
+    for row in content.get("content") or []:
+        lines.append("".join(
+            " ".join(str(part[key]) for key in ("text", "href", "user_id") if part.get(key))
+            for part in row if isinstance(part, dict)))
+    return "\n".join(lines).strip()
+
+
+def _in_order(items) -> list:
+    """The messages of a forward by time, a forward inside it in its place."""
+    ids = {_get(item, "message_id") for item in items}
+    inside: dict = {}
+    for item in items:
+        outer = _get(item, "upper_message_id")
+        inside.setdefault(outer if outer in ids else None, []).append(item)
+
+    def walk(outer):
+        for item in sorted(inside.pop(outer, []), key=lambda i: int(_get(i, "create_time") or 0)):
+            yield item
+            yield from walk(_get(item, "message_id"))
+    return list(walk(None))
+
+
+def lark_forwarded(items) -> list[dict]:
+    """The messages of a merged forward, as Feishu's API lists them. They
+    carry ids, not names, so the speakers are numbered."""
+    out: list[dict] = []
+    people: dict[str, int] = {}
+    for item in _in_order(items or []):
+        kind = str(_get(item, "msg_type") or "")
+        content = _content(_get(item, "body", "content"))
+        text, seen = "", None
+        if kind == "text":
+            text = str(content.get("text") or "")
+        elif kind == "post":
+            text = _lark_post(content)
+        elif kind in _LARK_NOTES:
+            text = _lark_note(kind, content)["text"]
+        elif kind in _LARK_MEDIA:
+            seen = {"type": "media", "kind": _LARK_MEDIA[kind]}
+        elif kind == "sticker":
+            seen = {"type": "emoji", "name": "sticker"}
+        if not text and seen is None:
+            continue  # the forward itself, or nothing to read
+        names = {_get(m, "key"): _get(m, "name") for m in _get(item, "mentions") or []}
+        text = re.sub(r"@_(?:user_\d+|all)",
+                      lambda m: "@" + str(names.get(m.group()) or "someone"), text)
+        who = people.setdefault(str(_get(item, "sender", "id") or ""), len(people) + 1)
+        out.append({"type": "text", "text": f"person {who}: {text}" + ("" if seen else "\n")})
+        if seen:
+            out += [seen, {"type": "text", "text": "\n"}]
+    return out
+
+
+def wecom_ai_quote(quote) -> str:
+    """What the message a WeCom smart bot was quoted at said."""
+    kind = str(_get(quote, "msgtype") or "")
+    if kind == "mixed":
+        parts = [wecom_ai_quote(item) for item in _get(quote, "mixed", "msg_item") or []]
+        return " ".join(part for part in parts if part)
+    said = _get(quote, kind, "content")
+    if said:
+        return str(said)
+    return {"image": "[image]", "voice": "[voice]", "video": "[video]",
+            "file": "[file]"}.get(kind, "")
+
+
 # Long-connection WeCom smart bots turn media into these texts; the values
 # are the protocol's media kinds.
 WECOM_AI_MEDIA_KINDS = {
@@ -228,6 +412,18 @@ def media_kind(mime: str) -> str | None:
 
 # ---------- text: outbound ----------
 
+# Backslashes inside an address would break the link. A sign at its end is not
+# part of it.
+_ADDRESS = re.compile(r"https?://[^\s<>()\[\]`（）【】，。！？；、]*[^\s<>()\[\]`（）【】，。！？；、*_~.,:;!?'\"]")
+# KOOK shows a backslash it did not need, so only what would be markup.
+_KOOK_INLINE = re.compile(r"[*`]|~(?=~)|(?<=~)~|\[(?=[^\]\n]*\]\()|\\(?=[\\`*~\[\]()>:_-])")
+_KOOK_BLOCK = re.compile(r"(?m)^([ \t]*)(>|-(?=--))")
+# A sign only opens anything where the same one comes again. <https://...> is
+# left as it is: it shows the address and links it.
+_LARK_INLINE = re.compile(r"([*_~])(?=\S.*\1)|`(?=.*`)|\[(?=[^\]\n]*\]\()|<(?!https?://)(?=[A-Za-z/])"
+                          r"|&(?=#?\w+;)|\\(?=[!-/:-@\[-`{-~])", re.S)
+_LARK_BLOCK = re.compile(r"(?m)^([ \t]*|[ \t]*\d{1,9})"
+                         r"(>|\||#(?=#{0,5}(?:\s|$))|[-+*](?=\s|$)|-(?=--)|(?<=\d)[.)](?=\s|$))")
 _TELEGRAM_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|~<>=])")
 _ZWSP = "\u200b"
 
@@ -239,7 +435,10 @@ def escape(text: str, kind: str) -> str:
       '*sighs*' turned italic and '2*3*4' lost its stars; a backslash keeps
       each one literal.
     slack: '&', '<' and '>' are mrkdwn control characters ('<!channel>').
-    kook: KMarkdown tags like (met)all(met) would ping or render.
+    kook: KMarkdown tags like (met)all(met) would ping or render, and Markdown
+      signs would format.
+    lark: the same Markdown, where <at user_id="all"></at> would ping; a line
+      break needs two spaces before it to stay one.
     discord/mattermost/misskey: keep channel-wide or federated pings inert.
     """
     if not text or not kind:
@@ -249,7 +448,11 @@ def escape(text: str, kind: str) -> str:
     if kind == "slack":
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     if kind == "kook":
+        text = _literal(text, _KOOK_INLINE, _KOOK_BLOCK)
         return re.sub(r"\((met|rol|chn|emj|spl|ins|del|u)\)", r"\\(\1\\)", text)
+    if kind == "lark":
+        text = _literal(text, _LARK_INLINE, _LARK_BLOCK)
+        return text.replace("\n", "  \n")
     if kind == "discord":
         return re.sub(r"@(everyone|here)\b", "@" + _ZWSP + r"\1", text)
     if kind == "mattermost":
@@ -257,6 +460,14 @@ def escape(text: str, kind: str) -> str:
     if kind == "misskey":
         return re.sub(r"@(?=\w)", "@" + _ZWSP, text)
     return text
+
+
+def _literal(text: str, inline: re.Pattern, block: re.Pattern) -> str:
+    """Backslash what Markdown would read as markup, leaving addresses whole."""
+    whole = [m.span() for m in _ADDRESS.finditer(text)]
+    text = inline.sub(lambda m: m.group() if any(a <= m.start() < b for a, b in whole)
+                      else "\\" + m.group(), text)
+    return block.sub(lambda m: m.group(1) + "\\" + m.group(2), text)
 
 
 _SPLIT_AT = (re.compile(r"\n\s*\n"), re.compile(r"\n"),
@@ -321,6 +532,25 @@ def is_private_url(url: str) -> bool:
     except ValueError:
         return False
     return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+
+
+def smaller_image(data: bytes, limit: int) -> bytes | None:
+    """A picture over the size limit as a JPEG within it, or None."""
+    from PIL import Image, ImageOps  # one of AstrBot's own dependencies
+
+    with Image.open(io.BytesIO(data)) as im:
+        im.draft("RGB", (1600, 1600))  # a JPEG need not be decoded at full size
+        picture = ImageOps.exif_transpose(im).convert("RGBA")
+    for side in (1600, 1024, 640):
+        picture.thumbnail((side, side))
+        # JPEG has no transparency, and dark writing would vanish on black.
+        page = Image.new("RGB", picture.size, "white")
+        page.paste(picture, mask=picture)
+        out = io.BytesIO()
+        page.save(out, "JPEG", quality=85)
+        if out.tell() <= limit:
+            return out.getvalue()
+    return None
 
 
 def image_suffix(data: bytes) -> str:

@@ -136,9 +136,11 @@ def test_a_channel_message_is_a_group_event_keyed_by_channel_with_the_topic_in_t
     platform = bot()
     plain = run(platform.event(channel_message(), []))
     assert plain["conversation_type"] == "group" and plain["conversation_id"] == "12"
+    assert plain["conversation_name"] == "#general"
     assert plain["addressed"] is False and plain["reply_handle"] == "stream/12/lunch"
     assert plain["sender_id"] == "42" and plain["sender_name"] == "Alex"
     assert plain["message_id"] == "55" and plain["sent_at"] == 1790000000
+    assert plain["conversation_name"] == "#general"
     assert plain["segments"] == [{"type": "text", "text": "hello all"}]
 
     mentioned = run(platform.event(channel_message(content="@**Nova|900** how are you"), ["mentioned"]))
@@ -200,7 +202,7 @@ def test_uploaded_images_are_inlined_and_their_links_never_passed_on():
     assert event["segments"][2] == {"type": "media", "kind": "file", "name": "notes.pdf"}
     assert "user_uploads" not in json.dumps(event)
     # The short-lived link is fetched without the key.
-    assert "Authorization" not in asked[1].headers
+    assert "Authorization" not in asked[-1].headers
 
 
 def test_an_image_too_big_is_described_instead():

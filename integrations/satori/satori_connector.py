@@ -1,8 +1,8 @@
 """Satori connector for personagent (docs/connectors.md).
 
 Satori is a chat protocol many frameworks serve: Koishi (server-satori),
-Chronocat, LLOneBot, and satori-python's own server. One connection reaches
-every platform the server has a login on.
+LuckyLilliaBot, and satori-python's own server. One connection reaches every
+platform the server has a login on.
 
 satori-python's client holds the Satori side: the websocket, IDENTIFY,
 heartbeat and resume, the login list, message-element parsing and the HTTP
@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import functools
 import hashlib
 import hmac
 import ipaddress
@@ -26,11 +27,14 @@ import json
 import logging
 import os
 import random
+import re
 import sys
 import time
+import weakref
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Iterable, Mapping, Optional
 from urllib.parse import urlsplit
 
@@ -55,19 +59,39 @@ KNOWN_KEYS = (
     "SATORI_INLINE_IMAGES_ENABLED", "SATORI_LOG_LEVEL",
 )
 
-# The agent refuses a request body over 8 MB, and base64 adds a third.
+# For all pictures of a message: the agent refuses a request body over 8 MB, and
+# base64 adds a third.
 MAX_INLINE_IMAGE_BYTES = 4_000_000
 MAX_INLINE_IMAGES = 4
 DOWNLOAD_TIMEOUT_S = 20.0
 MAX_HANDLE_LEN = 512
 DIRECT_CHANNEL = 1  # Satori Channel.Type.DIRECT
+# Discord takes 2000 characters; the rest is room for a mention.
+MAX_TEXT = 1950
+# Koishi puts a backslash before each of these for Discord, and it counts.
+_ESCAPED = frozenset("\\*_`~|()[]")
+RECONNECT_PAUSE_S = 60.0
+# Koishi's Telegram adapter puts whole files in an event, up to 20 MB each.
+MAX_EVENT_BYTES = 64 * 1024 * 1024
+QUOTE_TIMEOUT_S = 10.0
 # An adapter that stamps seconds where Satori says milliseconds reaches us as a
 # January 1970 date; below this it is scaled back, and never sent as stale.
 _MIN_PLAUSIBLE_TS = 1_000_000_000
-_MEDIA_KINDS = {"audio": "voice", "video": "video"}
+# <record> is how Koishi's Discord adapter sends an audio file.
+_MEDIA_KINDS = {"audio": "voice", "record": "voice", "voice": "voice", "video": "video"}
+# Discord, OneBot and LuckyLilliaBot.
+_STICKER_TAGS = frozenset({"sticker", "mface", "market-face"})
+# Elements that hold something to see but no words, as a person would report them.
+_NOTES = {"location": "(shared a location)", "forward": "(forwarded a chat history)",
+          "json": "(shared a card)", "xml": "(shared a card)"}
 # personagent reads "qq" as QQ numbers; Koishi's "qq" login is the official
 # bot API, whose ids are openids, so it gets a name of its own.
 DEFAULT_PLATFORM_NAMES = {"qq": "qqbot"}
+# The official QQ bot API, as Koishi names its logins.
+_QQ_BOT_PLATFORMS = frozenset({"qq", "qqguild"})
+# People who write to a Telegram group as the group or as a channel come from
+# these two bots.
+_TELEGRAM_STAND_INS = frozenset({"1087968824", "136817688"})
 _SKIPPED_TAGS = frozenset({"author", "button"})
 
 
@@ -168,23 +192,24 @@ def load_env(path: Optional[str] = None, environ: Optional[Mapping[str, str]] = 
     return values
 
 
-# ---------- message elements (duck-typed on satori-python's Element) ----------
+# ---------- message elements (satori.parser's, which take any attributes) ----------
 
 def _tag(el: Any) -> str:
-    return str(getattr(el, "tag", "") or "").lower()
+    # Elements of one adapter carry its name: <luckylillia-ntqq:market-face>.
+    return el.type.lower().rpartition(":")[2]
 
 
 def _attr(el: Any, name: str) -> str:
-    value = getattr(el, name, None)
-    if value is None:
-        attrs = getattr(el, "_attrs", None)
-        if isinstance(attrs, dict):
-            value = attrs.get(name)
-    return "" if value is None else str(value)
+    value = el.attrs.get(name)
+    return "" if value is None or value is False else str(value)
 
 
-def _children(el: Any) -> list:
-    return list(getattr(el, "children", None) or [])
+def _first_attr(el: Any, *names: str) -> str:
+    return next((value for name in names if (value := _attr(el, name))), "")
+
+
+def _path(src: str) -> str:
+    return "" if src.startswith("data:") else src.partition("?")[0].lower()
 
 
 def _text_of(segments: list, *, media: bool = False) -> str:
@@ -196,7 +221,7 @@ def _text_of(segments: list, *, media: bool = False) -> str:
         elif kind == "mention":
             out.append("@" + (seg.get("name") or seg.get("user_id") or ""))
         elif media and kind == "image":
-            out.append("[image]")
+            out.append("[sticker]" if seg.get("sticker") else "[image]")
         elif media and kind == "media":
             out.append(_media_placeholder(seg))
     return "".join(out).strip()
@@ -215,8 +240,13 @@ class _Walker:
         self.self_id = self_id
         self.self_name = self_name.lower().lstrip("@")
         self.segments: list[dict] = []
+        #: What someone else said, kept behind the sender's own words.
+        self.forwarded: list[dict] = []
         self.quote: Optional[dict] = None
         self.at_me = False
+
+    def names_me(self, name: str) -> bool:
+        return bool(self.self_name) and name.lower().lstrip("@") == self.self_name
 
     def text(self, value: str) -> None:
         if not value:
@@ -241,12 +271,14 @@ class _Walker:
             elif tag == "sharp":
                 self.text("#" + (_attr(el, "name") or _attr(el, "id")))
             elif tag in ("a", "link"):
-                label = _text_of(_Walker(self.self_id).walk(_children(el)).segments)
+                label = _text_of(_Walker(self.self_id).walk(el.children).segments)
                 href = _attr(el, "href")
                 self.text(f"{label} ({href})" if label and href and label != href
                           else label or href)
             elif tag in ("img", "image"):
-                self.segments.append({"type": "image", "src": _attr(el, "src")})
+                self.image(el, sticker=bool(_attr(el, "uniqueId")))  # Telegram's stickers
+            elif tag in _STICKER_TAGS:
+                self.sticker(el)
             elif tag in ("emoji", "face"):
                 # <face> is how Koishi's QQ adapters send a built-in QQ face.
                 self.segments.append({"type": "emoji", "name": _attr(el, "name"),
@@ -254,26 +286,61 @@ class _Walker:
             elif tag in _MEDIA_KINDS:
                 self.segments.append({"type": "media", "kind": _MEDIA_KINDS[tag]})
             elif tag == "file":
-                media = {"type": "media", "kind": "file"}
-                if _attr(el, "title"):
-                    media["name"] = _attr(el, "title")
-                self.segments.append(media)
+                # The spec says title; Koishi's adapters say file or filename.
+                name = _first_attr(el, "title", "filename", "fileName", "file")
+                self.segments.append({"type": "media", "kind": "file",
+                                      **({"name": name} if name else {})})
             elif tag == "quote":
-                if self.quote is None:
+                # Inside a forward it was someone else replying.
+                if self.quote is None and self.segments is not self.forwarded:
                     self.quote = self.quote_of(el)
             elif tag == "br":
                 self.text("\n")
             elif tag == "p":
                 self.newline()
-                self.walk(_children(el))
+                self.walk(el.children)
                 self.newline()
+            elif tag == "message" and (_attr(el, "forward") or self.segments is self.forwarded):
+                self.forward(el)
+            elif tag in _NOTES:
+                self.text(_NOTES[tag])
             elif tag in _SKIPPED_TAGS:
                 continue
             else:
                 # Styling (<b>, <spl>, <message>, ...) and unknown tags: keep
                 # what they wrap.
-                self.walk(_children(el))
+                self.walk(el.children)
         return self
+
+    def image(self, el: Any, *, sticker: bool = False) -> None:
+        src = _first_attr(el, "src", "url")
+        # Telegram's GIFs and moving stickers.
+        if src.startswith("data:video/") or _path(src).endswith((".mp4", ".webm")):
+            self.segments.append({"type": "media", "kind": "sticker" if sticker else "video"})
+            return
+        self.segments.append({"type": "image", "src": src, **({"sticker": True} if sticker else {})})
+
+    def sticker(self, el: Any) -> None:
+        picture = next((c for c in el.children if _tag(c) in ("img", "image")), el)
+        # Discord has no picture of a Lottie sticker, format 3.
+        if _first_attr(picture, "src", "url") and _attr(el, "formatType") != "3":
+            self.image(picture, sticker=True)
+        else:
+            self.segments.append({"type": "emoji", "name": _first_attr(el, "name", "summary"),
+                                  "id": _attr(el, "id")})
+
+    def forward(self, el: Any) -> None:
+        """A forwarded message, or the several a chat history holds."""
+        if not el.children:
+            self.text(_NOTES["forward"])
+            return
+        own, self.segments = self.segments, self.forwarded
+        if not any(_tag(c) == "message" for c in el.children):
+            author = next((c for c in el.children if _tag(c) == "author"), None)
+            self.segments.append({"type": "forward",
+                                  "name": _first_attr(author, "nick", "name") if author else ""})
+        self.walk(el.children)
+        self.segments = own
 
     def at(self, el: Any) -> None:
         kind = _attr(el, "type")
@@ -284,13 +351,13 @@ class _Walker:
         if not uid and _attr(el, "role"):
             self.text("@" + (name or _attr(el, "role")))
             return
-        if not uid and name and self.self_name and name.lower().lstrip("@") == self.self_name:
+        if not uid and self.names_me(name):
             uid = self.self_id
         if not uid:
             if name:
                 self.text("@" + name)
             return
-        if uid == self.self_id:
+        if uid == self.self_id and self.segments is not self.forwarded:
             self.at_me = True
         self.segments.append({"type": "mention", "user_id": uid, "name": name})
 
@@ -299,15 +366,15 @@ class _Walker:
         if _attr(el, "id"):
             seg["message_id"] = _attr(el, "id")
         body, member_name = [], ""
-        for child in _children(el):
+        for child in el.children:
             tag = _tag(child)
             # The spec names the quoted sender <author>; Koishi encodes the
             # quoted message's <user> and <member> resources instead.
             if tag in ("author", "user"):
                 seg["sender_id"] = _attr(child, "id")
-                seg["sender_name"] = _attr(child, "nick") or _attr(child, "name")
+                seg["sender_name"] = _first_attr(child, "nick", "name")
             elif tag == "member":
-                member_name = _attr(child, "nick") or _attr(child, "name")
+                member_name = _first_attr(child, "nick", "name")
             elif tag not in ("channel", "quote"):
                 body.append(child)
         if member_name:
@@ -318,10 +385,18 @@ class _Walker:
         return {k: v for k, v in seg.items() if v != ""}
 
     def finish(self) -> list[dict]:
-        segments = [s for s in self.segments if s["type"] != "text" or s["text"].strip()]
+        segments = [s for s in self.segments + self.forwarded
+                    if s["type"] != "text" or s["text"].strip()]
         if segments and segments[-1]["type"] == "text":
             segments[-1]["text"] = segments[-1]["text"].rstrip("\n")
         return segments
+
+
+def _first_character(update: Any) -> str:
+    """Of the text in a Telegram update; the slash when the update is not there."""
+    message = update.get("message") if isinstance(update, dict) else None
+    text = message.get("text") if isinstance(message, dict) else None
+    return text[0] if text and isinstance(text, str) else "/"
 
 
 def _unix_seconds(value: Any) -> Optional[int]:
@@ -399,7 +474,7 @@ def handle_signed(handle: Any, key: bytes) -> bool:
 class SatoriBridge:
     """Satori events in, neutral events out, and the way back.
 
-    ``lib`` is the satori package (its element classes and MessageObject);
+    ``lib`` is the satori package (its element classes and its parser);
     ``accounts`` returns the live satori-python Accounts. Both are injected so
     tests run without satori-python or a server."""
 
@@ -412,6 +487,10 @@ class SatoriBridge:
         self.accounts = accounts
         self.lib = lib
         self._sleep = sleep
+        # Chat -> the lock its messages pass one by one, while any is waiting.
+        self._arriving: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
+        # (platform, id) -> what an answer calls this person.
+        self._names: dict[tuple[str, str], str] = {}
 
     def platform_name(self, raw_platform: str) -> str:
         raw = str(raw_platform or "").lower()
@@ -448,6 +527,8 @@ class SatoriBridge:
         user_id = str(getattr(user, "id", "") or "")
         if not user_id or user_id == self_id:
             return None
+        if getattr(user, "is_bot", None) and user_id not in _TELEGRAM_STAND_INS:
+            return None  # two bots would answer each other without end
         guild = getattr(event, "guild", None) or getattr(message, "guild", None)
         guild_id = str(getattr(guild, "id", "") or "")
         channel_id = str(getattr(channel, "id", "") or "")
@@ -466,19 +547,39 @@ class SatoriBridge:
                            raw_platform)
             return None
 
+        content = getattr(message, "content", None)
         walker = _Walker(self_id, str(getattr(login_user, "name", "") or ""))
-        walker.walk(getattr(message, "message", None) or [])
-        quote = self._merge_quote(walker.quote, self._raw_quote(message))
+        if getattr(event, "type", "") == "interaction/command":
+            if raw_platform != "telegram" or not content:
+                return None
+            # A message like /start, or with /start in it: Koishi cuts its first character.
+            walker.text(_first_character(getattr(event, "_data", None)))
+        walker.walk(self._elements(content))
         segments = walker.finish()
+        if not segments:
+            return None  # a pinned message, someone joining, a kind not known here
+        quote = self._merge_quote(walker.quote, self._raw_quote(message))
+        if quote and quote.get("message_id") and not quote.get("sender_id"):
+            quote = self._merge_quote(quote, await self._fetch_quote(
+                account, channel_id, quote["message_id"]))
         if quote:
+            if not quote.get("sender_id") and walker.names_me(quote.get("sender_name", "")):
+                quote["sender_id"] = self_id  # the official QQ bot API gives only a name
             segments.insert(0, quote)
         segments = await self._resolve_images(account, segments)
         addressed = walker.at_me or bool(quote and quote.get("sender_id") == self_id)
 
+        # Koishi names a Telegram topic by its number alone, which another group
+        # may have too, and cannot send to it; the group and a reply lead there.
+        topic = ""
+        if raw_platform == "telegram" and is_group and channel_id != guild_id:
+            topic, channel_id = channel_id, guild_id
         member = getattr(event, "member", None)
         sender_name = str(getattr(member, "nick", "") or getattr(user, "nick", "")
                           or getattr(user, "name", "") or user_id)
         name = self.platform_name(raw_platform)
+        # Koishi's Telegram adapter puts it into HTML as it is.
+        self._names[name, user_id] = re.sub("[<>&]", "", sender_name).strip()
         neutral = {
             "platform": name,
             "conversation_type": "group" if is_group else "dm",
@@ -494,25 +595,46 @@ class SatoriBridge:
             "prefiltered": prefiltered,
             "capabilities": ["quote_text"],
         }
+        place = getattr(guild, "name", None) or getattr(channel, "name", None)
+        if is_group and place:
+            neutral["conversation_name"] = str(place)
         if self.config.outbox_enabled:
             handle = encode_handle(key=self.handle_key,
                                    platform=raw_platform, self_id=self_id,
                                    channel_id=channel_id,
                                    type="group" if is_group else "dm",
                                    guild_id=guild_id if is_group else "",
-                                   user_id="" if is_group else user_id)
+                                   user_id="" if is_group else user_id,
+                                   topic=topic,
+                                   quote_id=message_id if topic else "")
             if len(handle) <= MAX_HANDLE_LEN:
                 neutral["reply_handle"] = handle
                 neutral["capabilities"] = ["outbox", "quote_text"]
         return neutral
+
+    def _elements(self, content: Any) -> list:
+        # Not message.message: its typed elements refuse a link with bold
+        # inside or an emoji without an id, and the whole message is lost.
+        return self.lib.parser.parse(content) if isinstance(content, str) else []
 
     def _raw_quote(self, message: Any) -> Optional[dict]:
         """Satori's message.quote, which satori-python keeps only in the raw
         payload. Koishi reports quotes (and so replies to the bot) this way."""
         raw = getattr(message, "_raw_data", None)
         quote = raw.get("quote") if isinstance(raw, dict) else None
-        if not isinstance(quote, dict):
+        return self._quote_segment(quote) if isinstance(quote, dict) else None
+
+    async def _fetch_quote(self, account: Any, channel_id: str, message_id: str) -> Optional[dict]:
+        """Who wrote a quoted message and what, for a quote that is only an id."""
+        try:
+            quoted = await asyncio.wait_for(
+                account.protocol.message_get(channel_id, message_id), QUOTE_TIMEOUT_S)
+        except Exception as exc:
+            logger.info("could not look up a quoted message: %s", exc)
             return None
+        return self._quote_segment({**quoted._raw_data, "id": message_id})
+
+    def _quote_segment(self, quote: dict) -> dict:
         seg: dict = {"type": "reply"}
         if quote.get("id"):
             seg["message_id"] = str(quote["id"])
@@ -523,17 +645,10 @@ class SatoriBridge:
         name = member.get("nick") or user.get("nick") or user.get("name")
         if name:
             seg["sender_name"] = str(name)
-        content = quote.get("content")
-        if content and isinstance(content, str):
-            try:
-                parsed = self.lib.MessageObject.parse({"id": seg.get("message_id", ""),
-                                                       "content": content})
-                text = _text_of(_Walker("").walk(parsed.message).segments, media=True)
-            except Exception:
-                logger.debug("could not parse quoted content", exc_info=True)
-                text = ""
-            if text:
-                seg["text"] = text
+        text = _text_of(_Walker("").walk(self._elements(quote.get("content"))).finish(),
+                        media=True)
+        if text:
+            seg["text"] = text
         return seg
 
     @staticmethod
@@ -571,50 +686,77 @@ class SatoriBridge:
         return ("download", src) if self.config.inline_images_enabled else ("url", src)
 
     async def _resolve_images(self, account: Any, segments: list) -> list:
-        out, downloads = [], 0
+        out, downloads, room = [], 0, MAX_INLINE_IMAGE_BYTES
+        deadline = time.monotonic() + DOWNLOAD_TIMEOUT_S  # the chat waits meanwhile
         for seg in segments:
             if seg.get("type") != "image":
                 out.append(seg)
                 continue
+            mark = {"sticker": True} if seg.get("sticker") else {}
             route, value = self._image_route(account, seg.get("src") or "")
             if route == "download" and downloads < MAX_INLINE_IMAGES:
                 downloads += 1
-                route, value = ("b64", await self._download(account, value) or "")
-            if route == "b64" and value:
-                out.append({"type": "image", "b64": value})
+                route, value = ("b64", await self._download(
+                    account, value, deadline - time.monotonic()) or "")
+            if route == "b64" and value and len(value) * 3 // 4 <= room:
+                room -= len(value) * 3 // 4
+                out.append({"type": "image", "b64": value, **mark})
             elif route == "url":
-                out.append({"type": "image", "url": value})
+                out.append({"type": "image", "url": value, **mark})
             else:
                 # The source stays here: it may be private, or fetchable only by us.
-                out.append({"type": "media", "kind": "photo"})
+                out.append({"type": "media", "kind": "sticker" if mark else "photo"})
         return out
 
-    async def _download(self, account: Any, src: str) -> Optional[str]:
+    async def _download(self, account: Any, src: str, timeout_s: float) -> Optional[str]:
         try:
-            data = await asyncio.wait_for(account.protocol.download(src), DOWNLOAD_TIMEOUT_S)
+            data = await asyncio.wait_for(self._fetch(account, src), timeout_s)
         except Exception as exc:
-            logger.warning("could not fetch an image from the Satori server: %s", exc)
+            logger.warning("could not fetch an image from the Satori server: %r", exc)
             return None
         if not data or len(data) > MAX_INLINE_IMAGE_BYTES:
             logger.info("skipping an image of %d bytes", len(data or b""))
             return None
         return base64.b64encode(data).decode("ascii")
 
+    async def _fetch(self, account: Any, src: str) -> bytes:
+        try:
+            return await account.protocol.download(src)
+        except Exception:
+            if not src.startswith("internal:"):
+                raise
+            # satori-python asks the proxy route, as the spec has it; Koishi
+            # refuses its own links there and serves them here.
+            return await account.protocol.download(
+                f"{account.config.api_base}/internal/{src[len('internal:'):]}")
+
     async def on_message(self, account: Any, event: Any) -> None:
         """satori-python's message-created callback."""
-        neutral = await self.build_event(account, event)
+        message = getattr(event, "message", None)
+        channel = getattr(event, "channel", None) or getattr(message, "channel", None)
+        if channel is None:
+            return
+        # satori-python runs every event at once; a text waits for the picture
+        # sent before it, until both are with the SDK, which keeps their order.
+        async with self._arriving.setdefault(
+                (account.platform, account.self_id, channel.id), asyncio.Lock()):
+            neutral = await self.build_event(account, event)
         if neutral is None:
             return
         answer = await self._post(neutral)
         if not answer:
             return
-        replies = answer.get("replies") or []
-        channel = getattr(event, "channel", None) or getattr(event.message, "channel", None)
-        # The referrer lets passive-reply platforms (the official QQ bot API)
-        # accept an answer; satori-python's own send() passes it the same way.
-        await self.send_items(account, str(channel.id), replies, neutral["platform"],
-                              neutral["conversation_type"] == "group",
-                              referrer=getattr(event, "referrer", None))
+        is_group = neutral["conversation_type"] == "group"
+        # What makes a platform take an answer as one (the official QQ bot API
+        # allows little else); satori-python's own send() passes it the same way.
+        referrer = getattr(event, "referrer", None)
+        channel_id = neutral["conversation_id"] if is_group else str(channel.id)
+        in_topic = is_group and channel_id != str(channel.id)
+        koishi_qq = referrer is None and account.platform in _QQ_BOT_PLATFORMS
+        await self.send_items(account, channel_id, answer.get("replies") or [],
+                              neutral["platform"], is_group, referrer=referrer,
+                              quote_id=neutral["message_id"] if in_topic else "",
+                              answers=neutral["message_id"] if koishi_qq else "")
 
     async def _post(self, neutral: dict) -> Optional[dict]:
         for attempt in range(2):
@@ -650,7 +792,7 @@ class SatoriBridge:
         head = []
         target = _mention_target(item.get("mention_user_id"), platform_name) if is_group else None
         if target:
-            head = [lib.At(id=target)]
+            head = [lib.At(id=target, name=self._names.get((platform_name, target)) or None)]
         kind = item.get("type")
         if kind == "text":
             text = str(item.get("text") or "")
@@ -658,6 +800,15 @@ class SatoriBridge:
         if kind == "image":
             return head + [self._image_element(item["b64"])]
         return []
+
+    def messages(self, item: dict, platform_name: str, is_group: bool) -> list[list]:
+        """The messages one reply item takes, each a list of elements."""
+        parts = [item]
+        if item.get("type") == "text":
+            texts = split_text(str(item.get("text") or ""))
+            parts = [{**item, "text": texts[0]}, *({"type": "text", "text": t} for t in texts[1:])]
+        rendered = (self.render(part, platform_name, is_group) for part in parts)
+        return [elements for elements in rendered if elements]
 
     def _image_element(self, b64: str) -> Any:
         data = base64.b64decode(b64)
@@ -668,22 +819,34 @@ class SatoriBridge:
 
     async def send_items(self, account: Any, channel_id: str, items: list,
                          platform_name: str, is_group: bool, *,
-                         referrer: Optional[dict] = None) -> int:
+                         referrer: Optional[dict] = None, quote_id: str = "",
+                         answers: str = "") -> int:
         """Send items in order, each as its own message; stop at the first
-        failure. Returns how many items are done (an empty one counts)."""
-        done, sent_any = 0, False
+        failure. Returns how many items are done (an empty one counts).
+
+        ``quote_id``: the message every one of these replies to. ``answers``:
+        the message Koishi's QQ adapter must be told they answer, since it
+        does not read the referrer."""
+        element = self.lib.parser.Element
+        done = sent = 0
         for item in items:
-            elements = self.render(item, platform_name, is_group)
-            if elements:
-                if sent_any:
+            for elements in self.messages(item, platform_name, is_group):
+                if sent:
                     await self._sleep(random.uniform(*self.config.reply_gap_s))
+                sent += 1
+                if quote_id:
+                    elements.insert(0, element("quote", {"id": quote_id}))
+                if answers:  # QQ takes each seq of an answered message once
+                    elements.insert(0, element("passive", {"messageId": answers, "seq": sent}))
                 try:
-                    await account.protocol.send_message(channel_id, elements, referrer)
+                    results = await account.protocol.send_message(channel_id, elements, referrer)
                 except Exception as exc:
                     logger.warning("sending to %s channel %s failed: %s",
                                    platform_name, channel_id, exc)
-                    break
-                sent_any = True
+                    return done
+                # satori-python's QQ server counts its answers in there.
+                referrer = next((r.referrer for r in reversed(results or [])
+                                 if getattr(r, "referrer", None)), referrer)
             done += 1
         return done
 
@@ -706,7 +869,8 @@ class SatoriBridge:
                            "by this connector", delivery.get("delivery_id"))
             return "refused", 0
         is_group = handle["type"] == "group"
-        if self.admit(handle["platform"], is_group=is_group, channel_id=handle["channel_id"],
+        if self.admit(handle["platform"], is_group=is_group,
+                      channel_id=handle.get("topic") or handle["channel_id"],
                       guild_id=handle.get("guild_id", ""),
                       user_id=handle.get("user_id", "")) is None:
             return "refused", 0
@@ -717,7 +881,8 @@ class SatoriBridge:
             return "failed", 0
         items = delivery.get("items") or []
         done = await self.send_items(account, handle["channel_id"], items,
-                                     self.platform_name(handle["platform"]), is_group)
+                                     self.platform_name(handle["platform"]), is_group,
+                                     quote_id=handle.get("quote_id", ""))
         if done == len(items):
             return "sent", done
         return ("partial" if done else "failed"), done
@@ -731,6 +896,29 @@ def _channel_type(channel: Any) -> Optional[int]:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def split_text(text: str) -> list[str]:
+    """Pieces of at most MAX_TEXT characters, cut at a line break or a space
+    when one is near the end."""
+    pieces = []
+    while (limit := _fitting(text)) < len(text):
+        cut = max(text.rfind("\n", 0, limit), text.rfind(" ", 0, limit))
+        if cut < limit // 2:
+            cut = limit
+        pieces.append(text[:cut].rstrip())
+        text = text[cut:].lstrip()
+    return [*pieces, text]
+
+
+def _fitting(text: str) -> int:
+    """How many characters from the start fit one message."""
+    size = 0
+    for index, character in enumerate(text):
+        size += 2 if character in _ESCAPED else 1
+        if size > MAX_TEXT:
+            return index
+    return len(text)
 
 
 def _mention_target(mention_user_id: Any, platform_name: str) -> Optional[str]:
@@ -768,10 +956,43 @@ def redacted_info(base: type) -> type:
     return WebsocketsInfo
 
 
+def steady_network(base: type) -> type:
+    """satori-python's websocket, without three ways it leaves a chat unheard."""
+    class Network(base):
+        async def daemon(self, manager: Any, session: Any) -> None:
+            # Over aiohttp's 4 MB the connection breaks, and the message is lost.
+            roomy = SimpleNamespace(ws_connect=functools.partial(
+                session.ws_connect, max_msg_size=MAX_EVENT_BYTES))
+            # The library gives up for good after eleven minutes without the server.
+            while True:
+                await super().daemon(manager, roomy)
+                if manager.status.exiting:
+                    return
+                logger.warning("no connection to the Satori server; trying again in %.0f s",
+                               RECONNECT_PAUSE_S)
+                try:
+                    await asyncio.wait_for(manager.status.wait_for_sigexit(), RECONNECT_PAUSE_S)
+                except asyncio.TimeoutError:
+                    pass
+
+        async def event_parse_task(self, raw: dict) -> None:
+            # By the spec an event's login names no adapter, and the library
+            # drops an event whose login it cannot match to the last detail.
+            login = raw.get("login")
+            if isinstance(login, dict) and "adapter" not in login:
+                user_id = (login.get("user") or {}).get("id")
+                for account in self.accounts.values():
+                    if (account.platform, account.self_id) == (login.get("platform"), user_id):
+                        login["adapter"] = account.self_info.adapter
+            await super().event_parse_task(raw)
+    return Network
+
+
 async def serve(config: Config) -> None:
     import satori
     from satori.client import App, WebsocketsInfo
     from satori.client.network.websocket import WsNetwork
+    from satori.model import Login, LoginPartial
 
     connector = sdk.Connector(config.personagent_url, config.connector_token,
                               connector_id=config.connector_id, timeout_s=config.timeout_s)
@@ -780,12 +1001,17 @@ async def serve(config: Config) -> None:
         logger.warning("SATORI_TOKEN goes to %s in clear text; use https or a tunnel",
                        config.satori_host)
     safe_info = redacted_info(WebsocketsInfo)
+    # Koishi lists a login without a user until its platform lets it in. The
+    # library asks for the user's id and breaks the connection for every login.
+    LoginPartial.identifier = property(
+        lambda login: Login.identifier.fget(login) if login.user else "")
     # App picks the network by the config's exact class, not a subclass.
-    App.register_config(safe_info, WsNetwork)
+    App.register_config(safe_info, steady_network(WsNetwork))
     app = App(safe_info(**info))
     bridge = SatoriBridge(config, connector, accounts=lambda: list(app.accounts.values()),
                           lib=satori)
     app.register_on(satori.EventType.MESSAGE_CREATED)(bridge.on_message)
+    app.register_on(satori.EventType.INTERACTION_COMMAND)(bridge.on_message)
     stop = asyncio.Event()
     online = asyncio.Event()
 
