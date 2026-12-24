@@ -12,7 +12,7 @@ from typing import Iterable, Optional, Sequence
 
 from .embeddings import text_key
 
-#: Where a row came from, lowest first: a shipped seed, something this
+#: Where a row came from, lowest first: the files in data/, something this
 #: deployment learned for its persona, something learned in this conversation.
 SEED, PERSONA, CONVERSATION = 0, 1, 2
 

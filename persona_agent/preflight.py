@@ -1,8 +1,8 @@
 """Config preflight: say what is wrong before the bot pretends to work.
 
 A misspelled key is otherwise silent: the bot starts cleanly and never
-answers. `.env.example` is the authority on key names, so a key in `.env`
-it does not list is a typo or a removed setting.
+answers. SETTINGS is the authority on key names, so a key in `.env` it does
+not list is a typo or a removed setting.
 
 check_config only reports and never raises; migrate_env_file, behind
 `doctor --fix`, is the one writer.
@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from . import access, channels, endpoints, langs
 from .config_env import (DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL, TZ_OFFSET_RANGE,
                          parse_tz_offset)
-from .home import FROM_ENV_FILE, resource
+from .home import FROM_ENV_FILE
 from .paths import ROOT
 
 logger = logging.getLogger("agent")
@@ -35,9 +35,38 @@ WANTED = {
     "LLM_MODEL": "every chat completion will be sent with model='' and fail",
 }
 
-#: Names a live `.env` may legitimately carry that the template does not.
+#: Every setting the program or a script in tools/ reads. `.env.example` shows
+#: the ones a person decides on, docs/deploy.md all of them.
+SETTINGS = frozenset("""
+    LLM_API_KEY LLM_BASE_URL LLM_MODEL PERSONA_NAME PERSONA_AVATAR AGENT_LANG PERSONA_FILE
+    PERSONA_CARD_FILE PERSONA_TZ_OFFSET_HOURS PERSONA_VERSION ADMIN_IDS ADMIN_NAME
+    ADMIN_RELATIONSHIP ACCESS_GROUPS ACCESS_DM_USERS ACCESS_PAUSED_GROUPS ACCESS_APPROVAL_PLATFORMS
+    CONNECTOR_TOKEN CONNECTOR_MAX_EVENT_AGE_S CONNECTOR_QQ_PLATFORMS CONNECTOR_OUTBOX_ENABLED
+    CONNECTOR_MAX_INFLIGHT PAGE_HOST PAGE_PORT PAGE_PASSWORD PAGE_ALLOWED_HOSTS SERVER_HOST
+    SERVER_PORT DASHBOARD_ENABLED UPDATE_CHECK_ENABLED PERSONAGENT_MIRROR SERVER_MAX_BODY_BYTES
+    SERVER_LOG_FILE AGENT_HOME AGENT_RUNTIME_DIR AGENT_ENABLED LLM_TIMEOUT_S LLM_MAX_RETRIES
+    LLM_DM_MODEL LLM_JUDGE_MODEL LLM_FALLBACK_MODEL LLM_FALLBACK_BASE_URL LLM_FALLBACK_API_KEY
+    LLM_FALLBACK_THINKING LLM_RATE_WINDOW_S LLM_RATE_THRESHOLD LLM_FALLBACK_DURATION_S
+    LLM_RATE_LIMIT_COOLDOWN_S CHAT_ONLY_WHEN_CALLED CHAT_TRIGGER_COUNT CHAT_CONTEXT_MESSAGES
+    CHAT_FOLLOWUP_WINDOW_S MEMORY_FILE MEMORY_MAX_PER_CONVERSATION MEMORY_TIDY_EVERY
+    MEMORY_SHARE_ROOMS MEMORY_CALLS_PER_DAY MEMORY_PROMPT_CHARS MEMORY_EPISODES_MAX
+    MEMORY_KEEP_RECENT MEMORY_LOG_DAYS TAVILY_API_KEY VISION_MODEL VISION_API_KEY VISION_BASE_URL
+    VISION_MAX_IMAGE_BYTES PROACTIVE_ENABLED PROACTIVE_PLATFORMS PROACTIVE_INTERVAL_S
+    PROACTIVE_MIN_SILENCE_S PROACTIVE_COOLDOWN_S PROACTIVE_PROB PROACTIVE_DM_MIN_SILENCE_S
+    PROACTIVE_DM_COOLDOWN_S PROACTIVE_DM_PROB REACT_LEARN_ENABLED REACT_LEARN_ADMIN_ONLY REACT_TTL_S
+    REACT_MAX_PENDING REACT_MODEL REACT_FIX_WINDOW_S REACT_ELICIT_ENABLED REACT_ELICIT_DELAY_S
+    REACT_ELICIT_COOLDOWN_S PROMOTE_AUTO_ENABLED PROMOTE_MIN_EVENTS PROMOTE_MIN_STRONG
+    PROMOTE_MIN_SPEAKERS PROMOTE_EVIDENCE_MAX_AGE_DAYS PROMOTE_REQUIRE_SAME_CONVERSATION
+    PROMOTE_JUDGE_ENABLED PROMOTE_JUDGE_MODEL PROMOTE_JUDGE_INTERVAL_S PROMOTE_JUDGE_BATCH
+    PROMOTE_OBSERVE_MAX_DAYS PROMOTE_MAX_EXAMPLES PROMOTE_MAX_FEEDBACK EMBEDDING_MODEL
+    EMBEDDING_BASE_URL EMBEDDING_API_KEY BENCH_JUDGE_MODEL BENCH_JUDGE_API_KEY BENCH_JUDGE_BASE_URL
+    LEDGER_EVIDENCE_WARN_BYTES LEDGER_CANDIDATES_WARN_BYTES QQ_BOT_ID QQ_ONEBOT_URL
+    QQ_ONEBOT_IMAGE_DIR QQ_ONEBOT_SECRET QQ_ONEBOT_MAX_INFLIGHT
+""".split())
+
+#: Other names a live `.env` may legitimately carry.
 #: Deliberately tiny — every entry is a hole in the typo check.
-TEMPLATE_EXEMPT = frozenset({
+EXEMPT = frozenset({
     # Set by the shell or process manager, not the file.
     "PYTHONUTF8", "PYTHONPATH", "TZ",
     # Proxy settings, which httpx honours from os.environ.
@@ -45,17 +74,15 @@ TEMPLATE_EXEMPT = frozenset({
     "http_proxy", "https_proxy", "no_proxy", "all_proxy",
 })
 
-#: Settings whose only reader was removed; warned about, not refused, so a 1.x
-#: upgrade with an old `.env` still passes.
-DROPPED = {
-    "LAB_MODEL": "tools/prompt_lab.py, its only reader, was removed",
-    "PROMPT_LAB_MODEL": "tools/prompt_lab.py, its only reader, was removed",
-    "REVIEWER_MODEL": "tools/auto_reviewer.py, its only reader, was removed",
-    "ANTHROPIC_API_KEY": "tools/evolution_benchmark.py, its only reader, was removed",
-    "ANTHROPIC_BASE_URL": "tools/evolution_benchmark.py, its only reader, was removed",
-    "BENCH_EVAL_DELAY_S": "tools/evolution_benchmark.py, its only reader, was removed",
-    "BENCH_EVAL_DELAY": "tools/evolution_benchmark.py, its only reader, was removed",
-}
+#: Settings whose only reader was removed. A home from an earlier version still
+#: carries them, and nothing depends on the lines going.
+DROPPED = frozenset({
+    "LAB_MODEL", "PROMPT_LAB_MODEL", "REVIEWER_MODEL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL",
+    "BENCH_EVAL_DELAY_S", "BENCH_EVAL_DELAY",
+    "CHAT_API_ENABLED", "CHAT_API_KEY", "CODING_REACT_COOLDOWN_S",
+    "EVAL_ENABLE", "EVAL_ENABLED", "EVAL_MODEL", "EVAL_FILE", "EVOLVE_AUTO", "EVOLVE_AUTO_ENABLED",
+    "EVOLVE_INTERVAL_HOURS", "EVOLVE_THRESHOLD", "EVOLVE_BATCH", "EVOLVE_MODEL",
+})
 
 #: Every setting name retired in 1.0 -> its replacement. None is read: a start
 #: with one is refused, and `doctor --fix` renames them.
@@ -111,8 +138,6 @@ RENAMED = {
     "PROMOTE_AUTO": "PROMOTE_AUTO_ENABLED",
     "EXAMPLES_MAX_AUTO": "PROMOTE_MAX_EXAMPLES",
     "FEEDBACK_MAX_AUTO": "PROMOTE_MAX_FEEDBACK",
-    "EVOLVE_AUTO": "EVOLVE_AUTO_ENABLED",
-    "EVAL_ENABLE": "EVAL_ENABLED",
     "AGENT_EVIDENCE_WARN_BYTES": "LEDGER_EVIDENCE_WARN_BYTES",
     "AGENT_CANDIDATE_LEDGER_WARN_BYTES": "LEDGER_CANDIDATES_WARN_BYTES",
     # Older aliases of the same settings.
@@ -143,7 +168,7 @@ def _shown(entries) -> str:
 
 
 def _approved_admins(base: Path) -> frozenset[str]:
-    """Accounts made admin with This is me, which ADMIN_IDS does not list."""
+    """Accounts made admin with This is my account, which ADMIN_IDS does not list."""
     from .approvals import approved_admins, runtime_of
     try:
         return approved_admins(runtime_of(base))
@@ -215,27 +240,6 @@ def _identity_findings(identity: access.Identity) -> list["Finding"]:
     return findings
 
 
-def _chat_api_findings(configured: dict) -> list["Finding"]:
-    """What the OpenAI-compatible API settings will not do as written."""
-    def said(key: str) -> str:
-        return str(configured.get(key) or "").strip()
-    on = said("CHAT_API_ENABLED").lower() in ("1", "true", "yes", "on")
-    key = said("CHAT_API_KEY")
-    host = said("SERVER_HOST") or "127.0.0.1"
-    findings: list[Finding] = []
-    if on and not key and host not in ("127.0.0.1", "localhost", "::1"):
-        findings.append(Finding(
-            "ERROR", "CHAT_API_KEY",
-            f"is blank while CHAT_API_ENABLED is on and SERVER_HOST is {host}, so the service"
-            " will not start. Run `personagent connect api` to create a key"))
-    if key and len(key) < 16:
-        findings.append(Finding(
-            "WARN", "CHAT_API_KEY",
-            "is shorter than 16 characters, which is easy to guess. Run"
-            " `personagent connect api --new-key` for a long random one"))
-    return findings
-
-
 def _page_findings(configured: dict, environ) -> list["Finding"]:
     """Where the page listens and whether a password guards it there, as the page reads them."""
     from . import pageaccess
@@ -259,17 +263,12 @@ class Finding:
         return f"[{self.level:>5}] {shown}: {say(self.detail)}"
 
 
-def _parse(path: Path, *, strip_bom: bool = False) -> dict | None:
+def _parse(path: Path) -> dict | None:
     """Key -> value for one dotenv file, or None when it is absent."""
     if not path.is_file():
         return None
     from dotenv import dotenv_values
-    values = {k: v for k, v in dotenv_values(path).items() if k}
-    # A BOM lands on the first key. Strip it from the template only: the
-    # agent's load_dotenv keeps it on `.env`, so that setting never arrives.
-    if strip_bom:
-        values = {k.lstrip("﻿"): v for k, v in values.items()}
-    return values
+    return {k: v for k, v in dotenv_values(path).items() if k}
 
 
 def check_config(root: Path | None = None, env: dict | None = None) -> list[Finding]:
@@ -279,10 +278,6 @@ def check_config(root: Path | None = None, env: dict | None = None) -> list[Find
     the operator wrote. Retired names are then searched for in os.environ
     too, since a container passes its settings there."""
     base = Path(root) if root is not None else ROOT
-    template = _parse(base / ".env.example", strip_bom=True)
-    if template is None:
-        # A home made by `personagent init` has no template of its own.
-        template = _parse(resource(".env.example"), strip_bom=True)
     configured = _parse(base / ".env") if env is None else dict(env)
     if configured is None:
         configured = {}
@@ -307,43 +302,30 @@ def check_config(root: Path | None = None, env: dict | None = None) -> list[Find
                 "not set in .env or the environment — there is no model "
                 "endpoint to call, so every turn will fail"))
 
-    if template is None:
-        # No authority on key names: say so once instead of accusing every key.
+    for key in sorted(configured.keys() - SETTINGS - EXEMPT - RENAMED.keys() - DROPPED):
         findings.append(Finding(
-            "WARN", ".env.example",
-            "is missing, so misspelled settings cannot be detected. Copy it "
-            "from the repository if you want that check"))
-    else:
-        unknown = sorted(
-            key for key in configured
-            if key not in template and key not in TEMPLATE_EXEMPT
-            and key not in RENAMED and key not in DROPPED)
-        for key in unknown:
-            findings.append(Finding(
-                "ERROR", key,
-                "is not a setting this project reads. A misspelled key is "
-                "silent: the value is ignored and the default is used "
-                "instead. Check it against .env.example"))
+            "ERROR", key,
+            "is not a setting this project reads. A misspelled key is "
+            "silent: the value is ignored and the default is used "
+            "instead. Check it against .env.example and the deployment guide"))
 
     retired = set(configured) | (set(os.environ) if env is None else set())
     for old in sorted(retired & RENAMED.keys()):
         findings.append(Finding(
             "WARN", old,
             f"was renamed to {RENAMED[old]} in 1.0 and is no longer read"))
-    for key in sorted(set(configured) & DROPPED.keys()):
-        if not str(configured.get(key) or "").strip():
-            # An empty line an earlier template wrote: nothing to act on.
-            continue
-        findings.append(Finding(
-            "WARN", key, f"is no longer read ({DROPPED[key]}); delete the line"))
+    dropped = sorted(key for key in set(configured) & DROPPED if str(configured[key] or "").strip())
+    if dropped:
+        findings.append(Finding("INFO", ", ".join(dropped), "no longer read; can be deleted"))
 
     for key, why in WANTED.items():
         if key in configured and not str(configured.get(key) or "").strip():
             findings.append(Finding("WARN", key, f"is empty — {why}"))
 
     # `KEY=   # note` reads as the value "# note", as older templates had it for
-    # REACT_MODEL and EVOLVE_MODEL. Not echoed: the value may be a secret.
-    commented = (k for k, v in configured.items() if str(v or "").lstrip().startswith("#"))
+    # REACT_MODEL. Not echoed: the value may be a secret.
+    commented = (k for k, v in configured.items()
+                 if k not in DROPPED and str(v or "").lstrip().startswith("#"))
     for key in sorted(commented):
         findings.append(Finding(
             "WARN", key,
@@ -479,7 +461,6 @@ def check_config(root: Path | None = None, env: dict | None = None) -> list[Find
                     " without embeddings and this has no effect"))
                 break
 
-    findings.extend(_chat_api_findings(configured))
     findings.extend(_page_findings(configured, os.environ if env is None else {}))
 
     order = {"ERROR": 0, "WARN": 1, "INFO": 2}

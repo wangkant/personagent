@@ -10,15 +10,12 @@ set aside. These commands only show that record, or step in.
     personagent learned list --state promoted # what is in use now
     personagent learned list --all            # everything, in any state
     personagent learned show <id>             # with its evidence and the character's record
-    personagent learned promote <id>          # put an observing item in use now
-    personagent learned reject <id>           # set an observing item aside
     personagent learned rollback <id>         # stop using an item in use
     personagent learned restore <id>          # bring back what the character or the time limit set aside
-    personagent learned supersede <old> <new> # replace a rewrite in use
     personagent learned rebuild               # re-derive the views
 
 Ids may be abbreviated to any unique prefix. A reply has at most one live
-rewrite: `promote` refuses a second one and names the `supersede` to run.
+rewrite: `restore` refuses a second one and names the `rollback` to run first.
 What a person set aside stays set aside.
 
 Every action appends a lifecycle event and re-derives the retrieval views, so
@@ -85,7 +82,7 @@ def _resolve_id(ledger: candidates.CandidateLedger, wanted: str) -> str | None:
         return hits[0]
     if not hits:
         _say(f"No candidate matches {wanted!r}.")
-        _say(f"Run `{_command('list --all')}` to see every candidate and its id.")
+        _say(f"Run `{_command('list --all')}` to see every candidate and its ID.")
     else:
         _say(f"{wanted!r} matches more than one candidate: {', '.join(h[:12] for h in hits[:6])}")
     return None
@@ -102,7 +99,7 @@ def _decide(ledger, log, cand, policy) -> promotion.Decision:
 
 
 def _approved_admins() -> frozenset[str]:
-    """Accounts made admin with This is me, kept apart from ADMIN_IDS."""
+    """Accounts made admin with This is my account, kept apart from ADMIN_IDS."""
     from persona_agent.approvals import approved_admins
     from persona_agent.paths import runtime_dir
     return approved_admins(runtime_dir())
@@ -238,7 +235,7 @@ def _settled(cand: dict, *, objection: bool = True) -> list[str]:
             out.append(f"Set aside by the time limit on {when} "
                        f"(PROMOTE_OBSERVE_MAX_DAYS).")
         else:
-            out.append(f"Set aside by rule on {when}: {reason}")
+            out.append(f"Set aside by rule on {when}: {reason.removeprefix('Discarded by rule: ')}")
     elif state == candidates.STATE_REJECTED and actor:
         out.append(f"Set aside by a person ({actor}) on {when}: {reason}")
         out.append("A person set it aside, and a person's decision stays final.")
@@ -277,15 +274,16 @@ def cmd_list(args, ledger, log, policy) -> int:
         return 0
     states = [_state(c.get("state")) for c in rows]
     wide = max(langs.width(s) for s in [langs.term("state"), *states]) + 1
+    count = max(4, langs.width(langs.term("ev")) + 1)
     print(f"{_pad(langs.term('id'), 14)}{_pad(langs.term('type'), 18)}{_pad(langs.term('state'), wide)}"
-          f"{_pad(langs.term('ev'), 4)}{langs.term('reply -> better')}")
+          f"{_pad(langs.term('ev'), count)}{langs.term('reply -> better')}")
     index = promotion.EvidenceIndex(log.all(), ledger.all())
     for cand, state in zip(rows, states):
         line = _short(cand.get("reply"), 40)
         if cand.get("better"):
             line += "  ->  " + _short(cand.get("better"), 40)
         print(f"{_pad(cand['candidate_id'][:12], 14)}{_pad(str(cand.get('type') or '?'), 18)}"
-              f"{_pad(state, wide)}{_pad(str(len(cand.get('evidence') or [])), 4)}{line}")
+              f"{_pad(state, wide)}{_pad(str(len(cand.get('evidence') or [])), count)}{line}")
         if cand.get("state") == candidates.STATE_PROPOSED:
             notes = _standing(index, cand, _decide(ledger, log, cand, policy), policy)
         else:
@@ -426,40 +424,17 @@ def _rebuild(paths: dict, ledger) -> None:
          f"Pairs in {paths['feedback_view'].name}: {n_fb}.")
 
 
-def cmd_transition(args, ledger, log, policy, paths, action: str) -> int:
+def cmd_rollback(args, ledger, log, policy, paths) -> int:
     cid = _resolve_id(ledger, args.candidate_id)
     if cid is None:
         return 1
     now = datetime.now().isoformat(timespec="seconds")
-    reason = args.reason or f"{action} by operator"
-    fn = {"promote": ledger.promote, "reject": ledger.reject,
-          "rollback": ledger.rollback}[action]
-    cand = ledger.get(cid)
-    before = cand.get("state")
-    rivals = (promotion.active_rivals(cand, ledger.all(), policy=policy)
-              if action == "promote" else [])
-    if rivals:
-        rival = rivals[0]["candidate_id"]
-        _say(f"Refused: {rival[:12]} already rewrites this reply, as "
-             f"{_short(rivals[0].get('better'), 50)!r}. A reply keeps one rewrite; to replace it, run:")
-        print(f"  {_command(f'supersede {rival[:12]} {cid[:12]}')}")
-        return 1
-    if not fn(cid, ts=now, actor=args.actor, reason=reason):
+    before = ledger.get(cid).get("state")
+    if not ledger.rollback(cid, ts=now, actor=args.actor, reason=args.reason or "rollback by operator"):
         state = STATES.get(str(before or ""), str(before or "?"))
-        _say({"promote": f"Refused: this candidate cannot be put in use. Its state: {state}.",
-              "reject": f"Refused: this candidate cannot be set aside. Its state: {state}.",
-              "rollback": f"Refused: this candidate cannot be taken out of use. Its state: {state}."
-              }[action])
+        _say(f"Refused: this candidate cannot be taken out of use. Its state: {state}.")
         return 1
     print(_moved(cid, before, ledger.get(cid).get("state")))
-    if action == "promote":
-        # Drafts of the complaint this pair answers have nothing left for them.
-        for other in promotion.answered_drafts(ledger.get(cid), ledger.all(),
-                                               policy=policy):
-            if ledger.reject(other, ts=now, actor=args.actor,
-                             reason=f"answered by {cid}"):
-                print(_moved(other, candidates.STATE_PROPOSED, candidates.STATE_REJECTED)
-                      + " " + langs.term(f"(answered by {cid[:12]})"))
     _rebuild(paths, ledger)
     return 0
 
@@ -490,7 +465,7 @@ def cmd_restore(args, ledger, log, policy, paths) -> int:
         rival = rivals[0]["candidate_id"]
         _say(f"Refused: {rival[:12]} already rewrites this reply, as "
              f"{_short(rivals[0].get('better'), 50)!r}. A reply keeps one rewrite; to replace it, run:")
-        print(f"  {_command(f'supersede {rival[:12]} {cid[:12]}')}")
+        print(f"  {_command('rollback ' + rival[:12])}\n  {_command('restore ' + cid[:12])}")
         return 1
     now = datetime.now().isoformat(timespec="seconds")
     if not ledger.restore(cid, ts=now, actor=args.actor,
@@ -507,22 +482,6 @@ def cmd_restore(args, ledger, log, policy, paths) -> int:
     return 0
 
 
-def cmd_supersede(args, ledger, log, policy, paths) -> int:
-    old = _resolve_id(ledger, args.old_id)
-    new = _resolve_id(ledger, args.new_id)
-    if old is None or new is None:
-        return 1
-    now = datetime.now().isoformat(timespec="seconds")
-    if not ledger.supersede(old, new, ts=now, actor=args.actor,
-                            reason=args.reason or "superseded by operator"):
-        _say(f"Refused: {old[:12]} is {ledger.get(old).get('state')} and "
-             f"{new[:12]} is {ledger.get(new).get('state')}.")
-        return 1
-    _say(f"{old[:12]} was superseded, and {new[:12]} was promoted.")
-    _rebuild(paths, ledger)
-    return 0
-
-
 def cmd_rebuild(args, ledger, log, policy, paths) -> int:
     _rebuild(paths, ledger)
     _say(f"Active candidates: {len(ledger.active())} of {len(ledger.all())} in {paths['ledger'].name}.")
@@ -534,7 +493,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     # How this install spells the command, for the hints it prints.
     p.set_defaults(prog=p.prog)
     p.add_argument("--lang", default=AGENT_LANG,
-                   help=langs.term("language pool to operate on (default AGENT_LANG)"))
+                   help=langs.term("language whose learning is shown and changed (default AGENT_LANG)"))
     p.add_argument("--actor", default="admin",
                    help=langs.term("recorded as the actor on lifecycle events"))
     sub = p.add_subparsers(dest="cmd")
@@ -556,18 +515,11 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     show = sub.add_parser("show", help=langs.term("one candidate with its evidence"))
     show.add_argument("candidate_id", help=id_help)
 
-    for name, helptext in (("promote", "put an observing item in use now"),
-                           ("reject", "set an observing item aside"),
-                           ("rollback", "stop using an item in use"),
+    for name, helptext in (("rollback", "stop using an item in use"),
                            ("restore", "bring back an item the character or the time limit set aside")):
         sp = sub.add_parser(name, help=langs.term(helptext))
         sp.add_argument("candidate_id", help=id_help)
         sp.add_argument("--reason", default="", help=reason_help)
-
-    sup = sub.add_parser("supersede", help=langs.term("replace one candidate with another"))
-    sup.add_argument("old_id")
-    sup.add_argument("new_id")
-    sup.add_argument("--reason", default="", help=reason_help)
 
     sub.add_parser("rebuild", help=langs.term("rewrite the files the running agent reads from the "
                                               "learning record, after it was changed by hand"))
@@ -601,12 +553,10 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
         return cmd_list(args, ledger, log, policy)
     if args.cmd == "show":
         return cmd_show(args, ledger, log, policy)
-    if args.cmd in ("promote", "reject", "rollback"):
-        return cmd_transition(args, ledger, log, policy, paths, args.cmd)
+    if args.cmd == "rollback":
+        return cmd_rollback(args, ledger, log, policy, paths)
     if args.cmd == "restore":
         return cmd_restore(args, ledger, log, policy, paths)
-    if args.cmd == "supersede":
-        return cmd_supersede(args, ledger, log, policy, paths)
     return cmd_rebuild(args, ledger, log, policy, paths)
 
 

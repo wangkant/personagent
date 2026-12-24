@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 from .embeddings import text_key
-from .storage import atomic_write_text
+from .storage import shorten
 from .textproc import _focus_tokens
 
 logger = logging.getLogger("agent")
@@ -120,7 +120,7 @@ def load_core_file(path: Path) -> dict:
 
 
 def save_json(path: Path, obj) -> None:
-    atomic_write_text(path, json.dumps(obj, ensure_ascii=False, indent=2))
+    shorten(path, json.dumps(obj, ensure_ascii=False, indent=2))
 
 
 def daily_backup(path: Path, state) -> bool:

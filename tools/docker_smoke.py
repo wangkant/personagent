@@ -72,7 +72,7 @@ def wait_healthy(seconds: float = 150) -> None:
 
 def sign_in_checks(password: str) -> None:
     status, _, page = request("/")
-    expect("another device gets the sign-in page", status == 200 and 'id="signin-form"' in page, page[:200])
+    expect("another device gets the sign-in page", status == 200 and "/assets/js/signin.js" in page, page[:200])
     status, _, _ = request("/api/state", session=True)
     expect("no API without signing in", status == 401, str(status))
     status, _, said = request("/auth/signin", {"password": password + "x"})
@@ -87,7 +87,7 @@ def sign_in_checks(password: str) -> None:
     expect("and reaches /api/state", status == 200 and state.get("remote") is True and state.get("container") is True,
            f"{status} {said[:200]}")
     status, _, page = request("/", cookie=cookie)
-    expect("the page itself after signing in", status == 200 and "/assets/welcome.js" in page)
+    expect("the page itself after signing in", status == 200 and "/assets/js/app.js" in page)
 
 
 def main() -> int:

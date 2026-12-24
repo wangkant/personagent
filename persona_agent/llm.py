@@ -15,8 +15,8 @@ from urllib.parse import urlsplit
 import httpx
 
 from .access import ADMIN_MODE
-from .endpoints import (adapt_rejected_payload, chat_completions_url, endpoint_for,
-                        is_loopback, model_problem)
+from .endpoints import (adapt_rejected_payload, chat_completions_url, check_holds, endpoint_for,
+                        is_loopback, model_problem, note_check)
 from .usage import USAGE_FILE, UsageBook
 from .textproc import (
     _as_protocol_object,
@@ -717,6 +717,8 @@ class ModelCalls:
                     if ((kind == "transient" or isinstance(e, UnreadableAnswer))
                             and cur_model == self.model):
                         self.__dict__["model_unreachable"] = True
+                    if kind == "fatal_auth" or self.__dict__.get("model_unreachable"):
+                        self._note_check(cur_model, False)
                     # A 429's body says which limit it was; httpx's message does not.
                     logger.warning("[Agent] LLM call failed (model=%s, %s): %s %s",
                                    cur_model, kind, e,
@@ -843,7 +845,8 @@ class ModelCalls:
         return text
 
     async def probe_models(self) -> None:
-        """Lightweight probe at startup to confirm what each endpoint actually returns."""
+        """Lightweight probe at startup to confirm what each endpoint actually
+        returns; one that passed within a day is not repeated."""
         if not self.enabled:
             return
         gate = self.llm_judge_model
@@ -859,6 +862,8 @@ class ModelCalls:
             probes.append(("fallback", self.llm_fallback_model))
         for label, model in probes:
             url, key = self._endpoint_for(model)
+            if check_holds(self.memory_file.parent, url, key, model):
+                continue
             payload = {"model": model,
                        "messages": [{"role": "user", "content": "hi"}],
                        "max_tokens": 1}
@@ -873,6 +878,7 @@ class ModelCalls:
                 actual = r.json().get("model", "?")
                 logger.info("[Agent] %s model probe OK: configured=%s actual=%s",
                             label, model, actual)
+                self._note_check(model, True)
             except Exception as e:
                 if self._classify_api_error(e) == "fatal_auth":
                     self._report_fatal(e, model)
@@ -881,6 +887,9 @@ class ModelCalls:
                 if label == "group":
                     self.__dict__["model_unreachable"] = True
         await self._probe_embeddings()
+
+    def _note_check(self, model: str, passed: bool) -> None:
+        note_check(self.memory_file.parent, *self._endpoint_for(model), model, passed)
 
     async def _probe_embeddings(self) -> None:
         """Say at startup whether a configured embedding endpoint answers, and

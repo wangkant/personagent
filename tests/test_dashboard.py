@@ -1,4 +1,4 @@
-"""The Activity API: who may call it, what it returns, what it may change.
+"""The API of the page: who may call it, what it returns, what it may change.
 
 Run from the repo root:
 
@@ -6,23 +6,21 @@ Run from the repo root:
 """
 from __future__ import annotations
 
-import asyncio
 import os
 import time
 import warnings
 from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
 
-from persona_agent import (candidates, dashboard, decision_log, evidence, memstate,
-                           promotion, welcome)
+from persona_agent import candidates, dashboard, decision_log, evidence
 from persona_agent import server
 from persona_agent.agent import Agent
 from persona_agent.paths import runtime_dir
 from persona_agent.textproc import TextProcessing
+from persona_agent.turns import _TurnGate
 
 from helpers import CLOSED_ONEBOT_URL, check, isolated_agent
 
@@ -31,8 +29,8 @@ with warnings.catch_warnings():
     from fastapi.testclient import TestClient
 
 LOCAL = "http://127.0.0.1:8080"
-PROBE = "/api/dashboard/conversations"
-API = (PROBE, "/api/dashboard/conversation?id=telegram:c1")
+PROBE = "/api/dashboard/memory/list"
+API = (PROBE, "/api/dashboard/memory/overview")
 WRITE = {"content-type": "application/json", "x-personagent-dashboard": "1"}
 SECRET_KEY = "sk-live-SECRET-0123456789abcdef"
 SECRET_TOKEN = "connector-SECRET-token-987654"
@@ -166,10 +164,15 @@ def test_every_request_needs_the_token_however_local_it_looks(live) -> None:
 
 
 def test_the_model_route_says_what_the_agent_already_knows(live) -> None:
-    check("nothing known: reachable", client().get("/api/dashboard/model").json() == {"model_unreachable": False})
+    check("nothing known: reachable, and it answers nobody",
+          client().get("/api/dashboard/now").json() == {"model_unreachable": False, "answering": []})
     live.__dict__["model_unreachable"] = True
-    check("a failed probe shows", client().get("/api/dashboard/model").json() == {"model_unreachable": True})
-    check("only with the token", client(signed_in=False).get("/api/dashboard/model").status_code in (401, 403))
+    live._pending_outbound["telegram:c1"] = gate = _TurnGate()
+    gate.busy = True
+    live._pending_outbound["telegram:c2"] = _TurnGate()
+    check("a failed probe shows, and the chat it is writing in",
+          client().get("/api/dashboard/now").json() == {"model_unreachable": True, "answering": ["telegram:c1"]})
+    check("only with the token", client(signed_in=False).get("/api/dashboard/now").status_code in (401, 403))
 
 
 def test_the_root_only_points_at_the_local_page(live) -> None:
@@ -179,8 +182,8 @@ def test_the_root_only_points_at_the_local_page(live) -> None:
     check("root: answered without the token", page.status_code == 200, page.text)
     check("root: plain text, in both languages",
           page.headers["content-type"].startswith("text/plain")
-          and "Activity" in page.text and "learned`" in page.text
-          and "本地页面" in page.text, page.text)
+          and "open its page" in page.text and "learned`" in page.text
+          and "打开页面" in page.text, page.text)
     check("root: hardened", page.headers.get("x-content-type-options") == "nosniff")
     check("root: holds no token", DASH_TOKEN not in page.text)
     link = c.get("/", params={"token": DASH_TOKEN})
@@ -211,7 +214,8 @@ def test_the_token_file_is_made_once_and_kept(tmp, monkeypatch) -> None:
 
 def test_state_changes_need_the_header_and_the_same_origin(live) -> None:
     cid = seed_candidate(live, seed_event(live))
-    url = f"/api/dashboard/candidates/{cid}/promote"
+    live.candidate_ledger.promote(cid, ts=now_iso(), actor="auto", reason="agreed")
+    url = f"/api/dashboard/candidates/{cid}/rollback"
     c = client()
     refused = {
         "no custom header": c.post(url, json={}),
@@ -228,7 +232,7 @@ def test_state_changes_need_the_header_and_the_same_origin(live) -> None:
               repr((r.status_code, r.text)))
     check("write: GET cannot change anything", c.get(url).status_code == 405)
     check("write: nothing reached the ledger",
-          live.candidate_ledger.get(cid)["state"] == candidates.STATE_PROPOSED)
+          live.candidate_ledger.get(cid)["state"] == candidates.STATE_PROMOTED)
     same = c.post(url, json={}, headers={**WRITE, "origin": LOCAL})
     check("write: the service's own origin is accepted", same.status_code == 200, same.text)
 
@@ -237,8 +241,7 @@ def test_forgetting_a_note_follows_the_same_rules(live) -> None:
     live.memories["telegram:c1"] = [{"text": "likes tea", "time": time.time()}]
     c = client()
     url = "/api/dashboard/memory/forget"
-    note = c.get("/api/dashboard/conversation",
-                 params={"id": "telegram:c1"}).json()["memories"][0]
+    note = c.get(PROBE).json()["chats"][0]["facts"][0]
     body = {"conv": note["conv"], "kind": "note", "id": note["id"]}
     refused = {
         "a caller without the token": client(signed_in=False).post(url, json=body, headers=WRITE),
@@ -276,38 +279,6 @@ def _remember(agent: Agent, conv: str = "telegram:c1") -> dict:
             "thread": store.thread(conv)["id"]}
 
 
-def test_the_chat_payload_carries_every_kind_of_memory(live) -> None:
-    ids = _remember(live)
-    live.memory_tidy_every = 8
-    memstate.CallBudget(live.memory_state).record_call("telegram:c1", time.time())
-    old = live.memory_trash.put("telegram:c1", "core", {"text": "Be terse."}, "rewritten", "reply")
-    detail = client().get("/api/dashboard/conversation", params={"id": "telegram:c1"}).json()
-    note = detail["memories"][0]
-    check("the fact: its id, who said it, when first noted and last used",
-          note["id"] == ids["note"] and note["said_by_name"] == "Alex" and note["about"] == "Sam"
-          and note["born"] < note["time"] and note["used"] > 0, repr(note))
-    check("the event, with its times and people",
-          [(e["id"], e["names"]) for e in detail["episodes"]] == [(ids["episode"], ["Sam", "Alex"])]
-          and detail["episodes"][0]["t0"] < detail["episodes"][0]["t1"], repr(detail["episodes"]))
-    check("the summary, with the stretch it covers",
-          detail["thread"]["id"] == ids["thread"] and detail["thread"]["from_t"] < detail["thread"]["to_t"],
-          repr(detail["thread"]))
-    check("the earlier always-present note can be brought back",
-          [(r["tid"], r["kind"], r["why"], r["text"]) for r in detail["removed"]]
-          == [(old, "core", "rewritten", "Be terse.")] and detail["removed"][0]["until"] > time.time(),
-          repr(detail["removed"]))
-    check("consolidation status while it is on",
-          detail["memory_status"] == {"calls_today": 1, "cap": 40, "paused_until": 0.0, "next_at": 0.0},
-          repr(detail["memory_status"]))
-    memstate.CallBudget(live.memory_state).failed("telegram:c1", time.time(), "TimeoutError")
-    backing_off = client().get("/api/dashboard/conversation", params={"id": "telegram:c1"}).json()
-    check("after a failed call the status says when it tries again",
-          backing_off["memory_status"]["next_at"] > time.time(), repr(backing_off["memory_status"]))
-    live.memory_tidy_every = 0
-    off = client().get("/api/dashboard/conversation", params={"id": "telegram:c1"}).json()
-    check("no status line while consolidation is off", off["memory_status"] is None)
-
-
 def _logged(agent: Agent, conv: str = "telegram:c1") -> dict:
     """A chat whose log keeps three lines, a fact citing two of them and an event citing one."""
     now = time.time()
@@ -325,24 +296,6 @@ def _logged(agent: Agent, conv: str = "telegram:c1") -> dict:
     agent._save_episodes()
     facts = agent.memories[conv]
     return {"fact": facts[-2]["id"], "plain": facts[-1]["id"], "event": event["id"]}
-
-
-def test_the_chat_payload_says_what_is_checked_and_what_the_log_keeps(live) -> None:
-    ids = _logged(live)
-    detail = client().get("/api/dashboard/conversation", params={"id": "telegram:c1"}).json()
-    notes = {n["id"]: n for n in detail["memories"]}
-    check("a checked fact carries its lines and when it was checked",
-          notes[ids["fact"]]["refs"] == [1, 2] and notes[ids["fact"]]["checked"] > 0, repr(notes))
-    check("a fact without evidence is unchecked",
-          notes[ids["plain"]]["refs"] == [] and notes[ids["plain"]]["checked"] == 0.0, repr(notes))
-    check("an event carries its lines", detail["episodes"][0]["refs"] == [3], repr(detail["episodes"]))
-    log = detail["log"]
-    check("the log: on, its days, its lines and the oldest line's time",
-          (log["on"], log["days"], log["lines"]) == (True, 30, 3) and log["first_at"] > 0
-          and "last_at" not in log, repr(log))
-    live.settings.memory_log_days = 0
-    off = client().get("/api/dashboard/conversation", params={"id": "telegram:c1"}).json()["log"]
-    check("with MEMORY_LOG_DAYS=0 the log says it is off", off["on"] is False and off["days"] == 0, repr(off))
 
 
 def test_the_evidence_route_answers_an_items_logged_lines(live) -> None:
@@ -495,51 +448,24 @@ def test_the_memory_list_is_what_the_terminal_reads(live) -> None:
           == {"chats": [], "removed": []})
 
 
-def test_a_replaced_page_chat_is_listed_while_it_remembers(live, tmp, monkeypatch) -> None:
-    runtime = tmp / "runtime"
-    runtime.mkdir(parents=True, exist_ok=True)
-    (runtime / "page.owner").write_text("b" * 32, encoding="utf-8")
-    monkeypatch.setattr(dashboard, "runtime_dir", lambda: runtime)
-    old = "private:browser:" + "a" * 32
-    live.episode_store.add(old, {"text": "We set up the character together", "t0": time.time(),
-                                 "t1": time.time(), "who": ["browser:" + "a" * 32]})
-    live.last_dm_activity_at["browser:" + "a" * 32] = time.time()
-    listed = [c["id"] for c in client().get(PROBE).json()["conversations"]]
-    check("an old page chat with an event is listed", old in listed, repr(listed))
-    live.episode_store.drop_conv(old)
-    listed = [c["id"] for c in client().get(PROBE).json()["conversations"]]
-    check("once it remembers nothing it is not", old not in listed, repr(listed))
-
-
 # --------------------------------------------------------------- actions ----
 
-def test_promote_and_roll_back_round_trip_through_the_ledger_and_views(live) -> None:
+def test_a_roll_back_goes_through_the_ledger_and_views(live) -> None:
     ev = seed_event(live)
     cid = seed_candidate(live, ev)
     c = client()
-
-    r = c.post(f"/api/dashboard/candidates/{cid}/promote", json={}, headers=WRITE)
-    check("promote: accepted", r.status_code == 200, r.text)
-    check("promote: reported", r.json() == {"ok": True, "id": cid, "before": "proposed",
-                                            "after": "promoted", "views_rebuilt": True}, r.text)
-    cand = live.candidate_ledger.get(cid)
-    check("promote: the ledger says promoted", cand["state"] == candidates.STATE_PROMOTED)
-    check("promote: recorded as the dashboard",
-          cand["history"][-1]["actor"] == "dashboard", repr(cand["history"]))
-    replay = candidates.CandidateLedger(live.candidate_ledger_file).get(cid)
-    check("promote: a cold replay agrees", replay["state"] == candidates.STATE_PROMOTED)
+    for action in ("promote", "reject", "replace"):
+        gone = c.post(f"/api/dashboard/candidates/{cid}/{action}", json={}, headers=WRITE)
+        check(f"{action}: not a person's to do", gone.status_code == 404, gone.text)
+    live.candidate_ledger.promote(cid, ts=now_iso(), actor="dashboard", reason="local page")
+    live._rebuild_promoted_views()
     live._reload_views_if_stale()
-    check("promote: the running agent's view carries it",
+    check("in use: the running agent's view carries it",
           [row.get("candidate_id") for row in live._view_pairs_cache] == [cid])
-    learned = c.get("/api/dashboard/conversation",
-                    params={"id": "telegram:c1"}).json()["learned"]
-    check("promote: listed as learned, with who asked for it and its way back",
-          [(v["id"], v["actions"], v["evidence"], v["by"]) for v in learned]
-          == [(cid, ["rollback"], [{"speaker": "Alex"}], {"by": "person", "why": ""})], repr(learned))
-
     r = c.post(f"/api/dashboard/candidates/{cid}/rollback",
                json={"reason": "too pushy"}, headers=WRITE)
-    check("rollback: accepted", r.status_code == 200 and r.json()["after"] == "rolled_back", r.text)
+    check("rollback: accepted and reported", r.json() == {
+        "ok": True, "id": cid, "before": "promoted", "after": "rolled_back", "views_rebuilt": True}, r.text)
     cand = live.candidate_ledger.get(cid)
     check("rollback: reason kept", cand["history"][-1]["reason"] == "too pushy")
     live._reload_views_if_stale()
@@ -550,112 +476,13 @@ def test_promote_and_roll_back_round_trip_through_the_ledger_and_views(live) -> 
     again = c.post(f"/api/dashboard/candidates/{cid}/rollback", json={}, headers=WRITE)
     check("rollback: an illegal transition is a 409",
           again.status_code == 409 and again.json()["code"] == "illegal_transition", again.text)
-    back = c.post(f"/api/dashboard/candidates/{cid}/promote", json={}, headers=WRITE)
-    check("a person's undo is not brought back by promote",
+    back = c.post(f"/api/dashboard/candidates/{cid}/restore", json={}, headers=WRITE)
+    check("a person's undo is final",
           back.status_code == 409 and live.candidate_ledger.get(cid)["state"] == "rolled_back", back.text)
-    missing = c.post("/api/dashboard/candidates/feedfacefeedface/promote", json={}, headers=WRITE)
+    missing = c.post("/api/dashboard/candidates/feedfacefeedface/rollback", json={}, headers=WRITE)
     check("unknown candidate: 404", missing.status_code == 404, missing.text)
     unknown = c.post(f"/api/dashboard/candidates/{cid}/delete", json={}, headers=WRITE)
     check("unknown action: 404", unknown.status_code == 404, unknown.text)
-
-    detail = c.get("/api/dashboard/conversation", params={"id": "telegram:c1"}).json()
-    check("detail: a rolled-back candidate is no longer listed",
-          detail["observing"] == [] and detail["learned"] == [], repr(detail))
-
-
-def test_an_observed_proposal_carries_what_the_page_shows(live) -> None:
-    ev = seed_event(live)
-    pair = seed_candidate(live, ev)
-    positive = seed_event(live, reply="ugh, that sounds rough",
-                          reaction_type="positive", text="haha thanks")
-    example = seed_candidate(live, positive, ctype=candidates.TYPE_EXAMPLE)
-    detail = client().get("/api/dashboard/conversation",
-                          params={"id": "telegram:c1"}).json()
-    by_id = {c["id"]: c for c in detail["observing"]}
-    check("observing: both proposals listed", set(by_id) == {pair, example}, repr(list(by_id)))
-    view = by_id[pair]
-    check("observing: the reply, its rewrite and who asked for it",
-          view["type"] == candidates.TYPE_PAIR and view["reply"] == ev["reply"]
-          and view["better"] == "ugh, that sounds rough" and view["created"] > 0
-          and view["evidence"] == [{"speaker": "Alex"}], repr(view))
-    check("observing: a person's optional actions", view["actions"] == ["promote", "reject"])
-    check("observing: where it stands, from the policy's own decision",
-          view["standing"]["stage"] == "reactions" and view["standing"]["missing"] == "strong"
-          and (view["standing"]["strong"], view["standing"]["needStrong"]) == (0, 1)
-          and set(view["standing"]) == set(dashboard.STANDING_SENT)
-          and view["by"] is None, repr(view["standing"]))
-    check("observing: an example has no rewrite",
-          by_id[example]["type"] == candidates.TYPE_EXAMPLE
-          and by_id[example]["better"] == "", repr(by_id[example]))
-
-
-class _Seen(dict):
-    """A payload object that notes which of its keys a reader asks for."""
-
-    def __init__(self, data: dict) -> None:
-        super().__init__({key: _seen(value) for key, value in data.items()})
-        self.asked: set[str] = set()
-
-    def get(self, key, default=None):
-        self.asked.add(key)
-        return super().get(key, default)
-
-
-def _seen(value):
-    if isinstance(value, dict):
-        return _Seen(value)
-    return [_seen(v) for v in value] if isinstance(value, list) else value
-
-
-def _mismatch(value, where: str = "") -> list[str]:
-    """Keys the reader never asked for (-), or asked for and did not get (+)."""
-    if isinstance(value, list):
-        return sorted({m for v in value for m in _mismatch(v, where)})
-    if not isinstance(value, _Seen):
-        return []
-    out = [f"-{where}{key}" for key in value.keys() - value.asked]
-    out += [f"+{where}{key}" for key in value.asked - value.keys()]
-    for key, inner in value.items():
-        out += _mismatch(inner, f"{where}{key}.")
-    return sorted(out)
-
-
-def test_the_api_sends_what_the_local_page_reads_and_nothing_else(live) -> None:
-    kept = seed_candidate(live, seed_event(live))
-    live.candidate_ledger.promote(kept, ts=now_iso(), actor="auto", reason="seed")
-    seed_candidate(live, seed_event(live, reply="lol nice", reaction_type="positive",
-                                    text="haha"), ctype=candidates.TYPE_EXAMPLE)
-    live.memories["telegram:c1"] = [{"text": "likes tea", "time": time.time()}]
-    decision_log.record("telegram:c1", "called", True, "addressed", "count me in",
-                        answered="Nova?", sender="Sam")
-    c = client()
-    chat = _seen(c.get("/api/dashboard/conversation", params={"id": "telegram:c1"}).json())
-    shown = welcome._activity_chat(chat)
-    check("chat: a proposal, a kept change, a note and a decision were sent",
-          all(shown[part] for part in ("observing", "learned", "notes", "recent")), repr(shown))
-    check("chat: nothing observed offers a decision, and nothing is called review",
-          shown["observing"][0]["actions"] == [] and "review" not in shown, repr(shown))
-    check("chat: who asked for a change reaches the page",
-          shown["learned"][0]["from"] == ["Alex"], repr(shown["learned"]))
-    check("chat: every field sent is one the page reads", _mismatch(chat) == [],
-          repr(_mismatch(chat)))
-
-    listing = _seen(c.get(PROBE).json())
-
-    async def served(method, path, **kwargs):
-        return listing
-
-    listed = asyncio.run(welcome.Workspace.activity(SimpleNamespace(
-        _activity_call=served, _page_key=lambda: "private:browser:now")))
-    check("list: the chat is there, with its counts",
-          [(row["id"], row["observing"], row["learned"], row["notes"]) for row in listed["chats"]]
-          == [("telegram:c1", 1, 1, 1)], repr(listed))
-    check("list: when something last came into use here", listed["chats"][0]["latest"] > 0)
-    check("list: a chat on an app is not the page's current chat",
-          listed["chats"][0]["current"] is False)
-    rows = listing["conversations"]
-    check("list: every field sent is one the page reads", _mismatch(rows) == [],
-          repr(_mismatch(rows)))
 
 
 # ------------------------------------------------------- data and secrets ----
@@ -675,9 +502,8 @@ def test_no_secret_reaches_any_response(live, monkeypatch) -> None:
     blob = "\n".join(bodies)
     for secret in (SECRET_KEY, SECRET_TOKEN, "tvly-SECRET-55555555"):
         check(f"secrets: {secret[:10]}... never sent", secret not in blob)
-    detail = c.get("/api/dashboard/conversation", params={"id": "telegram:c1"}).json()
-    check("secrets: masked where they were quoted",
-          detail["memories"][0]["text"] == "the key is ***", repr(detail["memories"]))
+    facts = c.get(PROBE).json()["chats"][0]["facts"]
+    check("secrets: masked where they were quoted", facts[0]["text"] == "the key is ***", repr(facts))
 
 
 # ---------------------------------------------------- one active rewrite ----
@@ -690,75 +516,6 @@ def _pair(live, better: str, *, state: str = candidates.STATE_PROPOSED,
     if state == candidates.STATE_PROMOTED:
         live.candidate_ledger.promote(cid, ts=now_iso(), actor="auto", reason="seed")
     return cid
-
-
-def test_promote_never_leaves_one_reply_two_active_rewrites(live) -> None:
-    other = _pair(live, "want me to look at it?", speaker="u2")
-    c = client()
-
-    def offered() -> list[str]:
-        detail = c.get("/api/dashboard/conversation", params={"id": "telegram:c1"}).json()
-        return {cand["id"]: cand for cand in detail["observing"]}[other]["actions"]
-
-    check("with no rewrite in use, the page offers Promote",
-          offered() == ["promote", "reject"], repr(offered()))
-    active = _pair(live, "ugh, that sounds rough", state=candidates.STATE_PROMOTED)
-    check("the page offers Replace, not Promote",
-          offered() == ["replace", "reject"], repr(offered()))
-
-    r = c.post(f"/api/dashboard/candidates/{other}/promote", json={}, headers=WRITE)
-    check("promote: refused while the other is in use",
-          r.status_code == 409 and r.json()["code"] == "active_rival"
-          and r.json()["rivals"] == [active], r.text)
-    ledger = live.candidate_ledger
-    check("promote: nothing changed",
-          ledger.get(other)["state"] == candidates.STATE_PROPOSED
-          and ledger.get(active)["state"] == candidates.STATE_PROMOTED)
-
-    r = c.post(f"/api/dashboard/candidates/{other}/replace", json={}, headers=WRITE)
-    check("replace: accepted", r.status_code == 200 and r.json()["after"] == "promoted", r.text)
-    check("replace: the old one is superseded by the new",
-          ledger.get(active)["state"] == candidates.STATE_SUPERSEDED
-          and ledger.get(active)["superseded_by"] == other)
-    live._reload_views_if_stale()
-    check("replace: one rewrite of the reply in the view",
-          [row.get("candidate_id") for row in live._view_pairs_cache] == [other],
-          repr(live._view_pairs_cache))
-
-    r = c.post(f"/api/dashboard/candidates/{other}/rollback", json={}, headers=WRITE)
-    check("rollback: accepted", r.status_code == 200, r.text)
-
-
-def test_a_dashboard_promote_retires_the_drafts_it_answered(live) -> None:
-    complaint = seed_event(live, reaction_type="correction", better="want me to look?",
-                           text="that is not helpful")
-    draft = seed_candidate(live, complaint, better="want me to look?")
-    retry = seed_event(live, reaction_type="correction", better="ugh, that sounds rough",
-                       text="yes that")
-    answer = seed_candidate(live, retry, better="ugh, that sounds rough")
-    live.candidate_ledger.link_evidence(answer, [complaint["event_id"]], ts=now_iso())
-    r = client().post(f"/api/dashboard/candidates/{answer}/promote", json={}, headers=WRITE)
-    check("promote: accepted", r.status_code == 200, r.text)
-    cand = live.candidate_ledger.get(draft)
-    check("the draft only its evidence argued for is rejected, as the dashboard",
-          cand["state"] == candidates.STATE_REJECTED
-          and cand["history"][-1]["actor"] == "dashboard", repr(cand["history"]))
-
-
-def test_a_person_puts_in_use_through_the_one_shared_function(live, monkeypatch) -> None:
-    from persona_agent import learning
-    cid = _pair(live, "ugh, that sounds rough")
-    seen = []
-    real = learning.put_in_use
-
-    def spy(ledger, cid, **kwargs):
-        seen.append((cid, kwargs["actor"]))
-        return real(ledger, cid, **kwargs)
-
-    monkeypatch.setattr(learning, "put_in_use", spy)
-    r = client().post(f"/api/dashboard/candidates/{cid}/promote", json={}, headers=WRITE)
-    check("promote: through learning.put_in_use, as the dashboard",
-          r.status_code == 200 and seen == [(cid, "dashboard")], repr(seen))
 
 
 def test_bring_back_is_only_for_what_the_character_set_aside(live) -> None:
@@ -782,21 +539,6 @@ def test_bring_back_is_only_for_what_the_character_set_aside(live) -> None:
           and ledger.get(in_use)["history"][-1]["reason"] == f"replaced by {by_character}")
 
 
-def test_learned_items_say_who_put_them_in_use(live) -> None:
-    ledger = live.candidate_ledger
-    adopted = _pair(live, "want me to look at it?", speaker="u2")
-    ledger.promote(adopted, ts=now_iso(), actor="character", reason="It offers help kindly.")
-    agreed = seed_candidate(live, seed_event(live, reply="lol nice", reaction_type="positive",
-                                             text="haha"), ctype=candidates.TYPE_EXAMPLE)
-    ledger.promote(agreed, ts=now_iso(), actor="auto", reason="2 compatible events, 0 strong")
-    learned = client().get("/api/dashboard/conversation",
-                           params={"id": "telegram:c1"}).json()["learned"]
-    by = {v["id"]: v["by"] for v in learned}
-    check("by the character, with its reason",
-          by[adopted] == {"by": "character", "why": "It offers help kindly."}, repr(by))
-    check("by the reactions", by[agreed] == {"by": "reactions", "why": ""}, repr(by))
-
-
 def test_expiry_and_rules_are_named_from_the_ledger_reasons() -> None:
     from persona_agent import learning
     entry = {"actor": "auto", "reason": learning.REASON_EXPIRED.format(days="30")}
@@ -807,59 +549,13 @@ def test_expiry_and_rules_are_named_from_the_ledger_reasons() -> None:
           == {"by": "person", "why": ""})
 
 
-# ------------------------------------------------------------- big chats ----
-
-def test_a_busy_chat_sends_the_newest_and_judges_only_what_it_shows(live, monkeypatch) -> None:
-    n = dashboard.LIST_LIMIT + 30
-    for i in range(n):
-        seed_candidate(live, seed_event(live, reply=f"reply {i}", reaction_type="correction",
-                                        better=f"better {i}"), better=f"better {i}")
-    rules = ("decide", "related_events", "counter_evidence", "supports_candidate")
-    calls = []
-
-    def counted(owner, name: str) -> None:
-        real = getattr(owner, name)
-
-        def call(*args, **kwargs):
-            calls.append(name)
-            return real(*args, **kwargs)
-
-        monkeypatch.setattr(owner, name, call)
-
-    for name in rules:
-        counted(promotion, name)
-    for name in ("all", "many"):
-        counted(live.evidence_log, name)
+def test_a_fresh_install_has_empty_lists_not_errors(live) -> None:
     c = client()
-    detail = c.get("/api/dashboard/conversation", params={"id": "telegram:c1"}).json()
-    check("newest first, cut to the limit",
-          len(detail["observing"]) == dashboard.LIST_LIMIT
-          and detail["observing"][0]["created"] >= detail["observing"][-1]["created"],
-          str(len(detail["observing"])))
-    # Each shown item says where it stands; nothing more is judged.
-    check("a poll decides each shown item once", calls.count("decide") == dashboard.LIST_LIMIT,
-          repr(calls.count("decide")))
-    check("and reads the evidence log once",
-          calls.count("all") + calls.count("many") == 1, repr(calls))
-    listed = c.get(PROBE).json()["conversations"]
-    check("the list of chats carries the full count",
-          [(row["id"], row["observing"]) for row in listed] == [("telegram:c1", n)], repr(listed))
-
-
-def test_a_fresh_install_has_empty_lists_not_errors(live, tmp) -> None:
-    c = client()
-    check("fresh: no conversations", c.get(PROBE).json() == {"conversations": []})
-    detail = c.get("/api/dashboard/conversation", params={"id": "g1"}).json()
-    check("fresh: an unknown conversation is empty, not missing",
-          all(detail[k] == [] for k in ("decisions", "memories", "observing", "learned")),
-          repr(detail))
-    check("fresh: a missing id is a 400",
-          c.get("/api/dashboard/conversation").status_code == 400)
+    check("fresh: nothing remembered", c.get(PROBE).json() == {"chats": [], "removed": []})
     server.agent = None
-    check("agent off: conversations still listed", c.get(PROBE).status_code == 200)
-    off = c.get("/api/dashboard/conversation", params={"id": "g1"})
-    check("agent off: a chat still answers, with no notes",
-          off.status_code == 200 and off.json()["memories"] == [], off.text[:200])
+    for path in API:
+        off = c.get(path)
+        check("agent off: the page reads the files instead", off.json()["code"] == "agent_off", off.text[:200])
 
 
 def test_dashboard_enabled_false_removes_the_routes(monkeypatch) -> None:
@@ -900,7 +596,7 @@ def test_the_decision_log_is_bounded_and_coalesces_silence() -> None:
     log.record("g2", "judge", False, "passed", now=20)
     log.record("g3", "judge", False, "passed", now=21)
     check("bounded in conversations, oldest dropped",
-          set(log.last_seen()) == {"g2", "g3"}, repr(log.last_seen()))
+          [bool(log.recent(g)) for g in ("g1", "g2", "g3")] == [False, True, True])
     log.record("g3", "called", True, "addressed", "x" * 500 + "\x02secret\x03",
                answered="y" * 500 + "\x02page\x03", sender="z" * 100 + "\n", now=22)
     row = log.recent("g3")[0]
@@ -957,25 +653,3 @@ async def test_a_group_turn_records_why_it_spoke_or_stayed_quiet(tmp, monkeypatc
           quiet_followup["spoke"] is False and quiet_followup["reason"] == "passed"
           and quiet_followup["mode"] == "followup"
           and quiet_followup["sender"] == "Sam", repr(quiet_followup))
-
-
-def test_the_chat_carries_the_message_each_reply_answered(live) -> None:
-    decision_log.record("telegram:c1", "", False, "below the trigger count",
-                        "which match?", sender="Priya")
-    decision_log.record("telegram:c1", "called", True, "addressed", "count me in",
-                        answered=f"Nova, the key is {SECRET_KEY}", sender="Sam")
-    server.CONNECTOR_TOKEN = SECRET_TOKEN
-    rows = client().get("/api/dashboard/conversation",
-                        params={"id": "telegram:c1"}).json()["decisions"]
-    check("newest first, both lines", len(rows) == 2, repr(rows))
-    spoke, quiet = rows
-    check("a reply carries the start of the message it answered and its sender",
-          spoke["answered"].startswith("Nova, the key is") and spoke["sender"] == "Sam"
-          and spoke["excerpt"] == "count me in", repr(spoke))
-    check("the excerpt is masked like every other field", SECRET_KEY not in spoke["answered"],
-          spoke["answered"])
-    check("a silence carries the sender of the message it let pass",
-          quiet["sender"] == "Priya" and quiet["answered"] == ""
-          and quiet["excerpt"] == "which match?", repr(quiet))
-    check("the line keeps its earlier fields",
-          set(quiet) >= {"ts", "mode", "spoke", "reason", "excerpt", "count"}, repr(quiet))

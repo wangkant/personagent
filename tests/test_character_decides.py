@@ -615,37 +615,6 @@ async def test_the_trial_says_whether_the_character_decides_or_observes(
               "original reply.)"), chat.candidate_line("en", b, b.candidate_ledger.get(cid)))
 
 
-async def test_the_summary_names_my_decision_and_claims_no_review_when_off(
-        tmp: Path) -> None:
-    a, model = make_agent(tmp)
-    cid = await rival(a, model)
-    a.promote_judge_enabled = True
-    check("one item for the character to decide",
-          "1 under my own review" in a._learned_summary(CONV, "en"),
-          a._learned_summary(CONV, "en"))
-    a.promote_judge_enabled = False
-    check("its own decisions off: it claims to review nothing",
-          "0 under my own review" in a._learned_summary(CONV, "en")
-          and "0 条由我自行判断" in a._learned_summary(CONV, "zh"),
-          a._learned_summary(CONV, "en"))
-    a.promote_judge_enabled = True
-    model.say("adopt", "The newer wording was accepted.", "A")
-    await a._character_decide(cid)
-    en, zh = a._learned_summary(CONV, "en"), a._learned_summary(CONV, "zh")
-    check("the chain names the character's own decision",
-          "decided by me" in en and "由我自己决定" in zh
-          and "admin" not in en and "管理员" not in zh, en + "\n" + zh)
-    b, model = make_agent(tmp / "b")
-    held = await disagreed(b, model)
-    b.candidate_ledger.promote(held, ts="2026-11-11T10:01:00", actor="dashboard",
-                               reason="local page")
-    b._rebuild_promoted_views()
-    check("put in use by a person on the page: by hand, not 'the admin'",
-          "put in use by hand" in b._learned_summary(CONV, "en")
-          and "人工启用" in b._learned_summary(CONV, "zh"),
-          b._learned_summary(CONV, "en"))
-
-
 async def test_learned_lists_and_shows_where_each_item_stands(
         tmp: Path, monkeypatch, capsys) -> None:
     monkeypatch.setenv("AGENT_LANG", "en")
@@ -834,16 +803,13 @@ async def test_what_the_character_or_a_rule_withdrew_a_person_brings_back(
 
 
 async def test_a_bystander_does_not_withdraw_what_a_person_put_in_use(tmp: Path) -> None:
-    from persona_agent import dashboard
-
     a, model = make_agent(tmp, judging=True)
     model.say("discard", "The objection is fair.")
     send(a, REPLY, "42")
     await react(a, model, "42", CORRECTION)
     cid = cand(a, CORRECTION["better"])["candidate_id"]
-    status, _ = dashboard.apply_action(a, cid, "promote", "I like it")
-    check("setup: put in use on the page", status == 200
-          and a.candidate_ledger.get(cid)["state"] == "promoted")
+    a.candidate_ledger.promote(cid, ts="2026-11-11T10:01:00", actor="dashboard", reason="I like it")
+    a._rebuild_promoted_views()
     send(a, CORRECTION["better"], "55")
     await react(a, model, "7", REJECTION, name="bob")
     await settle(a)
@@ -906,7 +872,7 @@ async def test_a_recipients_lone_correction_with_a_link_is_discarded_by_rule(
 # ---------------------------------------------------------------------------
 
 async def test_another_rooms_dismissed_reaction_reopens_nothing(tmp: Path) -> None:
-    from persona_agent import dashboard, ledger_admin, promotion
+    from persona_agent import ledger_admin, promotion
 
     a, model = make_agent(tmp)
     cid = await disagreed(a, model)
@@ -925,14 +891,11 @@ async def test_another_rooms_dismissed_reaction_reopens_nothing(tmp: Path) -> No
           and model.calls.count("adopt") == before, str(model.calls))
     row = a.candidate_ledger.get(cid)
     index = promotion.EvidenceIndex(a.evidence_log.all(), a.candidate_ledger.all())
-    judge = dashboard.Judge(True, 30.0, ())
-    check("the page and the terminal say observing",
-          dashboard.standing(row, index, a.promotion_policy, judge)["stage"] == "observing"
-          and ledger_admin._judged_on_now(index, row, a.promotion_policy))
+    check("the terminal says observing", ledger_admin._judged_on_now(index, row, a.promotion_policy))
 
 
 async def test_another_rooms_reaction_does_not_postpone_the_set_aside(tmp: Path) -> None:
-    from persona_agent import dashboard, promotion
+    from persona_agent import promotion
 
     a, model = make_agent(tmp, judging=True)
     send(a, REPLY, "42")
@@ -947,9 +910,8 @@ async def test_another_rooms_reaction_does_not_postpone_the_set_aside(tmp: Path)
         direction="at", adjudication={"accept": False, "mode": "called"}))
     row = a.candidate_ledger.get(cid)
     index = promotion.EvidenceIndex(a.evidence_log.all(), a.candidate_ledger.all())
-    expires = dashboard.standing(row, index, a.promotion_policy,
-                                 dashboard.Judge(True, 30.0, ()))["expires"]
-    check("the page's date ignores it", expires < later + 10 * 86400, str((expires, later)))
+    newest = promotion.newest_reaction(row, index.linked(row), index.related(row), policy=a.promotion_policy)
+    check("the date shown ignores it", newest < later, str((newest, later)))
     check("set aside on time all the same",
           a._expire_observing(time.time() + 31 * 86400) == 1)
 
@@ -1016,7 +978,7 @@ BY_MENTION = {"ru": "От reply (адресат 42, сопоставлено п�
               "es": "De reply (destinatario 42, asociado por una mención del personaje)",
               "fr": "De reply (destinataire 42, rattaché par une mention du personnage)",
               "pt-BR": "De reply (destinatário 42, associado por uma menção ao personagem)",
-              "ko": "보낸 사람 reply (수신자 42, 캐릭터 언급으로 일치)",
+              "ko": "보낸 사람 reply (수신자 42, 캐릭터 멘션으로 일치)",
               "ja": "reply から（受信者 42、キャラクターへのメンションで照合）",
               "zh": "来自 reply（接收者 42，通过提及角色匹配）",
               "en": "From reply (recipient 42, matched by a mention of the character)"}
@@ -1054,8 +1016,8 @@ async def test_learned_reads_states_in_words_with_columns_aligned(
     check("ru", "Текущее состояние: используется." in out, out)
     monkeypatch.setenv("AGENT_LANG", "es")
     _, out = learned(a, monkeypatch, capsys, "list", "--all")
-    check("es: a count of one reads right", "para ver la evidencia de un candidato." in out, out)
+    check("es: a count of one reads right", "para ver las reacciones en las que se basa uno." in out, out)
     monkeypatch.setenv("AGENT_LANG", "en")
     code, out = learned(a, monkeypatch, capsys, "show", "zzz")
     check("an unknown id says where to look", code == 1 and "No candidate matches 'zzz'." in out
-          and "learned list --all` to see every candidate and its id." in out, out)
+          and "learned list --all` to see every candidate and its ID." in out, out)

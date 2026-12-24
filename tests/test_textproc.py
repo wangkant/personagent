@@ -1984,9 +1984,6 @@ def test_the_reasoning_leak_guard_and_marker_strip_are_untouched() -> None:
           TP._sanitize_reply(
               "Input: they asked about the soup\nDecision: reply to them",
               "en") == "", "")
-    check("CORE_UPDATE residue is still scrubbed without dropping the reply",
-          TP._sanitize_reply("okay okay [CORE_UPDATE]note[/CORE_UPDATE]", "en")
-          == "okay okay", "")
     check("markdown emphasis is still flattened",
           TP._sanitize_reply("**bold** and `code`", "en") == "bold and code", "")
 
@@ -2319,109 +2316,6 @@ def test_crlf_pacing_survives_and_no_bubble_is_a_wall() -> None:
           f"bubbles={len(bubbles)} widest={max(len(b) for b in bubbles)}")
 
 
-def test_the_raised_bands_still_split_into_bubbles_and_fit_the_cap() -> None:
-    """The band raise's two hard constraints, checked against the numbers actually
-    shipped rather than against the ones the commit message claims.
-
-    THIS SUITE REACHES INTO `prompts.py`, WHICH IT OTHERWISE NEVER DOES, and
-    the reason is that the coupling being asserted spans the two modules and
-    lives in neither. `MAX_REPLY_CHARS` is in `textproc`, the band is in
-    `prompts`, and a band that does not fit under the cap is a persona told
-    to write something the sanitizer will cut in half — a failure that both
-    files' own tests would call green.
-
-    Three properties, and the first is the defect class `prompts.py` records
-    against itself in as many words ("Two statements of the same rule that
-    disagree"):
-
-      1. `_LENGTH_RULES` and `_LENGTH_PROTOCOL` state the SAME figures for
-         each band. They are two renderings of one rule into one prompt.
-      2. Every band fits under the cap, IN ENGLISH — the band's word figure
-         is the English one and its character figure is the Chinese one, and
-         it is the English reading that brushes the ceiling. This is what
-         forced the cap from 500 to 800, and it is the check that fails if
-         someone raises a band later without looking at the cap.
-      3. Every band is still worth SEVERAL BUBBLES and is still not a
-         document. The bubble split is the product's signature: `_split_text`
-         chunks at 50 characters, so a band below that arrives as one bubble
-         (the old `short` band, ~15-30, was exactly that), and a band that
-         permits bullets or headings has stopped being speech."""
-    import re as _re
-
-    from persona_agent.prompts import _LENGTH_PROTOCOL, _LENGTH_RULES, STYLE_KNOBS
-
-    def figures(text: str) -> tuple:
-        chars = _re.search(r"~(\d+)-(\d+) (?:characters|chars)", text)
-        words = _re.search(r"~(\d+)-(\d+) English words", text)
-        return ((int(chars.group(1)), int(chars.group(2))) if chars else None,
-                (int(words.group(1)), int(words.group(2))) if words else None)
-
-    bands = STYLE_KNOBS["length"]
-    check("the knob still names exactly the three bands this test walks",
-          set(bands) == set(_LENGTH_RULES) == set(_LENGTH_PROTOCOL),
-          f"{bands} / {sorted(_LENGTH_RULES)} / {sorted(_LENGTH_PROTOCOL)}")
-
-    previous = (0, 0)
-    for band in bands:
-        rule_chars, rule_words = figures(_LENGTH_RULES[band])
-        proto_chars, proto_words = figures(_LENGTH_PROTOCOL[band])
-        check(f"{band}: the band states a character range at all",
-              rule_chars is not None and rule_words is not None,
-              repr(_LENGTH_RULES[band][:80]))
-        check(f"{band}: the style rule and the output protocol state the SAME "
-              f"length -- two renderings of one rule into one prompt",
-              (rule_chars, rule_words) == (proto_chars, proto_words),
-              f"style={(rule_chars, rule_words)} protocol="
-              f"{(proto_chars, proto_words)}")
-
-        # 2. Fits under the cap in English. ~6 characters per English word
-        # including the space after it, which is the conservative direction:
-        # a smaller figure would make this test easier to pass and would be
-        # the one to pick if the goal were a green light rather than a bound.
-        english_ceiling = rule_words[1] * 6
-        check(f"{band}: the band's ENGLISH ceiling (~{english_ceiling} chars) "
-              f"fits under MAX_REPLY_CHARS, so an ordinary reply at this band "
-              f"is written rather than truncated",
-              english_ceiling < MAX_REPLY_CHARS,
-              f"{english_ceiling} vs {MAX_REPLY_CHARS}")
-        check(f"{band}: ...and so does the Chinese ceiling",
-              rule_chars[1] < MAX_REPLY_CHARS, str(rule_chars[1]))
-
-        # 3a. Worth several bubbles. Built as a Chinese reply at the band's
-        # own stated size, punctuated the way the split expects.
-        beat = "汤已经好了。"
-        reply = beat * max(1, rule_chars[1] // len(beat))
-        chunks = TP._split_text(reply)
-        check(f"{band}: a reply at this band's own size still arrives as "
-              f"several bubbles rather than one",
-              len(chunks) >= 2, f"{len(chunks)} chunk(s) from {len(reply)} chars")
-        check(f"{band}: ...and every bubble carries text",
-              all(c.strip() for c in chunks), repr(chunks))
-
-        # 3b. Still speech, not a document.
-        for banned, why in (("bullet", "bullets"), ("heading", "headings"),
-                            ("analysis voice", "the analysis voice")):
-            check(f"{band}: the band still forbids {why}",
-                  banned in _LENGTH_RULES[band], _LENGTH_RULES[band][:120])
-        check(f"{band}: ...and still names the line break as the pacing, "
-              f"which is what keeps a longer band from arriving as a block",
-              "line" in _LENGTH_RULES[band].lower(), _LENGTH_RULES[band][:120])
-
-        # Monotonic, so "three bands" stays three distinguishable registers.
-        check(f"{band}: the band is wider than the one below it",
-              rule_words > previous, f"{rule_words} vs {previous}")
-        previous = rule_words
-
-    # THE FLOOR MOVED, and this is the assertion that says so rather than
-    # leaving it to the numbers. The old `short` was ~15-30 characters, BELOW
-    # the 50-character bubble unit: the shortest band could not produce the
-    # product's signature at all.
-    shortest_chars, _ = figures(_LENGTH_RULES[bands[0]])
-    check("even the SHORTEST band is now worth more than one bubble at the "
-          "50-character split unit -- which the old ~15-30 band was not",
-          shortest_chars[1] > 50, str(shortest_chars))
-
-
 def test_the_bubble_split_is_unchanged() -> None:
     """The 50-character bubble split stays: this task changed the cap's
     FAILURE MODE, not the chunking underneath it."""
@@ -2697,7 +2591,7 @@ def test_parser_unwraps_a_one_element_array() -> None:
     not raise on `[{...}]`: it succeeds and returns a list."""
     inner = ('{"reasoning":"用户问我在干什么",'
              '"intent":"chat","reply":"翻本子\\n快写满了","mem":""}')
-    reply, _r, intent, _m = TP._parse_model_output(f"[{inner}]")
+    reply, _r, intent, _m, _s = TP._parse_model_output(f"[{inner}]")
     check("a one-element array still yields its reply",
           reply == "翻本子\n快写满了" and intent == "chat",
           repr((reply, intent)))
@@ -2793,8 +2687,6 @@ def test_the_persona_clock_defaults_to_china_time_or_this_machine(monkeypatch) -
             check(f"PERSONA_TZ_OFFSET_HOURS={bad} falls back to {default} ({lang})",
                   textproc._env_tz_offset() == default)
             TP._is_sleep_hour()
-            check(f"...and the prompt clock still renders ({bad})",
-                  len(TP._current_time_str()) > 10)
     from persona_agent import preflight
 
     for value in ("-12", "14", "5.5", "-12.5", "14.5", "-23", "23"):
@@ -2816,7 +2708,7 @@ def test_the_parser_reads_past_keys_a_model_adds() -> None:
                       ('{"reply":"yo","Reply":"hi"}', ("yo", "", "")),
                       ('{"reply":["hi","there"]}', ("hi\nthere", "", "")),
                       ('{"response":"hi"}', ("hi", "", ""))):
-        reply, _reasoning, intent, mem = TP._parse_model_output(raw, "open-model")
+        reply, _reasoning, intent, mem, _self = TP._parse_model_output(raw, "open-model")
         check(f"read past the drift: {raw}", (reply, intent, mem) == want,
               repr((reply, intent, mem)))
     for raw in ('{"reply":[1]}', '{"reply":"hi","mem":{"a":1}}',

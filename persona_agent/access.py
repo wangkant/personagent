@@ -94,8 +94,8 @@ def parse_ids(*lists, native_platforms: Iterable[str] = ()) -> frozenset[str]:
 #: sits beside dashboard.token and is as private.
 PAGE_OWNER_FILE = "page.owner"
 PAGE_PLATFORM = "browser"
-#: The platform of conversations held through the OpenAI-compatible API (chat_api).
-API_PLATFORM = "api"
+
+
 def page_owner(runtime: Path) -> frozenset[str]:
     """The page chat's sender as an admin id, or nothing. Read each time: the file is
     one short line, and its time cannot tell two writes inside one clock tick apart."""
@@ -126,6 +126,13 @@ def admin_on(platform: str, admins: Iterable[str]) -> str:
         if found:
             return found[0]
     return ""
+
+
+def door(group_id, parent, *known: Iterable[str]) -> str:
+    """The id a group is let in by: its own where one of the `known` lists
+    names it, else that of the channel it is a thread of."""
+    own, parent = str(group_id or ""), str(parent or "")
+    return own if not parent or any(own in ids for ids in known) else parent
 
 
 def group_refusal(group_id, allowed: Iterable[str], *, via_connector: bool,
@@ -180,8 +187,8 @@ UNAPPROVED = f"waiting for the admin's approval ({APPROVAL_SETTING})"
 CHANNELS_LISTED_AT_CONNECT = frozenset({"twitch", "irc"})
 #: ...and of those, the ones without direct messages: approval holds nothing there.
 NOTHING_TO_APPROVE = frozenset({"twitch"})
-#: Never subject to approval: whoever sits at the page, and callers holding the API key.
-NEVER_APPROVED = frozenset({PAGE_PLATFORM, API_PLATFORM})
+#: Never subject to approval: whoever sits at the page.
+NEVER_APPROVED = frozenset({PAGE_PLATFORM})
 
 
 def approval_platforms(value) -> frozenset[str]:

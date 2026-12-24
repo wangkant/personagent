@@ -1,4 +1,4 @@
-"""`personagent eval`: measure how the real Agent behaves.
+"""Measure how the real Agent behaves.
 
 Four suites, each reporting numbers:
 
@@ -25,8 +25,8 @@ the sample. Agents run in a throwaway deployment root, deleted afterwards
 unless --keep. The judge is BENCH_JUDGE_MODEL and must not be the model under
 test. Reports go to <home>/benchmark_runs/.
 
-    personagent eval --suite speak --lang en
-    personagent eval --suite all --lang zh --repeat 5
+    python tools/behavior_eval.py --suite speak --lang en
+    python tools/behavior_eval.py --suite all --lang zh --repeat 5
 """
 from __future__ import annotations
 
@@ -50,9 +50,10 @@ from pathlib import Path
 
 import httpx
 
-from . import langs
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from persona_agent import (__version__, access, candidates, channels, chatlangs,
-                           consolidate, paths, promotion)
+                           consolidate, langs, paths, promotion)
 from persona_agent.access import ADMIN_MODE
 from persona_agent.agent import Agent
 from persona_agent.config_env import DEFAULT_LLM_BASE_URL, env_str
@@ -64,7 +65,7 @@ from persona_agent.settings import AgentSettings, content_lang
 from persona_agent.textproc import salvage_json_object
 from persona_agent.transport import SendResult
 
-EVAL_DATA = paths.seed_file("evals")
+EVAL_DATA = Path(__file__).resolve().parent / "evals"
 SUITES = ("speak", "persona", "learning", "memory")
 JUDGED_SUITES = ("persona", "learning")
 #: The suites that drive the real model; memory asks no model anything.
@@ -291,14 +292,13 @@ def agent_settings(home: Path, *, lang: str, persona: str, persona_name: str,
         qq_bot_id="10001", qq_onebot_url="http://127.0.0.1:9",
         admin_ids=(), admin_name="",
         memory_file=str(state / "memory.json"),
-        eval_enabled=False, eval_file=str(state / "eval.jsonl"),
         stickers_dir=str(home / "stickers"),
         stickers_file=str(state / "stickers.json"),
         vision_model="", message_debounce_sec=0,
         # Cases run back to back; the load-shedding downgrade would hand the
         # self-initiated turns to the fallback model partway through.
         llm_rate_threshold=10**9,
-        proactive_enabled=False, evolve_auto_enabled=False,
+        proactive_enabled=False,
         memory_tidy_every=0,
         react_learn_enabled=True,
         # The follow-up ask waits two minutes and then sends to nobody here.
@@ -1894,39 +1894,39 @@ async def run(args, env=None) -> dict:
     return report
 
 
-def parse_args(argv=None, prog: str | None = None) -> argparse.Namespace:
+def parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        prog=prog, description=langs.term("Measure speaking, persona, learning and memory on "
-                               "labelled cases, through the real agent."))
+        description="Measure speaking, persona, learning and memory on labelled cases, "
+                    "through the real agent.")
     p.add_argument("--suite", choices=(*SUITES, "all"), default="all",
-                   help=langs.term("which cases to run (default: all). speak, persona and learning "
-                                   "call the model once or more per case and spend credit; memory "
-                                   "asks no model; persona and learning also need BENCH_JUDGE_MODEL"))
+                   help="which cases to run (default: all). speak, persona and learning "
+                        "call the model once or more per case and spend credit; memory "
+                        "asks no model; persona and learning also need BENCH_JUDGE_MODEL")
     from persona_agent.setup_wizard import lang_option
 
     p.add_argument("--lang", type=lang_option, default=None,
-                   help=langs.term("en or zh (default: AGENT_LANG, else en)"))
+                   help="en or zh (default: AGENT_LANG, else en)")
     p.add_argument("--limit", type=int, default=0,
-                   help=langs.term("cases per suite, spread across modes and labels (0: all)"))
+                   help="cases per suite, spread across modes and labels (0: all)")
     p.add_argument("--out", default="",
-                   help=langs.term("report path (default: <home>/benchmark_runs/"
-                        "behavior-eval-<lang>-<time>.json)"))
+                   help="report path (default: <home>/benchmark_runs/"
+                        "behavior-eval-<lang>-<time>.json)")
     p.add_argument("--persona", default="",
-                   help=langs.term("persona file (default: the shipped persona.example.<lang>.txt)"))
+                   help="persona file (default: the shipped persona.example.<lang>.txt)")
     p.add_argument("--keep", action="store_true",
-                   help=langs.term("keep the throwaway deployment root and print where it is"))
+                   help="keep the throwaway deployment root and print where it is")
     p.add_argument("--repeat", type=int, default=1,
-                   help=langs.term("tries per case, each in a fresh deployment (default 1)"))
+                   help="tries per case, each in a fresh deployment (default 1)")
     p.add_argument("--allow-same-judge", action="store_true",
-                   help=langs.term("let BENCH_JUDGE_MODEL be a model under test (marks the report)"))
+                   help="let BENCH_JUDGE_MODEL be a model under test (marks the report)")
     p.add_argument("--rejudge", default="", metavar="REPORT",
-                   help=langs.term("judge a kept report's replies again with BENCH_JUDGE_MODEL, "
-                        "without calling the model under test"))
+                   help="judge a kept report's replies again with BENCH_JUDGE_MODEL, "
+                        "without calling the model under test")
     return p.parse_args(argv)
 
 
-def main(argv=None, prog: str | None = None) -> int:
-    args = parse_args(argv, prog)
+def main(argv=None) -> int:
+    args = parse_args(argv)
     load_env()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     try:

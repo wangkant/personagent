@@ -46,6 +46,35 @@ def find_home() -> Path:
     return default_home()
 
 
+#: In a restore's folder: the files it moves aside, as [path, copy], and the paths it fills after that.
+MOVES = "moves.json"
+
+
+def undo_cut_restore(home: Path) -> None:
+    """Put back what a restore cut off by the end of the process or a power cut had moved aside."""
+    left = list((home / "backups").glob(f"restoring-*/{MOVES}"))
+    if not left:
+        return
+    import json
+    import shutil
+
+    from .storage import LockUnavailable, RuntimeInstanceLock
+    try:
+        with RuntimeInstanceLock(home):  # held by a restore still at work
+            for record in left:
+                old, new = json.loads(record.read_text(encoding="utf-8"))
+                if all(os.path.exists(kept) for _, kept in old):  # else no new file is there yet
+                    for path in new:
+                        Path(path).unlink(missing_ok=True)
+                for path, kept in old:
+                    if os.path.exists(kept):
+                        shutil.move(kept, path)
+                record.unlink()
+                shutil.rmtree(record.parent, ignore_errors=True)
+    except (LockUnavailable, OSError):
+        pass  # tried again at the next start
+
+
 #: Settings this process took from <home>/.env rather than from the shell.
 FROM_ENV_FILE: set[str] = set()
 

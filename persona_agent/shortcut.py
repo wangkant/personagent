@@ -84,6 +84,7 @@ def script(home: Path, *, remove: bool = False, folders: list[Path] | None = Non
         "  $link.Save()",
         "}",
         f"foreach ($folder in {where}) {{",
+        f"  if (-not $folder -or -not (Test-Path -LiteralPath $folder)) {{ throw ('{NO_FOLDER}: ' + $folder) }}",
         f"  $final = Join-Path $folder {_quoted(LINK)}",
         "  try { Save-Link $final } catch {",
         # WScript.Shell saves only to a path the system code page can spell.
@@ -93,6 +94,10 @@ def script(home: Path, *, remove: bool = False, folders: list[Path] | None = Non
         "    finally { if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force } }",
         "  }",
         "}"])
+
+
+#: How the script's refusal of a folder that is not there begins.
+NO_FOLDER = "no such folder"
 
 
 def _powershell(source: str) -> tuple[str, str]:

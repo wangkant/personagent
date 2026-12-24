@@ -29,7 +29,7 @@ STEPS = ("version", "init", "chat", "run", "doctor")
 # Settings a developer's shell may carry that would override the test home's .env.
 _SCRUBBED_PREFIXES = ("LLM_", "AGENT_", "PERSONA_", "CONNECTOR_", "SERVER_", "QQ_",
                       "ADMIN_", "EMBEDDING_", "VISION_", "TAVILY_", "BENCH_",
-                      "DASHBOARD_", "EVAL_")
+                      "DASHBOARD_")
 
 
 class FakeModel(BaseHTTPRequestHandler):

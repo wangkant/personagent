@@ -16,6 +16,7 @@ from typing import Optional
 
 from . import candidates as candidate_ledger_mod
 from . import channels
+from . import chatlog
 from . import embeddings as embeddings_mod
 from . import evidence as evidence_mod
 from . import langs
@@ -32,6 +33,7 @@ from .paths import (
 from .consolidate import Consolidation
 from .decision import ReplyDecision
 from .dm import DirectMessages
+from .episodes import WORDING_MAX
 from .ingestion import ContentIngestion
 from .learning import Learning
 from .llm import ModelCalls
@@ -42,12 +44,12 @@ from .prompt import PromptBuilder
 from .prompts import (DEFAULT_PERSONA, parse_persona_style,
                       render_persona_template)
 from .retrieval import Retrieval
-from .mcp_tools import ToolHub
 from .search import WebSearch
 from .settings import AgentSettings
 from .stickers import StickerLibrary
-from .storage import atomic_write_text
-from .textproc import ReplyStyle
+from .storage import num as _num
+from .storage import save_state_text
+from .textproc import ReplyStyle, own_lines
 from .transport import _MAX_CONNECTOR_CONVS, Transport
 from .turns import Turns
 from .views import DataViews
@@ -223,11 +225,15 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
         self.persona_style, self.persona = parse_persona_style(raw_persona)
         card = _load_persona_card()
         self.persona_aliases = _card_aliases(card)
+        style, sample = ReplyStyle.from_card(card), own_lines(self.persona)
         self.reply_style = dataclasses.replace(
-            ReplyStyle.from_card(card),
+            style,
             # Its name, and the shipped character it was set up as: renamed or
             # not, the whale girl may say she is DeepSeek's.
-            own_names=(s.persona_name, s.persona_avatar))
+            own_names=(s.persona_name, s.persona_avatar),
+            # What its own sample lines have, its replies keep.
+            full_stops="。" in sample,
+            charsets=style.charsets | ({"ellipsis"} if "…" in sample else set()))
         # Both are evidence scope; lineage.py keeps edits of one document in it.
         self.persona_version = s.persona_version
         self.persona_hash = hashlib.sha256(
@@ -250,21 +256,16 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
         self.memory_tidy_every = s.memory_tidy_every
         self.memory_share_rooms = s.memory_share_rooms
 
-        self.eval_enabled = s.eval_enabled
-        self.eval_model = s.eval_model
-        self.eval_file = resolve_runtime_state_file(s.eval_file)
-
         self.vision_model = s.vision_model
         self.vision_api_key = s.vision_api_key
         self.vision_base_url = s.vision_base_url
         self.tavily_key = s.tavily_key
-        # The admin's MCP servers: nothing runs until the service or a turn starts them.
-        self.tool_hub = ToolHub(ROOT)
         self.embedding_model = s.embedding_model
         self.embedding_base_url = s.embedding_base_url
         self.embedding_api_key = s.embedding_api_key
 
         self.proactive_enabled = s.proactive_enabled
+        self.proactive_only_me = s.proactive_only_me
         self.proactive_interval_s = s.proactive_interval_s
         self.proactive_min_silence_s = s.proactive_min_silence_s
         self.proactive_cooldown_s = s.proactive_cooldown_s
@@ -273,12 +274,6 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
         self.proactive_dm_cooldown_s = s.proactive_dm_cooldown_s
         self.proactive_dm_prob = s.proactive_dm_prob
         self.proactive_platforms: set = set(s.proactive_platforms)
-
-        self.evolve_auto_enabled = s.evolve_auto_enabled
-        self.evolve_interval = s.evolve_interval
-        self.evolve_threshold = s.evolve_threshold
-        self.evolve_batch = s.evolve_batch
-        self.evolve_model = s.evolve_model
 
         self.react_learn_enabled = s.react_learn_enabled
         self.react_model = s.react_model
@@ -386,11 +381,22 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
         # Callers answered together in the turn now running, per conversation.
         self._turn_callers: dict = {}
         self._sticky_call: dict[str, dict] = {}
+        # What the last draft said about the character itself, per conversation.
+        self._self_said: dict[str, str] = {}
+        # Its reasoning until the decision, and a count of what was forgotten
+        # meanwhile (decision.py); (first line, messages) not decided on yet.
+        self._why: dict[str, str] = {}
+        self._why_gen = 0
+        self._undecided: dict[str, tuple[int, int]] = {}
 
         # De-dups the webhook against the catch-up sweep; persisted so a restart
         # does not re-answer recent mentions.
         self._seen_msg_ids: deque = deque(maxlen=2000)
         self._seen_msg_file = resolve_runtime_state_file("seen_msg_ids.json")
+        # Ids whose request is still open, or was cut off: they are not saved.
+        self._unanswered_ids: set[str] = set()
+        # Private messages that waited over a restart and were answered before their resend was read.
+        self._kept_answered: set[str] = set()
         self._load_seen_msg_ids()
         # Disk writes of the ring are batched (see _persist_seen).
         self._seen_dirty = 0
@@ -429,6 +435,9 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
         store.trim()
         for conv, entry in store.convs.items():
             self._load_recent_entry(conv, entry)
+            if self.chat_log.on:
+                # Up to 1.6.0 a chat's numbers could start over below its log's, which then took no line.
+                self.window_seq[conv] = max(self.window_seq[conv], self.chat_log.last_seq(conv))
         if store.convs:
             logger.info("[Agent] recent messages restored for %d chat(s)",
                         len(store.convs))
@@ -442,6 +451,9 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
         uid = channels.dm_user(conv)
         marks = entry.get("marks") or {}
         key = channels.dm_learning_key(uid) if uid else conv
+        # Their own last message, never the character's: an opener is answered by nothing else.
+        heard = marks.get("heard") or max((_num(row.get("t")) for row in [*entry["lines"], *entry["dm"]]
+                                           if row.get("user_id") or row.get("role") == "user"), default=0.0)
         if marks.get("reply") and not self.last_reply_at.get(conv):
             self.last_reply_at[conv] = marks["reply"]
         if marks.get("opener"):
@@ -454,14 +466,14 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
             if entry.get("dm_spill"):
                 self._dm_spill.setdefault(uid, list(entry["dm_spill"]))
             if entry.get("unanswered"):
-                self._dm_unanswered.setdefault(uid, list(entry["unanswered"]))
+                self._dm_unanswered.setdefault(uid, [recent_mod.Waiting.restored(row) for row in entry["unanswered"]])
             if not self.last_dm_activity_at.get(uid):
-                self.last_dm_activity_at[uid] = entry.get("last_at") or 0.0
+                self.last_dm_activity_at[uid] = heard
         else:
             if entry.get("spill"):
                 self._spill.setdefault(conv, list(entry["spill"]))
             if not self.last_activity_at.get(conv):
-                self.last_activity_at[conv] = entry.get("last_at") or 0.0
+                self.last_activity_at[conv] = heard
 
     def _wake(self, conv: str) -> None:
         """A chat in use: what an eviction let go of comes back from disk."""
@@ -470,9 +482,12 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
         snap = self._recent.snapshot(conv)
         if snap:
             self._load_recent_entry(conv, snap)
-        # Numbers stay ahead of the log's, should recent.json have been lost.
+        # Numbers stay ahead of the log's, should recent.json have let go of the chat, and of
+        # those that notes cite, should the log have as well: a note never cites a later line.
         logged = self.chat_log.last_seq(conv) if self.chat_log.on else 0
-        self.window_seq[conv] = max(self.window_seq.get(conv, 0), logged)
+        citing = [*self.memories.get(conv, []), *self.episode_store.episodes(conv), *self.self_book.said_in(conv)]
+        self.window_seq[conv] = max([self.window_seq.get(conv, 0), logged,
+                                     *(seq for row in citing for seq in chatlog.refs_of(row))])
 
     def _recent_entry(self, conv: str) -> Optional[dict]:
         """A chat's entry for recent.json from what is held now; None when
@@ -485,7 +500,8 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
         folded = int(self.folded_upto.get(conv, snap.get("folded_upto", 0)) or 0)
         key = channels.dm_learning_key(uid) if uid else conv
         marks = dict(snap.get("marks") or {})
-        for name, value in (("reply", self.last_reply_at.get(conv)),
+        for name, value in (("heard", self.last_dm_activity_at.get(uid) if uid else self.last_activity_at.get(conv)),
+                            ("reply", self.last_reply_at.get(conv)),
                             ("opener", self._opener_sent_at.get(key)),
                             ("proactive", self.last_proactive_at.get(key))):
             if value:
@@ -495,8 +511,8 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
                      else snap.get("dm") or [])
             entry = {"lines": [], "spill": [], "dm": list(turns),
                      "dm_spill": list(self._dm_spill.get(uid) or []),
-                     "unanswered": list(self._dm_unanswered.get(uid) or [])[
-                         -recent_mod.UNANSWERED_MAX:]}
+                     "unanswered": [recent_mod.Waiting.row(said) for said in
+                                    self._dm_unanswered.get(uid) or []][-recent_mod.UNANSWERED_MAX:]}
             activity, rows = self.last_dm_activity_at.get(uid, 0.0), entry["dm"]
         else:
             buf = dict.get(self.buffers, conv)
@@ -550,6 +566,10 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
             store.write()
         except OSError as e:
             logger.warning("[Agent] recent messages save failed: %s", e)
+            dirty.update(convs)
+        if self._seen_dirty:
+            # Else a killed program answers again what this file already shows as answered.
+            self._persist_seen(force=True)
         if not only:
             self._recent_flushed_at = mono
 
@@ -626,8 +646,6 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
         self._examples_cache: list = []
         # A stamp from _pool_stamp; `= 0.0` forces the next reload.
         self._examples_mtime: tuple = ()
-        # Replies already pooled, so self-eval does not propose them again.
-        self._auto_examples_seen: set[str] = set()
 
         self.feedback_seed_file = resolve_seed_lang_file(
             "feedback", "jsonl", self.agent_lang)
@@ -720,6 +738,15 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
         return obj
 
     @property
+    def character(self) -> dict:
+        """Who it is now, as persona_lineage.json records it."""
+        key = (self.persona_lineage.path, self.persona_name, self.persona)
+        if self.__dict__.get("_character_of") != key:
+            self._character = self.persona_lineage.character(self.persona_name, self.persona)
+            self._character_of = key
+        return self._character
+
+    @property
     def persona_identity(self) -> str:
         return self.persona_lineage.root(self.persona_version) or self.persona_hash
 
@@ -760,38 +787,46 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
     def _remember_msg_id(self, mid) -> None:
         """Bank a message_id in the de-dup ring (as str: producers disagree)."""
         self._seen_msg_ids.append(str(mid))
+        self._unanswered_ids.add(str(mid))
+
+    def _msg_answered(self, mid) -> None:
+        """Its answer went out, or its request came to an end."""
+        self._unanswered_ids.discard(str(mid))
         self._seen_dirty += 1
         self._persist_seen()
 
     def _persist_seen(self, force: bool = False) -> None:
-        """Flush the dedup ring to disk (throttled). force=True for shutdown."""
+        """Flush the dedup ring to disk (throttled). force=True for shutdown.
+        An id not answered yet is left out, so a connector that hands the
+        message over again after a restart gets its answer."""
         now = time.monotonic()
         if not force and self._seen_dirty < 25 and (now - self._seen_last_flush) < 30.0:
             return
-        atomic_write_text(
-            self._seen_msg_file,
-            json.dumps(
-                list(self._seen_msg_ids), ensure_ascii=False,
-                separators=(',', ':'),
-            ) + "\n",
-        )
-        self._seen_dirty = 0
-        self._seen_last_flush = now
+        answered = [mid for mid in self._seen_msg_ids if mid not in self._unanswered_ids]
+        if save_state_text(
+                self._seen_msg_file,
+                json.dumps(answered, ensure_ascii=False, separators=(',', ':')) + "\n",
+                fsync=True):
+            self._seen_dirty = 0
+            self._seen_last_flush = now
 
     def flush_state(self) -> None:
-        """Force out the throttled writes (de-dup ring, reactions, handles,
-        stickers) before shutdown."""
+        """Force out the throttled writes before shutdown."""
         self._persist_seen(force=True)
         self.pending_reactions.flush()
         self.connector_handles.flush(force=True)
-        self.stickers._save(force=True)
+        self.places.flush(force=True)
         self._maybe_flush_recent(force=True)
+        if self._unsaved:
+            self._save_memories()
         self._flush_memory_counters(force=True)
         if self.memory_state._dirty:
             self._save_memory_state(force=True)
         book = self.__dict__.get("_usage_book")
         if book is not None:
             book.flush(time.time())
+        # Last: a refused write raises here.
+        self.stickers._save(force=True)
 
     async def aclose(self) -> None:
         """Stop owned work, close transports, then persist final state."""
@@ -807,9 +842,6 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         await self.stickers.aclose()
-        hub = self.__dict__.get("tool_hub")
-        if hub is not None:
-            await hub.aclose()
 
         clients = list(self._http_pool.values())
         self._http_pool.clear()
@@ -820,4 +852,4 @@ class Agent(Turns, DirectMessages, MessageParsing, ReplyDecision, PromptBuilder,
                 return_exceptions=True)
         self.flush_state()
 
-    CORE_MEMORY_MAX_CHARS = 400
+    CORE_MEMORY_MAX_CHARS = WORDING_MAX["core"]

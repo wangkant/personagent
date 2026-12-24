@@ -6,7 +6,6 @@ merged, evicted and rendered.
 """
 from __future__ import annotations
 
-import tempfile
 import time
 from pathlib import Path
 
@@ -172,7 +171,8 @@ def test_memory_replies_follow_the_language(tmp: Path) -> None:
     for lang, table in _COMMAND_REPLIES.items():
         for key, lines in table.items():
             for line in lines:
-                shown = line.format(name="阿杰", code="K7M4QD") + "x"
+                shown = line.format(name="阿杰", code="K7M4QD")
+                shown += "x" * shown.endswith(" ")
                 check(f"{lang}/{key}: {line!r} survives the character policy",
                       TextProcessing._sanitize_reply(shown, lang, a.reply_style)
                       == shown)
@@ -194,7 +194,7 @@ def test_a_secret_is_never_kept_and_ordinary_numbers_are(tmp: Path) -> None:
     check("the gate under every other save refuses it too",
           a._validate_memory_candidate("password: hunter2") == "")
     ordinary = ("订单号 202611201234567890", "我的手机号 13812345678", "我的QQ号是123456789",
-                "群号 987654321012", "阿杰生于1990年", "我总忘记密码",
+                "群号 987654321012", "阿杰生于1990年", "我总忘记密码", f"护照在@discord:{fake_id}那里",
                 f"阿杰的号码 {fake_id[:-1]}{'0' if fake_id[-1] != '0' else '1'}")
     for note in ordinary:
         check(f"kept: {note!r}", a._handle_memory_command(g, f"小夏 记住 {note}", "42", "阿杰")
@@ -356,73 +356,18 @@ def test_evict_memory_prefers_auto() -> None:
           [it["text"] for it in items3] == ["restated"], repr(items3))
 
 
-def test_extract_core_update_no_persist() -> None:
-    """A core tag is split off wherever it sits, and extraction never persists it."""
-    with tempfile.TemporaryDirectory() as d:
-        a = make_agent(Path(d))
-        inside = "ok [CORE_UPDATE]this group is all cat people[/CORE_UPDATE] still talking"
-        stripped, note = a._extract_core_update(inside)
-        check("core: a block inside the reply is split off, the words around it kept",
-              stripped == "ok still talking" and note == "this group is all cat people",
-              repr((stripped, note)))
-        stripped, note = a._extract_core_update(
-            "ok [CORE_UPDATE]this group is all cat people[/CORE_UPDATE]")
-        check("core: terminal tag stripped from reply",
-              "CORE_UPDATE" not in stripped and stripped == "ok", repr(stripped))
-        check("core: terminal note extracted", note == "this group is all cat people", repr(note))
-        check("core: NOT persisted on extract",
-              "g" not in a.core_memory and len(a.core_memory) == 0, repr(dict(a.core_memory)))
-        a._commit_core_memory("g", note)
-        check("core: commit persists",
-              a.core_memory.get("g") == "this group is all cat people", repr(dict(a.core_memory)))
-
-
-SECRET = "Alice is going through a divorce, keep it quiet"
-
-
-def test_a_private_core_note_never_reaches_the_chat(tmp: Path) -> None:
-    a = make_agent(tmp)
-    for raw, sent, note in (
-            (f"sure thing [CORE_UPDATE]{SECRET}", "sure thing", SECRET),
-            (f"sure thing\n[CORE_UPDATE]\n{SECRET}\n", "sure thing", SECRET),
-            ("sure thing [CORE_UPDATE]", "sure thing", ""),
-            (f"I think [CORE_UPDATE]{SECRET}[/CORE_UPDATE] you should rest",
-             "I think you should rest", SECRET),
-            (f"haha [CORE_UPDATE]{SECRET}[/CORE_UPDATE] [AT:telegram:5]",
-             "haha", SECRET),
-            (f"hey [CORE_UPDATE]Bob moved to Oslo[/CORE_UPDATE] bye [CORE_UPDATE]{SECRET}",
-             "hey bye", SECRET),
-            (f"ok [core_update]{SECRET}[/core_update]", "ok", SECRET)):
-        final = a._final_reply(raw, log_ctx="test")
-        check(f"{raw!r}: the note is not in what is sent",
-              "Alice" not in final.text and "Bob" not in final.text
-              and "CORE_UPDATE" not in final.text.upper(), repr(final.text))
-        check(f"{raw!r}: the words around it are sent", final.text == sent,
-              repr(final.text))
-        check(f"{raw!r}: the note is kept for core memory", final.core_note == note,
-              repr(final.core_note))
-    final = a._final_reply("[CORE_UPDATE]" + SECRET, log_ctx="test")
-    check("a reply that is only a note sends nothing", final.text == "", repr(final))
-    stray = a._final_reply(f"ok [CORE_UPDATE {SECRET}", log_ctx="test")
-    check("a malformed tag is cut with what follows it",
-          stray.text == "ok", repr(stray.text))
-
-
 def test_a_cut_off_note_still_cannot_shrink_core_memory(tmp: Path) -> None:
     a = make_agent(tmp)
     a._commit_core_memory("g", " ".join(f"member{i} likes topic{i}" for i in range(9)))
     old = a.core_memory.get("g")
     check("a long note is kept", bool(old) and len(old) > 150, repr(old))
-    final = a._final_reply("night all [CORE_UPDATE]member0 likes", log_ctx="test")
-    check("the unclosed note is not sent", final.text == "night all", repr(final.text))
-    a._commit_core_memory("g", final.core_note)
-    check("and the truncation guard keeps the old note",
+    a._commit_core_memory("g", "member0 likes")
+    check("the truncation guard keeps the old note",
           a.core_memory.get("g") == old, repr(a.core_memory.get("g"))[:80])
 
 
 async def test_learned_summary_command(tmp: Path) -> None:
-    """'what have you learned' shows this room's memories, promoted material
-    and pending proposals without a model call."""
+    """'what have you learned' tells what people taught it here, without a model call."""
     agent = make_agent(tmp, name="TestBot")
     g = "g-learned"
     import json as _json
@@ -439,12 +384,12 @@ async def test_learned_summary_command(tmp: Path) -> None:
         dict(base, reply="OTHER ROOM", scope=dict(scope, conv_id="elsewhere")),
     )) + "\n", encoding="utf-8")
     out = agent._handle_memory_command(g, "TestBot what have you learned?") or ""
-    check("learned: memories counted", out.startswith("1 memory, "), out)
     check("learned: promoted pair shown",
-          "was: as an AI I cannot, better: nah, no idea" in out and len(out.splitlines()) <= 3, out)
+          'I used to say "as an AI I cannot", now I say "nah, no idea"' in out and len(out.splitlines()) == 2, out)
     check("learned: promoted example shown", "lol same" in out, out)
     check("learned: other room's material excluded", "OTHER ROOM" not in out, out)
-    check("learned: pending count present", "0 under observation until another agreeing reaction arrives" in out, out)
+    owner = agent._handle_memory_command("private:telegram:1", "TestBot what have you learned?", user_id="telegram:1") or ""
+    check("learned: a chat where nobody corrected it", owner.startswith("Nobody has corrected me here yet."), owner)
     check("learned: survives the default character policy verbatim",
           TextProcessing._sanitize_reply(out, agent.agent_lang, agent.reply_style) == out, out)
     check("learned: not matched by an ordinary sentence",
@@ -507,7 +452,7 @@ async def test_a_retold_memory_updates_instead_of_stacking(tmp: Path) -> None:
     turn after turn stacked one note per telling. The second half matters
     more: a merge rule that swallows a neighbouring fact written in the same
     sentence frame is worse than the repetition it fixes."""
-    from persona_agent.prompts import PersonaStyle, dm_output_protocol
+    from persona_agent.prompts import answer_format
     agent = make_agent(tmp)
 
     g = "mem-merge"
@@ -633,13 +578,8 @@ async def test_a_retold_memory_updates_instead_of_stacking(tmp: Path) -> None:
     check("a legacy note merges and keeps its old anchor",
           len(rows) == 1 and rows[0].get("born") == touched, repr(rows))
 
-    protocol = dm_output_protocol(PersonaStyle())
-    check("the DM protocol asks for one updated note, not a second one",
-          "One thing that happened is ONE note" in protocol)
-    # The model cannot see which notes are fresh auto ones, and every other
-    # note is kept beside its restatement (mem-manual, mem-window above).
-    check("the DM protocol does not promise the old note is replaced",
-          "replaces the old one" not in protocol)
+    check("the answer format asks for one updated note, not a second one",
+          "is that whole note with the new part" in answer_format(dm=True))
 
 
 async def test_memory_first_person_render(tmp: Path) -> None:

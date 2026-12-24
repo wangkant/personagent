@@ -1,9 +1,9 @@
 """The languages personagent speaks to the person running it.
 
 English and Chinese sit next to the code that prints them. The other languages
-read `locales/<code>.json`, keyed by the English sentence. The prompts and the
-bundled examples and filters exist in English and Chinese; `content` says which
-of the two a language uses.
+read `locales/<code>.json`, keyed by the English sentence. The files in
+data/ exist in English and Chinese, personas aside; `content` says which of the
+two a language uses.
 """
 from __future__ import annotations
 

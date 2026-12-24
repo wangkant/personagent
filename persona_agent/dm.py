@@ -8,23 +8,21 @@ import re
 import time
 from contextlib import asynccontextmanager
 
-from .access import ADMIN_MODE, API_PLATFORM, PAGE_PLATFORM
+from .access import ADMIN_MODE, PAGE_PLATFORM
 from . import channels
-from . import decision_log
 from . import transport
 from .endpoints import model_problem
 from .llm import ProviderError, _error_text, _status_of, purpose
 from .connector import current_sink
 from .messages import message_time
+from .recent import DM_KEPT, DM_MAX, Waiting
 # An emoji-only draft the sanitizer eats would come back identical from an
 # unchanged prompt, so the one retry carries a note.
 from .decision import EMPTY_DRAFT_RETRY_NOTE as _EMPTY_DRAFT_RETRY_NOTE
 from .decision import PASS, SEND
-from .search import tool_caller
 from .textproc import (
     TextProcessing,
     _person_name,
-    _strip_web_desc,
     _truncate_framed,
 )
 
@@ -47,11 +45,11 @@ _REFUSED_DRAFT_RETRY_NOTE = (
 _DECLINED_RETRY_GAP_S = 300.0
 
 # Platforms whose caller waits on each message: no debounce, every failure reported.
-_ANSWERED_AT_ONCE = frozenset({PAGE_PLATFORM, API_PLATFORM})
+_ANSWERED_AT_ONCE = frozenset({PAGE_PLATFORM})
 _DECLINED_RETRY_READERS = 4096
 
-_DM_HISTORY_MAX = 60
-_DM_HISTORY_KEEP = 40
+_DM_HISTORY_MAX = DM_MAX
+_DM_HISTORY_KEEP = DM_KEPT
 _UNANSWERED_KEEP_CHARS = 1500
 
 
@@ -93,6 +91,17 @@ def _kept_unanswered(said: list[str]) -> list[str]:
     return kept[::-1]
 
 
+def taking_turns(history: list[dict]) -> list[dict]:
+    """For the model the reader's turns in a row are one, so two never sit in a row."""
+    turns: list[dict] = []
+    for turn in history:
+        if turns and turn.get("role") == turns[-1].get("role") == "user":
+            turns[-1] = {**turn, "content": f"{turns[-1]['content']}\n{turn['content']}"}
+        else:
+            turns.append(turn)
+    return turns
+
+
 def _trimmed_history(history: list[dict]) -> list[dict]:
     """Drop a batch of old turns at once: dropping a little every turn would
     shift the whole history and lose its prefix cache each time."""
@@ -109,20 +118,27 @@ def _page_turns(path, conversation: str) -> list[dict]:
     if not isinstance(saved, dict) or str(saved.get("conversation") or "") != conversation:
         return []
     turns: list[dict] = []
-    for message in saved.get("messages") or []:
-        # A message that was never answered is shown to the person, not a turn the character had.
-        if not isinstance(message, dict) or message.get("failed"):
-            continue
+    rows = [row for row in saved.get("messages") or [] if isinstance(row, dict)]
+    for message, following in zip(rows, [*rows[1:], {}]):
+        if message.get("role") == "break":
+            # What stands before it was said in an earlier chat.
+            turns = []
         role, text = message.get("role"), message.get("text")
+        if role == "user" and message.get("picture"):
+            text = "[image]"
+        # Neither a message that was never answered nor a memory command and its answer is a turn the character had.
+        if any(message.get(mark) for mark in ("open", "failed", "command")) or role == "user" and following.get("command"):
+            continue
         if role not in ("user", "assistant") or not isinstance(text, str) or not text.strip():
             continue
-        # One turn per side in a row, as the history keeps them.
-        if turns and turns[-1]["role"] == role:
+        # Its line in the record: the bubbles of one are one turn, as the history keeps them.
+        line = int(message.get("line") or message.get("held") or 0)
+        if turns and turns[-1]["role"] == role and line in (0, turns[-1]["seq"]):
             turns[-1]["content"] += "\n" + text
         else:
-            turns.append({"role": role, "content": text})
+            turns.append({"role": role, "content": text, "seq": line})
     # The words still waiting for this answer are the turn being answered.
-    while turns and turns[-1]["role"] == "user":
+    while turns and turns[-1]["role"] == "user" and not turns[-1]["seq"]:
         turns.pop()
     return turns[-_DM_HISTORY_KEEP:]
 
@@ -142,10 +158,9 @@ class DirectMessages:
         # unread place would hold up every later DM of theirs.
         try:
             text = await self._extract_text(payload)
-            ctrl_text = _strip_web_desc(text) if text else ""
             # A cue is the caller's text: it cannot run a memory command.
             is_command = (bool(text) and not proactive
-                          and self._is_memory_command(ctrl_text))
+                          and self._is_memory_command(text))
         except BaseException:
             self._leave_line(pkey, gate, item)
             raise
@@ -160,12 +175,15 @@ class DirectMessages:
             """Answered like a room's: no model call, no history, and it does
             not consume the pending reply."""
             self.last_dm_activity_at[user_id] = time.time()
+            self._wake(pkey)
             return self._handle_memory_command(
-                pkey, ctrl_text, user_id, nickname)
+                pkey, text, user_id, nickname)
+
+        handle = getattr(current_sink.get(), "reply_handle", "")
 
         async def say(answer: str, *, background: bool = False) -> bool:
             return await self._say_dm_memory_answer(
-                user_id, answer, background=background)
+                user_id, answer, background=background, handle=handle)
 
         # The local page and the API answer each request at once; elsewhere a
         # burst becomes one turn.
@@ -177,13 +195,14 @@ class DirectMessages:
         def take_in() -> int:
             """The reader's words wait for their next turn. Run in line, so a
             reaction is matched against the replies committed before it.
-            Returns the message's number in this conversation."""
+            Returns the message's number in this conversation, or 0 when the
+            turn before it, which had kept it over a restart, answered it."""
+            if mid in self._kept_answered:
+                return 0
             self.last_dm_activity_at[user_id] = time.time()
             self._wake(pkey)
-            # The turn is dated by the newest message it answers.
-            self.__dict__.setdefault("_dm_heard_at", {})[user_id] = min(
-                sent_at or time.time(), time.time())
             self._recent_dirty.add(pkey)
+            self._met(pkey, user_id, nickname, time.time())
             if self.react_learn_enabled:
                 entry = self.pending_reactions.match(
                     channels.dm_learning_key(user_id),
@@ -193,10 +212,15 @@ class DirectMessages:
                         entry, text, nickname, user_id, is_admin,
                         conv_id=channels.dm_learning_key(user_id),
                         is_dm=True))
-            self._dm_unanswered.setdefault(user_id, []).append(text)
+            line = self._dm_unanswered.setdefault(user_id, [])
+            kept = next((i for i, one in enumerate(line) if mid and getattr(one, "mid", "") == mid), len(line))
+            seq = line[kept].seq if kept < len(line) else 0
+            line[kept:kept + 1] = [Waiting.said(text, mid, seq, min(sent_at or time.time(), time.time()), nickname)]
+            self._awaits(pkey)
             self._msg_seq[pkey] += 1
             return self._msg_seq[pkey]
 
+        mid = str(payload.get("message_id") or "")
         waiting = not is_command and not proactive and debounce > 0
         if is_command:
             self._ready(pkey, gate, item, run_command, message=False, say=say)
@@ -218,7 +242,12 @@ class DirectMessages:
             # Overtaken by a newer message, whose turn answers this one too,
             # or a command that is answered once the turn in flight is over.
             return False
+        if outcome == 0 and not is_command and not proactive:
+            if item.granted:
+                self._end_turn(pkey, gate)
+            return False
         if waiting:
+            gen = self._memory_gen(pkey)
             await asyncio.sleep(debounce)
             # A newer message of theirs asks for the turn that answers both.
             if self._msg_seq.get(pkey, 0) != outcome:
@@ -233,7 +262,7 @@ class DirectMessages:
                     self._end_turn(pkey, gate)
                 raise
             # One still being read when this asked was taken in ahead of it.
-            if self._msg_seq.get(pkey, 0) != outcome:
+            if self._msg_seq.get(pkey, 0) != outcome or self._forgotten(pkey, gen, user_id):
                 self._end_turn(pkey, gate)
                 return False
         if is_command:
@@ -266,6 +295,14 @@ class DirectMessages:
                 if self._dm_send_tasks.get(pkey) is asyncio.current_task():
                     self._dm_send_tasks.pop(pkey, None)
 
+    def _dm_answered(self, user_id: str) -> None:
+        for said in self._dm_unanswered.pop(user_id, None) or ():
+            if getattr(said, "kept", False):
+                # Its resend, should one come, is known by its id.
+                self._seen_msg_ids.append(said.mid)
+                self._kept_answered.add(said.mid)
+                self._msg_answered(said.mid)
+
     def _commit_dm_history(self, user_id: str, pkey: str, history: list[dict]) -> None:
         """Keep `history` as the reader's turns, trimmed; the unconsolidated
         turns the trim drops wait in the DM spill for consolidation."""
@@ -280,9 +317,11 @@ class DirectMessages:
                                           key=lambda turn: int(turn.get("seq") or 0)),
                              dm_reader=user_id)
         self.dm_history[user_id] = kept
-        vars(self).get("_dm_heard_at", {}).pop(user_id, None)
         self._recent_dirty.add(pkey)
-        self._maybe_flush_recent()
+        # What the file still has as unanswered goes at once: a killed program would answer it again.
+        # And the page looks up with the answer which line each of its messages stands in.
+        at_once = channels.platform_of(pkey) == PAGE_PLATFORM or (self._recent.snapshot(pkey) or {}).get("unanswered")
+        self._maybe_flush_recent(only=pkey if at_once else "")
 
     def _rehydrate_page(self, user_id: str, pkey: str) -> None:
         """A page chat with no turns held reads the page's saved copy once."""
@@ -294,16 +333,20 @@ class DirectMessages:
         done.add(pkey)
         turns = _page_turns(self.memory_file.parent / "desktop" / "browser-chat.json",
                             user_id.split(":", 1)[-1])
-        for turn in turns:
-            turn["t"], turn["seq"] = 0.0, self._next_seq(pkey)
         if turns:
+            # The numbers they had: a note cites its lines by them, and the page finds its messages.
+            seq = 0 if any(turn["seq"] for turn in turns) else self.window_seq.get(pkey, 0)
+            for turn in turns:
+                turn["t"], turn["seq"] = 0.0, max(turn["seq"], seq + 1)
+                seq = turn["seq"]
+            self.window_seq[pkey] = max(self.window_seq.get(pkey, 0), seq)
             self.dm_history[user_id] = turns
             self._recent_dirty.add(pkey)
 
     async def _say_dm_memory_answer(self, user_id: str, answer: str, *,
-                                    background: bool = False) -> bool:
+                                    background: bool = False, handle: str = "") -> bool:
         """Send a memory command's answer to a DM. `background`: no request
-        of the conversation is open to carry it."""
+        of the conversation is open to carry it; `handle`: the command's topic."""
         pkey = channels.dm_routing_key(user_id)
         # One message per line of the answer, none cut mid-sentence.
         lines = transport.send_by_line.set(True)
@@ -312,7 +355,7 @@ class DirectMessages:
                 if background:
                     send_result = await self._send_background(
                         pkey, lambda: self._send_dm(user_id, answer),
-                        reason="follow_up")
+                        reason="follow_up", handle=handle)
                 else:
                     send_result = await self._send_dm(user_id, answer)
         finally:
@@ -330,15 +373,27 @@ class DirectMessages:
         """The turn the line gave this handler: one model call under the turn
         budget, the send, the commit. Nothing of this user's enters meanwhile."""
         # The reader's words this turn; kept for their next turn unless committed.
-        said: list[str] = []
+        said: list[Waiting] = []
+        asked: list[dict] = []
         committed = False
         mode = "proactive" if proactive else ADMIN_MODE if is_admin else "called"
+        gen = self._memory_gen(pkey)
 
         def silent(reason: str) -> None:
-            # Activity shows a turn that said nothing, and why.
-            asked = "\n".join(said)
-            decision_log.record(pkey, mode, False, reason, asked,
-                                answered=asked, sender=nickname)
+            # The page shows a turn that said nothing, and why; its own chat keeps what was said there itself.
+            fresh = [(one, turn) for one, turn in zip(said, asked) if not one.seq]
+            if fresh and self.chat_log.on and channels.platform_of(pkey) != PAGE_PLATFORM:
+                self._log_chat(pkey)
+                self._undecided[pkey] = (fresh[0][1]["seq"], len(fresh))
+                if self.chat_log.take(pkey, [{**turn, "user_id": user_id, "text": turn["content"]}
+                                             for _one, turn in fresh]):
+                    for one, turn in fresh:
+                        one.seq = turn["seq"]
+            words = "\n".join(said)
+            self._decided(pkey, mode, False, reason, words, answered=words, sender=nickname)
+            sink = current_sink.get()
+            if sink is not None:
+                sink.quiet = reason
 
         try:
             async with self.locks[pkey]:
@@ -352,23 +407,26 @@ class DirectMessages:
                 # A proactive turn leaves the history ending on the bot,
                 # which is what lets _build_dm_prompt add its internal cue.
                 if not proactive:
-                    # Everything let in since the last committed reply is one
-                    # user turn, so two user turns never sit in a row.
-                    said = list(self._dm_unanswered.get(user_id) or [text])
-                    heard = vars(self).get("_dm_heard_at", {}).get(user_id)
-                    history.append({"role": "user",
-                                    "content": "\n".join(said),
-                                    "name": nickname, "t": heard or time.time(),
-                                    "seq": self._next_seq(pkey)})
-                history = _trimmed_history(history)
+                    # Everything let in since the last committed reply is answered at once.
+                    said = list(self._dm_unanswered.get(user_id) or [Waiting.said(text, "", 0, time.time(), nickname)])
+                    if channels.platform_of(pkey) == PAGE_PLATFORM:
+                        # What the page sent again after a failure still waits from the first time.
+                        said = list(dict.fromkeys(reversed(said)))[::-1]
+                    asked = [{"role": "user", "content": str(one), "name": one.name, "t": one.at,
+                              "seq": one.seq or self._next_seq(pkey)} for one in said]
+                history = taking_turns(_trimmed_history(history + asked))
 
             cue = ({"proactive": True, "proactive_cue": text}
                    if proactive else {})
             try:
                 reply, auto_mem = await self._within_turn_budget(self._chat_dm(
                     history, is_admin=is_admin, pkey=pkey, **cue))
+                if not (proactive or (reply or "").strip()):
+                    raise RuntimeError("the model answered nothing")
             except Exception as e:
                 logger.warning("[Agent] DM model call failed: %s", e)
+                if self._forgotten(pkey, gen, user_id):
+                    return False
                 # The page and the API report every failure: their caller turns it into an error.
                 page = channels.platform_of(pkey) in _ANSWERED_AT_ONCE
                 # Tell the waiting reader; not committed to the history.
@@ -393,6 +451,8 @@ class DirectMessages:
                             item["cause"] = cause
                 silent("model failed")
                 return False
+            if self._forgotten(pkey, gen, user_id):
+                return False
             if not reply:
                 silent("passed")
                 return False
@@ -403,30 +463,35 @@ class DirectMessages:
             if final.verdict != SEND:
                 silent("passed" if final.verdict == PASS else "blocked")
                 return False
-            reply, pending_core = final.text, final.core_note
+            reply = final.text
 
             def record(spoken: str) -> None:
-                # A one-on-one chat shows in Activity what was said, as a group does.
-                decision_log.record(
-                    pkey, mode, True, "proactive" if proactive else "addressed",
-                    spoken, answered="\n".join(said))
+                # A one-on-one chat shows on the page what was said, as a group does.
+                self._decided(pkey, mode, True, "proactive" if proactive else "addressed",
+                              spoken, answered="\n".join(said), sender=nickname)
+
+            def commit(spoken: str) -> None:
+                # On top of what is held now: a forget meanwhile may have taken some of it.
+                self._commit_dm_history(user_id, pkey, [
+                    *self.dm_history.get(user_id, []), *asked,
+                    {"role": "assistant", "content": spoken,
+                     "t": time.time(), "seq": self._next_seq(pkey)}])
 
             async with self._dm_sending(pkey):
                 send_result = await self._send_dm(user_id, reply)
+            if self._forgotten(pkey, gen, user_id):
+                return send_result.partial or send_result.success
             if not send_result.success:
                 logger.warning(
                     "[Agent] DM delivery failed (user=%s, partial=%s)",
                     user_id, send_result.partial)
-                # Commit the delivered prefix; the core note and memory are withheld.
+                # Commit the delivered prefix; what it would remember is withheld.
                 if send_result.partial and send_result.delivered:
                     async with self.locks[pkey]:
-                        history.append({"role": "assistant",
-                                        "content": send_result.delivered,
-                                        "t": time.time(), "seq": self._next_seq(pkey)})
                         # Before the commit, which may write both to disk.
                         if not proactive:
-                            self._dm_unanswered.pop(user_id, None)
-                        self._commit_dm_history(user_id, pkey, history)
+                            self._dm_answered(user_id)
+                        commit(send_result.delivered)
                         committed = True
                     record(send_result.delivered)
                 else:
@@ -434,16 +499,14 @@ class DirectMessages:
                 return send_result.partial
 
             async with self.locks[pkey]:
-                history.append({"role": "assistant", "content": reply,
-                                "t": time.time(), "seq": self._next_seq(pkey)})
                 if not proactive:
-                    self._dm_unanswered.pop(user_id, None)
-                self._commit_dm_history(user_id, pkey, history)
+                    self._dm_answered(user_id)
+                commit(reply)
                 committed = True
-                self._commit_core_memory(pkey, pending_core)
-                if auto_mem:
-                    self._save_auto_memory(pkey, auto_mem)
-                self._mark_used(pkey, reply)
+                if self._memory_gen(pkey) == gen:
+                    if auto_mem:
+                        self._save_auto_memory(pkey, auto_mem)
+                    self._mark_used(pkey, reply)
                 self._maybe_consolidate(pkey, "trim")
                 # A proactive reply answers no message of the reader's. On
                 # record before the line moves: the next message may react.
@@ -459,7 +522,7 @@ class DirectMessages:
             return True
         finally:
             # No await: this also runs when the turn is cancelled.
-            if said and not committed:
+            if said and not committed and not self._forgotten(pkey, gen, user_id):
                 self._dm_unanswered[user_id] = _kept_unanswered(said)
                 self._recent_dirty.add(pkey)
 
@@ -468,6 +531,7 @@ class DirectMessages:
         the friend register, `pkey` ("private:<uid>") the memory namespace,
         and `proactive_cue` is a scheduler's note, framed as external material.
         Returns (reply, memory)."""
+        reasoned = self._reasoner(pkey)
         await self._prepare_retrieval(self._last_user_text(history), pkey)
         prompt = self._build_dm_prompt(history, is_admin=is_admin,
                                        proactive=proactive, pkey=pkey,
@@ -476,8 +540,7 @@ class DirectMessages:
         # Searched once here, so the retry reuses it. Before the context joins
         # the last turn: the search decision reads that turn as the person's.
         if not proactive:
-            with tool_caller(is_admin):
-                messages = await self._ground_with_search(messages)
+            messages = await self._ground_with_search(messages)
         messages = prompt.messages_with_context(messages)
 
         async def draft(system_text: str) -> tuple[str, str]:
@@ -494,11 +557,13 @@ class DirectMessages:
                     # `reply` is the whole schema, so recovered prose is unambiguous.
                     plain_text_fallback=True,
                 )
-            reply, reasoning, intent, mem = TextProcessing._parse_model_output(
+            reply, reasoning, intent, mem, own = TextProcessing._parse_model_output(
                 raw, self.llm_dm_model)
             if reasoning:
                 logger.debug("[Agent] DM model metadata parsed (intent=%s, reasoning_chars=%d)",
                              intent or "?", len(reasoning))
+            self._self_said[pkey] = own
+            reasoned(reasoning)
             return reply, mem
 
         reply, mem = await draft(system)

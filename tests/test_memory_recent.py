@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from persona_agent import recent
-from persona_agent.agent import Agent
+from persona_agent.agent import Agent, _loop_time
 from persona_agent.transport import _MAX_CONNECTOR_CONVS, SendResult
 
 from helpers import check
@@ -110,6 +110,9 @@ async def test_a_restart_brings_back_the_window(tmp: Path) -> None:
     await agent.handle_event(_dm_event("are you there", "d2"))
     check("the unanswered words wait", agent._dm_unanswered.get(READER) == [
         "are you there"], repr(agent._dm_unanswered))
+    check("and stand in the record, which outlives this file",
+          [(r["text"], r["seq"]) for r in agent.chat_log.read(f"private:{READER}")][-1]
+          == ("are you there", agent._dm_unanswered[READER][0].seq))
 
     again = _restart(tmp, agent)
     check("the room's lines are back",
@@ -210,8 +213,8 @@ async def test_the_page_chat_reads_the_pages_copy_once(tmp: Path) -> None:
     page = tmp / "desktop" / "browser-chat.json"
     page.parent.mkdir()
     page.write_text(json.dumps({"conversation": "abc", "messages": [
-        {"role": "user", "text": "I like tea", "seq": 1},
-        {"role": "assistant", "text": "Noted.", "seq": 2},
+        {"role": "user", "text": "I like tea", "seq": 1, "line": 7},
+        {"role": "assistant", "text": "Noted.", "seq": 2, "line": 8},
         {"role": "assistant", "picture": "x.png", "seq": 3},
         {"role": "user", "text": "and now?", "seq": 4}]}), encoding="utf-8")
     payload = {"post_type": "message", "message_type": "private",
@@ -223,9 +226,15 @@ async def test_the_page_chat_reads_the_pages_copy_once(tmp: Path) -> None:
           [(m["role"], m["content"]) for m in seen[0]]
           == [("user", "I like tea"), ("assistant", "Noted."), ("user", "and now?")],
           repr(seen))
+    check("under the numbers they had, by which a note cites them",
+          [m["seq"] for m in agent.dm_history["browser:abc"]] == [7, 8, 9, 10], repr(agent.dm_history))
     agent.dm_history.pop("browser:abc")
+    agent._recent_flushed_at = _loop_time()
     await agent._handle_dm("browser:abc", {**payload, "message_id": "p2"},
                            is_admin=True)
+    held = json.loads((tmp / "recent.json").read_text(encoding="utf-8"))["convs"]["private:browser:abc"]["dm"]
+    check("on disk with the answer: the page looks there for its messages",
+          held == agent.dm_history["browser:abc"], repr(held))
     check("read only once", [m["content"] for m in seen[1]] == ["and now?"],
           repr(seen[1]))
 

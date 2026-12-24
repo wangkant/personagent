@@ -17,6 +17,7 @@ from pathlib import Path
 
 from persona_agent import dm
 from persona_agent.agent import Agent
+from persona_agent.dm import taking_turns
 from persona_agent.prompts import MODEL_FAILURE_EXCUSES
 from persona_agent.textproc import TextProcessing
 from persona_agent.transport import SendResult
@@ -32,7 +33,7 @@ def _said(turns) -> list:
     """Turns as role and content; their times and numbers are checked in
     tests/test_memory_recent.py."""
     return [{k: v for k, v in dict(m).items() if k in ("role", "content")}
-            for m in turns or []]
+            for m in taking_turns(turns or [])]
 
 
 def _collect_dms(agent: Agent) -> list:
@@ -212,6 +213,7 @@ async def test_a_dm_turn_over_its_budget_ends_with_the_failure_line_once(
           and _said(agent.dm_history["42"]) == [
               _user("you there?", "hello??", "ok?"), _bot("there you are")],
           repr(agent.dm_history.get("42")))
+    check("each a line of its own", len({row["seq"] for row in agent.dm_history["42"]}) == 4)
     check("nothing stays held", PKEY not in agent._pending_outbound)
 
 
@@ -483,7 +485,7 @@ async def test_a_refused_dm_draft_is_drafted_again(tmp: Path) -> None:
 
 
 async def test_every_silent_end_of_a_dm_turn_is_on_record(tmp: Path) -> None:
-    """A DM turn that said nothing left no row in Activity."""
+    """A DM turn that said nothing left no row in the decision log."""
     from persona_agent.decision_log import LOG
 
     def last_row() -> dict:

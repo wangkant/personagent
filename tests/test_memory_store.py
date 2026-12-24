@@ -125,7 +125,7 @@ def test_a_cut_off_core_rewrite_is_refused_and_a_gradual_one_kept(tmp: Path) -> 
     rows = [r for r in _trash_rows(a) if r["kind"] == "core"]
     check("the replaced version is in the trash",
           [(r["item"]["text"], r["why"], r["by"]) for r in rows]
-          == [(long_note, "rewritten", "reply")], repr(rows))
+          == [(long_note, "rewritten", "fold")], repr(rows))
     check("core_at is kept", a.memory_state.core_at("g") is not None)
     check("restore brings the earlier version back",
           a._restore(rows[0]["tid"]) == "ok" and a.core_memory["g"] == long_note)
@@ -144,7 +144,7 @@ def test_the_page_forgets_by_id_and_by_the_old_text_key(tmp: Path) -> None:
     check("by id", tid.startswith("r") and [it["text"] for it in a.memories["g"]]
           == ["Kim likes coffee"])
     check("a second forget finds nothing", a._forget_item("g", "note", sam["id"]) == "")
-    check("by the legacy text key", a._forget_note("g", embeddings.text_key(kim["text"]))
+    check("by the legacy text key", a._forget_item("g", "note", embeddings.text_key(kim["text"]))
           and a.memories["g"] == [])
     check("both are restorable", {r["item"]["text"] for r in a._removed_items("g")}
           == {"Sam likes tea", "Kim likes coffee"})
@@ -324,9 +324,6 @@ def test_the_call_budget(tmp: Path) -> None:
     budget.succeeded("k")
     check("success resets", state.data["fails_in_row"] == 0
           and state.data["per_conv"]["k"]["fails"] == 0)
-    status = budget.status(now + 60, 40, "k")
-    check("the status the page shows", status["calls_today"] == 16 and status["cap"] == 40
-          and status["paused_until"] > 0, repr(status))
     state.save(force=True)
     check("saved and loaded", memstate.MemoryState(tmp / "memory_state.json").data
           ["per_conv"]["g"]["count"] == 16)

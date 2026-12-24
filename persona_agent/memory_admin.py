@@ -22,7 +22,8 @@ from pathlib import Path
 from . import langs
 
 KINDS = {"core": "Always in mind", "thread": "Earlier in this chat",
-         "note": "Fact", "episode": "Event"}
+         "note": "Fact", "episode": "Event",
+         "self": "Said about itself"}
 # A review against the chat record removes with the same reasons as consolidation.
 REASONS = {"replaced": "Corrected, or replaced by a newer fact", "merged": "Merged with another fact",
            "ended": "No longer current, or no longer supported by the chat record",
@@ -86,9 +87,13 @@ def _no_such_id(removed: bool = False) -> None:
 
 def _files_class():
     """The memory stores alone, as the stopped character opens them."""
-    from . import access, embeddings
+    from functools import cached_property
+
+    from . import access, approvals, embeddings, reactions
     from .agent import Agent
     from .memory import Memory
+    from .outbox import HandleStore
+    from .recent import RecentStore
     from .views import DataViews
 
     class Files(Memory):
@@ -96,38 +101,82 @@ def _files_class():
         _sidecar = Agent._sidecar
         _save_json = staticmethod(DataViews._save_json)
 
-        def __init__(self, memory_file: Path, core_file: Path, runtime: Path, settings) -> None:
+        def __init__(self, memory_file: Path, core_file: Path, runtime: Path, settings, home: Path) -> None:
             self.memory_file, self.core_memory_file, self.runtime = memory_file, core_file, runtime
+            self.home = home
             # The log's switch, so a forget here reaches the log as well.
             self.settings = settings
             self.persona_name = settings.persona_name
+            self.admin_name = settings.admin_name
             self.memory_max_per_conversation = settings.memory_max_per_conversation
             self.memory_share_rooms = settings.memory_share_rooms
             self.embedding_model = settings.embedding_model
             self.admin_ids = set(settings.admin_ids)
             self.connector_qq_platforms = set(settings.connector_qq_platforms)
             self.buffers: dict = {}
+            self.last_activity_at: dict = {}
+            self.last_dm_activity_at: dict = {}
+            self.connector_handles = HandleStore(runtime / "connector_handles.json")
+            self._recent_dirty: set[str] = set()
             self.memories = self._load_memories()
             self.core_memory = self._load_core_memory()
+
+        @property
+        def character(self) -> dict:
+            from . import lineage
+            return lineage.present(self.home, self.runtime, self.persona_name)
 
         @property
         def embedding_cache(self):
             return self._sidecar("_embedding_cache", embeddings.EmbeddingCache,
                                  self.runtime / "embeddings.jsonl")
 
+        @property
+        def stickers(self):
+            from .stickers import StickerLibrary
+            return StickerLibrary(self.home / self.settings.stickers_dir, self.runtime / self.settings.stickers_file,
+                                  self.runtime / "unknown_stickers.jsonl")
+
+        @cached_property
+        def _recent(self) -> RecentStore:
+            """The lines the next start would bring back: a forget reaches them too."""
+            store = RecentStore(self.memory_file.with_name("recent.json"))
+            store.load()
+            return store
+
+        def _maybe_flush_recent(self, force: bool = False) -> None:
+            if self._recent_dirty:
+                self._recent.write()
+                self._recent_dirty.clear()
+
+        @cached_property
+        def pending_reactions(self) -> reactions.PendingReplies:
+            return reactions.PendingReplies(max_per_conv=self.settings.react_max_pending,
+                                            state_file=self.memory_file.with_name("pending_reactions.json"))
+
+        @cached_property
+        def teacher_stats(self) -> reactions.TeacherStats:
+            return reactions.TeacherStats(self.runtime / "teacher_stats.json")
+
+        def _approvals(self) -> approvals.Store:
+            return approvals.Store(approvals.path_in(self.runtime))
+
         def _admins(self) -> frozenset[str]:
-            from .approvals import approved_admins
             return access.parse_ids(self.admin_ids, native_platforms=self.connector_qq_platforms) \
-                | access.page_owner(self.runtime) | approved_admins(self.runtime)
+                | access.page_owner(self.runtime) | approvals.approved_admins(self.runtime)
 
     return Files
+
+
+def files_of(home: Path, memory_file: Path, core_file: Path, runtime: Path, settings):
+    return _files_class()(memory_file, core_file, runtime, settings, home)
 
 
 class FileBackend:
     """Reads and edits the files; only while this command holds the home."""
 
     def __init__(self, memory_file: Path, core_file: Path, runtime: Path, settings) -> None:
-        self.files = _files_class()(memory_file, core_file, runtime, settings)
+        self.files = files_of(_root(), memory_file, core_file, runtime, settings)
 
     def listing(self, chat: str) -> dict:
         from .dashboard import memory_listing
@@ -255,6 +304,9 @@ def _memory_rows(chat: dict) -> list[list[str]]:
         checked = _day(fact["checked"]) if fact.get("checked") else langs.term("not yet")
         rows.append([fact["id"], langs.term(KINDS["note"]), _about(fact), _day(fact.get("born")),
                      _day(fact.get("used")), checked, _short(fact.get("text"))])
+    for said in chat.get("self", []):
+        rows.append([said["id"], langs.term(KINDS["self"]), "", _day(said.get("born")), "—", "—",
+                     _short(said.get("text"))])
     for event in chat.get("events", []):
         rows.append([event["id"], langs.term(KINDS["episode"]),
                      ", ".join(event.get("names") or []), _day(event.get("t0")), "—", "—",
@@ -353,6 +405,7 @@ def _items(listing: dict) -> list[tuple[str, str, str]]:
             out.append((conv, "thread", chat["thread"]["id"]))
         out += [(conv, "note", f["id"]) for f in chat.get("facts", [])]
         out += [(conv, "episode", e["id"]) for e in chat.get("events", [])]
+        out += [(conv, "self", s["id"]) for s in chat.get("self", [])]
     return out
 
 
@@ -497,9 +550,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
         return 1
     except Unreachable as error:
         if str(error) == "activity off":
-            _say("The service is running, but its activity data is turned off "
-                 "(DASHBOARD_ENABLED=false), so its memory cannot be reached from here. "
-                 "Turn activity data on, or stop the service first.")
+            _say("The service is running with DASHBOARD_ENABLED=false, so its memory cannot be "
+                 "reached from here. Set it to true and restart the service, or stop the service first.")
         else:
             _say("The running service did not answer. Try again in a moment.")
         return 1

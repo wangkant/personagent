@@ -5,24 +5,27 @@ import asyncio
 import logging
 import random
 import time
-from datetime import date
+from datetime import datetime
 from typing import Optional
 
 from . import access
+from . import bonds
 from . import channels
-from . import decision_log
 from .decision import SEND
-from .textproc import (
-    TextProcessing,
-)
+from .dm import taking_turns
 
 logger = logging.getLogger("agent")
+
+#: Nobody is spoken to first between these hours, on the character's clock.
+NIGHT_FROM, NIGHT_TO = 23, 8
+#: The least time between two openers to one person, whatever .env says.
+ONE_A_DAY_S = 20 * 3600.0
 
 
 class Proactive:
     async def loop_proactive(self) -> None:
-        """Opt-in loop (PROACTIVE_ENABLED): at most one unprompted group or DM
-        message per tick, never in sleep hours."""
+        """With PROACTIVE_ENABLED: at most one unprompted group or DM message
+        per tick, never at night."""
         if not self.enabled or not self.proactive_enabled:
             return
         logger.info(
@@ -33,9 +36,10 @@ class Proactive:
         while True:
             try:
                 await asyncio.sleep(self.proactive_interval_s)
-                if TextProcessing._is_sleep_hour():
+                hour = datetime.now(self._prompt_tz()).hour
+                if hour >= NIGHT_FROM or hour < NIGHT_TO:
                     continue
-                acted = await self._maybe_proactive_groups()
+                acted = not self.proactive_only_me and await self._maybe_proactive_groups()
                 if not acted:
                     await self._maybe_proactive_dms()
             except asyncio.CancelledError:
@@ -49,8 +53,9 @@ class Proactive:
 
     def _proactive_platform_ok(self, key: str) -> bool:
         """Whether PROACTIVE_PLATFORMS lets the loop speak first on the
-        platform of `key` (a routing key or a user id); empty allows all."""
-        return (not self.proactive_platforms
+        platform of `key` (a routing key or a user id); empty allows all, and
+        the page is never left out."""
+        return (not self.proactive_platforms or channels.platform_of(key) == access.PAGE_PLATFORM
                 or channels.platform_of(key) in self.proactive_platforms)
 
     def _route_platform(self, key: str) -> str:
@@ -67,13 +72,12 @@ class Proactive:
         now = time.time()
         groups = list(self.buffers.keys()) or list(self._group_allowlist())
         random.shuffle(groups)
-        paused = self._paused_groups()
         waiting_on = self._approval_platforms()
         allowed = self._group_allowlist() | self._approved("group")
         declined = self._approved("declined")
         for gid in groups:
             # DMs are the DM pass's; an unreachable room costs no model call.
-            if (channels.is_dm(gid) or gid in paused
+            if (channels.is_dm(gid) or self._muted(gid)
                     or not self._proactive_platform_ok(gid)
                     or self._background_route(gid) is None):
                 continue
@@ -109,18 +113,21 @@ class Proactive:
     async def _proactive_group_turn(self, gid: str, now: float) -> bool:
         """Ask the model for an opener and send it. True if the room read
         any of it."""
+        gen = self._memory_gen(gid)
         try:
             reply, intent, mem = await self._within_turn_budget(
                 self._think(gid, mode="proactive"))
         except Exception as e:
             logger.warning("[Agent] proactive group think failed (%s): %s", gid, e)
-            decision_log.record(gid, "proactive", False, "model failed")
+            self._decided(gid, "proactive", False, "model failed")
             return False
         # Mark the attempt either way so a PASS doesn't re-roll every tick.
         self.last_proactive_at[gid] = now
+        if self._forgotten(gid, gen):
+            return False
         final = self._final_reply(reply, log_ctx=f"mode=proactive, group={gid}")
         if final.verdict != SEND:
-            decision_log.record(gid, "proactive", False, "proactive")
+            self._decided(gid, "proactive", False, "proactive")
             return False
         reply, at_uid = final.text, final.at_uid
         # Buffered below: NapCat does not echo the bot's own messages.
@@ -137,10 +144,9 @@ class Proactive:
                 self.last_reply_at[gid] = now
                 self._openers()[gid] = now
                 self._append_buffer(gid, self.persona_name, result.delivered)
-                decision_log.record(gid, "proactive", True, "proactive",
-                                    result.delivered)
+                self._decided(gid, "proactive", True, "proactive", result.delivered)
             else:
-                decision_log.record(gid, "proactive", False, "delivery failed")
+                self._decided(gid, "proactive", False, "delivery failed")
             return result.partial
         # Read before the opener joins the buffer: what it was said after.
         ctx_lines = [f"{m['name']}: {m['text']}"
@@ -148,11 +154,11 @@ class Proactive:
         self.last_reply_at[gid] = now
         self._openers()[gid] = now
         self._append_buffer(gid, self.persona_name, reply)
-        self._commit_core_memory(gid, final.core_note)
-        if mem:
-            self._save_auto_memory(gid, mem)
-        self._mark_used(gid, reply)
-        decision_log.record(gid, "proactive", True, "proactive", reply)
+        if self._memory_gen(gid) == gen:
+            if mem:
+                self._save_auto_memory(gid, mem)
+            self._mark_used(gid, reply)
+        self._decided(gid, "proactive", True, "proactive", reply)
         # A quote or an @ in answer to it is a reaction like any other.
         if self.react_learn_enabled:
             self.pending_reactions.record(
@@ -173,14 +179,16 @@ class Proactive:
         targets = {uid for uid in allowed | admins if channels.is_native(uid)}
         targets.update(uid for uid in list(self.last_dm_activity_at)
                        if not channels.is_native(uid))
-        # A plan they told of, due in the last few days, is worth asking after.
+        # Something of the last few days is worth asking after: a plan of theirs, a promise to them.
         due = {uid: ep for uid, ep in self._due_followups().items()
                if not channels.is_native(uid) or uid in allowed | admins}
         targets.update(due)
         # Sorted before the shuffle: a set's order differs from run to run,
         # and a seeded test must be able to replay the pick.
-        targets = sorted(uid for uid in targets if self._proactive_platform_ok(uid))
+        targets = sorted(uid for uid in targets if self._proactive_platform_ok(uid)
+                         and (not self.proactive_only_me or access.is_admin(uid, admins)))
         random.shuffle(targets)
+        targets.sort(key=lambda uid: uid not in due)
         for uid in targets:
             pkey = channels.dm_routing_key(uid)
             route = self._background_route(pkey)
@@ -209,7 +217,10 @@ class Proactive:
             # They have not answered the last opener.
             if self._openers().get(key, 0.0) > last_act:
                 continue
-            if random.random() > self.proactive_dm_prob:
+            if any(now - self._openers().get(channels.dm_learning_key(u), 0.0) < ONE_A_DAY_S
+                   for u in self._same_person(uid)):
+                continue
+            if uid not in due and random.random() > self.proactive_dm_prob:
                 continue
             # Their own message is being read or answered: not the moment.
             if pkey in self._pending_outbound:
@@ -227,47 +238,47 @@ class Proactive:
         return False
 
     def _due_followups(self) -> dict:
-        """{reader: event} for private chats with a plan due 0 to 3 days ago
-        that no opener has asked after yet."""
-        today = date.today()
+        """{reader: row} for private chats with a plan of theirs, or a promise
+        of the character's, due 0 to 3 days ago that nobody has come back to."""
+        today = datetime.now(self._prompt_tz()).date()
         out: dict = {}
-        store = self.episode_store
-        for conv in store.convs():
-            uid = channels.dm_user(conv)
-            if not uid:
-                continue
-            for ep in store.episodes(conv):
-                try:
-                    day = date.fromisoformat(str(ep.get("due") or ""))
-                except ValueError:
-                    continue
-                if not ep.get("followed") and 0 <= (today - day).days <= 3:
-                    out[uid] = ep
+        rows = [(conv, ep) for conv in self.episode_store.convs()
+                for ep in self.episode_store.episodes(conv)]
+        rows += [(row.get("conv"), row) for row in self.self_book.own()]
+        for conv, row in rows:
+            uid = channels.dm_user(str(conv or ""))
+            days = bonds.plan_day(row, today)
+            if uid and days is not None and days <= 0:
+                out[uid] = row
         return out
 
     async def _proactive_dm_turn(self, uid: str, pkey: str, is_admin: bool,
                                  now: float, followup: Optional[dict] = None) -> bool:
         """Ask the model for an opener and send it; `followup` is a due plan
-        of theirs to ask after. True if they read any of it."""
+        or promise to come back to. True if they read any of it."""
         self._wake(pkey)
-        history = list(self.dm_history.get(uid, []))[-10:]
-        cue = ({"proactive_cue": f"They had planned this for {followup['due']}: "
-                                 f"{followup.get('text', '')}"}
+        gen = self._memory_gen(pkey)
+        history = taking_turns(self.dm_history.get(uid, []))[-10:]
+        promise = followup is not None and "conv" in followup
+        cue = ({"proactive_cue": f"{'You promised' if promise else 'They had planned'} this for "
+                                 f"{followup['due']}: {followup.get('text', '')}"}
                if followup else {})
         try:
             reply, mem = await self._within_turn_budget(self._chat_dm(
                 history, is_admin=is_admin, proactive=True, pkey=pkey, **cue))
         except Exception as e:
             logger.warning("[Agent] proactive DM failed (%s): %s", uid, e)
-            decision_log.record(pkey, "proactive", False, "model failed")
+            self._decided(pkey, "proactive", False, "model failed")
             return False
         # Marked either way so a PASS doesn't re-roll every tick; the
         # learning key, which eviction also pops.
         self.last_proactive_at[channels.dm_learning_key(uid)] = now
+        if self._forgotten(pkey, gen, uid):
+            return False
 
         final = self._final_reply(reply, log_ctx=f"proactive DM user={uid}")
         if final.verdict != SEND:
-            decision_log.record(pkey, "proactive", False, "proactive")
+            self._decided(pkey, "proactive", False, "proactive")
             return False
         reply = final.text
 
@@ -279,28 +290,31 @@ class Proactive:
                            uid, result.partial)
             # They read the delivered part; keep it on record.
             if result.partial and result.delivered:
+                self._openers()[channels.dm_learning_key(uid)] = now
                 self._commit_dm_history(uid, pkey, [
                     *self.dm_history.get(uid, []),
                     {"role": "assistant", "content": result.delivered,
                      "t": time.time(), "seq": self._next_seq(pkey)}])
-                self._openers()[channels.dm_learning_key(uid)] = now
-                decision_log.record(pkey, "proactive", True, "proactive",
-                                    result.delivered)
+                self._decided(pkey, "proactive", True, "proactive", result.delivered)
             else:
-                decision_log.record(pkey, "proactive", False, "delivery failed")
+                self._decided(pkey, "proactive", False, "delivery failed")
             return result.partial
+        # Before the commit, which may write both to disk.
+        self._openers()[channels.dm_learning_key(uid)] = now
         self._commit_dm_history(uid, pkey, [
             *self.dm_history.get(uid, []),
             {"role": "assistant", "content": reply,
              "t": time.time(), "seq": self._next_seq(pkey)}])
-        self._openers()[channels.dm_learning_key(uid)] = now
-        decision_log.record(pkey, "proactive", True, "proactive", reply)
-        self._commit_core_memory(pkey, final.core_note)
-        if mem:
-            self._save_auto_memory(pkey, mem)
-        self._mark_used(pkey, reply)
+        self._decided(pkey, "proactive", True, "proactive", reply)
+        if self._memory_gen(pkey) == gen:
+            if mem:
+                self._save_auto_memory(pkey, mem)
+            self._mark_used(pkey, reply)
         if followup is not None:
             followup["followed"] = True
-            self._save_episodes()
+            if promise:
+                self._save_self_book()
+            else:
+                self._save_episodes()
         logger.info("[Agent] proactive DM (%s): %r", uid, reply[:60])
         return True

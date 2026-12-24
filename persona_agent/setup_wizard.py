@@ -12,12 +12,13 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from persona_agent.config_env import DEFAULT_LLM_BASE_URL
@@ -26,7 +27,7 @@ from persona_agent import connections
 from persona_agent import home as homes
 from persona_agent import langs
 from persona_agent.prompts import render_persona_template
-from persona_agent.storage import PRIVATE_FILE_MODE
+from persona_agent.storage import PRIVATE_FILE_MODE, atomic_write_text
 
 LANGS = langs.CODES
 DEFAULT_NAMES = langs.DEFAULT_NAMES
@@ -206,8 +207,8 @@ _TEXT: dict[str, tuple[str, str]] = {
     "name_explain": ("Name = what people in the chat call the bot. It answers when its name comes up.",
                      "名称即群成员对机器人的称呼。消息中出现该名称时，机器人会作出回应。"),
     "name": ("Bot name", "机器人名称"),
-    "renamed": ("(a new name starts a new character: what {old} learned does not carry over)",
-                "（更改名称即创建新角色：{old}学到的内容不会沿用）"),
+    "switched": ("(another character: what {old} learned and said about itself is set aside until you switch back)",
+                 "（已更换角色：{old}学到的内容和自述将暂停使用，切换回来后恢复）"),
     "name_follows": ("(the name follows the character: {name})", "（名称已随角色更改为{name}）"),
     "lang_switched": ("(the examples, filters and checks switch to {lang} as well)",
                       "（示例、过滤规则和检查也将一并切换为{lang}）"),
@@ -251,23 +252,21 @@ _TEXT: dict[str, tuple[str, str]] = {
     "start_status": ("Character: {name}  |  API key: {masked}", "角色：{name}  |  API Key：{masked}"),
     "start_no_name": ("not yet chosen", "尚未选择"),
     "start_no_key": ("not yet entered", "尚未填写"),
-    "start_bad_choice": ('"{choice}" is not one of the options. Enter a number from 0 to 6.',
-                         "「{choice}」不是可选项。请输入 0 至 6 之间的数字。"),
+    "start_bad_choice": ('"{choice}" is not one of the options. Enter a number from 0 to 5.',
+                         "「{choice}」不是可选项。请输入 0 至 5 之间的数字。"),
     "start_menu": ("1. Chat (first time: set up your model and character)\n"
                    "2. Model, API key and character settings\n"
                    "3. Connect a chat platform (QQ, WeChat, Telegram, Discord, Matrix and others)\n"
                    "4. Start the installed AstrBot\n"
                    "5. Start personagent with the connected chat platforms\n"
-                   "6. Watch the offline demo (no API key needed)\n"
                    "0. Exit",
                    "1. 开始聊天（首次使用会先配置模型和角色）\n"
                    "2. 设置模型、API Key 和角色\n"
                    "3. 连接聊天平台（QQ、微信、Telegram、Discord、Matrix 等）\n"
                    "4. 启动已安装的 AstrBot\n"
                    "5. 启动 personagent 及已连接的聊天平台\n"
-                   "6. 观看离线演示（无需 API Key）\n"
                    "0. 退出"),
-    "start_choose": ("Choose 0–6", "请选择 0–6"),
+    "start_choose": ("Choose 0–5", "请选择 0–5"),
     "start_failed": ("The command exited with code {code}. You can retry from this menu.",
                      "命令已退出，状态码为 {code}。可在菜单中重新操作。"),
     "connect_q": ("Connect to AstrBot now? (No = skip AstrBot)",
@@ -301,28 +300,15 @@ _TEXT: dict[str, tuple[str, str]] = {
                    "personagent 的 HTTPS 地址（按回车键 = 保留 {url} 并使用主机网络）"),
     "url_refused": ("The plugin only accepts a 127.0.0.1 / localhost address or an https:// one.",
                     "插件仅接受 127.0.0.1 / localhost 地址或 https:// 地址。"),
-    "coding_connected": ("{name} is in {target}. Start a new session there and ask it to talk to {name}.",
-                         "{name} 已接入 {target}。请在其中新建会话，并让其与 {name} 对话。"),
     "coding_removed": ("personagent is out of {target}.", "personagent 已从 {target} 移除。"),
+    "coding_gone": ("personagent no longer connects to {target}: that connection was removed. `{cmd} {target} "
+                    "--remove` takes out the entry an earlier version left there.",
+                    "personagent 不再连接 {target}，该连接功能已移除。运行 `{cmd} {target} --remove` 可清除早期版本在其中"
+                    "留下的条目。"),
+    "api_gone": ("The API for other programs was removed. Run `{cmd}` to list the platforms personagent can connect.",
+                 "供其他程序使用的 API 已移除。请运行 `{cmd}` 查看可连接的平台。"),
     "coding_no_cli": ("`{command}` is not on PATH. Install it first, then run this again.",
                       "PATH 中未找到 `{command}`。请先安装，然后重新运行此命令。"),
-    "coding_no_key": ("No model key yet: run personagent and paste it into the page first.",
-                      "尚未设置模型密钥：请先运行 personagent，并在页面中填写。"),
-    "coding_dsh_restart": ("Restart DeepSeek Harness first. A way of running it you have not started yet "
-                           "has no profile: start it once and run this again.",
-                           "请先重启 DeepSeek Harness。尚未启动过的运行方式没有配置文件：请先启动一次，再运行此命令。"),
-    "coding_react": ("When a turn ends the character may say a line. The folder's name and the start of the "
-                     "coding agent's last message go to your model service, at most once per "
-                     "CODING_REACT_COOLDOWN_S.",
-                     "每轮结束时，角色可能会发表一句评论。文件夹名称及编程助手最后一条消息的开头将发送至你的模型服务，"
-                     "每个 CODING_REACT_COOLDOWN_S 周期内最多一次。"),
-    "coding_no_dsh": ("No DeepSeek Harness profile under {path}. Start it once, then run this again.",
-                      "{path} 下没有 DeepSeek Harness 配置。请先启动一次，再运行此命令。"),
-    "coding_no_react_dsh": ("--react is for claude-code and codex: DeepSeek Harness has no way yet to "
-                            "show a hook's message to you.",
-                            "--react 仅支持 claude-code 和 codex：DeepSeek Harness 目前无法向你显示 hook 的消息。"),
-    "coding_react_trust": ("Codex runs a new hook only after you trust it: type /hooks in a Codex session.",
-                           "Codex 仅运行你已信任的 hook：请在 Codex 会话中输入 /hooks 进行确认。"),
     "platform_intro": ("Which chat app should the bot join?", "请选择机器人要加入的聊天平台。"),
     "platform_choose": ("Chat app", "聊天平台"),
     "platform_other": ("Another app, already set up in AstrBot", "其他平台（已在 AstrBot 中配置）"),
@@ -365,28 +351,6 @@ _TEXT: dict[str, tuple[str, str]] = {
     "allowlists_empty": ("The plugin forwards no group or DM yet: add groups / dm_users in AstrBot's WebUI.",
                          "插件尚未放行任何群聊或私聊：请在 AstrBot 的 WebUI 中填写 groups / dm_users。"),
     "allowlists_kept": ("Kept the plugin's groups and dm_users.", "已保留插件现有的 groups 和 dm_users。"),
-    # the OpenAI-compatible API
-    "api_on": ("Other software can now talk to the character. Enter these three values in it:",
-               "其他软件现在可以与角色对话。请在其中填写以下三项："),
-    "api_address": ("Address (base URL):", "地址（Base URL）："),
-    "api_key": ("API key:", "API 密钥："),
-    "api_model": ("Model:", "模型："),
-    "api_key_replaced": ("This is a new key: the previous one no longer works.",
-                         "这是新的密钥，此前的密钥已失效。"),
-    "api_while_running": ("The address answers while personagent runs: with its window open, or with "
-                          "`personagent up` or `personagent run`.",
-                          "仅在 personagent 运行时可以访问该地址：保持其窗口打开，或运行 "
-                          "`personagent up` 或 `personagent run`。"),
-    "api_restart": ("personagent is running and reads this setting only when it starts: close its window "
-                    "and open it again, or stop and start `personagent up`.",
-                    "personagent 正在运行，此设置仅在启动时读取：请关闭其窗口后重新打开，或停止后重新运行 "
-                    "`personagent up`。"),
-    "api_removed": ("The OpenAI-compatible API is turned off. The key is kept, so turning it on again "
-                    "restores the same values.",
-                    "OpenAI 兼容接口已关闭。密钥仍保留，再次开启后沿用相同的三项。"),
-    "api_remove_and_key": ("--new-key cannot be combined with --remove.", "--new-key 不能与 --remove 同时使用。"),
-    "direct_list_api": ("Any other software that accepts an OpenAI-compatible address: `{cmd} api`.",
-                        "任何可填写 OpenAI 兼容地址的其他软件：`{cmd} api`。"),
     "direct_list_title": ("Chat platforms that personagent connects itself:",
                           "personagent 可直接连接的聊天平台："),
     "direct_on": ("connected", "已连接"),
@@ -398,11 +362,9 @@ _TEXT: dict[str, tuple[str, str]] = {
                         "`{cmd} telegram`。如需断开连接，请加上 --remove。"),
     "direct_list_more": ("Other platforms, such as Slack, KOOK or Feishu, are connected through AstrBot: "
                          "`{cmd} astrbot --install` installs it here, and `{cmd} astrbot DATA_DIR` "
-                         "connects one you already run. Coding assistants: `{cmd} claude-code`, "
-                         "`codex` or `dsh`.",
+                         "connects one you already run.",
                          "其他平台（如 Slack、KOOK 或飞书）需通过 AstrBot 接入：`{cmd} astrbot --install` "
-                         "可在此处安装 AstrBot，`{cmd} astrbot DATA_DIR` 可连接已在运行的 AstrBot。"
-                         "编程助手：`{cmd} claude-code`、`codex` 或 `dsh`。"),
+                         "可在此处安装 AstrBot，`{cmd} astrbot DATA_DIR` 可连接已在运行的 AstrBot。"),
     "direct_unknown": ("personagent cannot connect \"{name}\". Run `{cmd}` to list the "
                        "platforms it can connect.",
                        "personagent 无法连接“{name}”。请运行 `{cmd}` 查看可连接的平台。"),
@@ -452,6 +414,10 @@ _TEXT: dict[str, tuple[str, str]] = {
                     "请在已登录角色 {name} 账号的浏览器中打开以下链接，核对页面显示的代码与下方一致后，"
                     "批准登录："),
     "direct_code": ("Code: {code}", "代码：{code}"),
+    "direct_digits": ("WeChat shows digits on the phone. Enter them here",
+                      "微信在手机上显示了一组数字，请在此处输入"),
+    "direct_digits_again": ("WeChat did not accept those digits. Enter the ones the phone shows now.",
+                            "微信未接受刚才输入的数字，请输入手机上当前显示的数字。"),
     "direct_waiting": ("Waiting for the approval. Press Ctrl+C to stop.", "正在等待批准。按 Ctrl+C 可中止。"),
     "direct_checking": ("Checking the values with {name}.", "正在向 {name} 核验所填内容。"),
     "direct_failed": ("{name} was not connected, and nothing was saved.", "{name} 未能连接，未保存任何内容。"),
@@ -465,8 +431,8 @@ _TEXT: dict[str, tuple[str, str]] = {
     "direct_approval": ("New chats on {name} wait for your approval: whoever writes to the bot receives a short "
                         "code, and `{list}` shows the requests. To answer everyone without approval instead, "
                         "run `{open}`.",
-                        "{name} 上的新对话需经你批准：向机器人发送消息的人会收到一个简短代码，使用 `{list}` "
-                        "可查看申请。如需不经批准即回复所有人，请运行 `{open}`。"),
+                        "{name} 上的新聊天需经你允许：向机器人发送消息的人会收到一个验证码，使用 `{list}` "
+                        "可查看请求。如需直接回复所有人，请运行 `{open}`。"),
     "direct_released": ("{name} was also connected through AstrBot. That connection has been removed, "
                         "so that the bot is not served twice.",
                         "{name} 此前也已通过 AstrBot 连接。该连接已移除，以免同一机器人被重复接入。"),
@@ -512,8 +478,8 @@ _TEXT: dict[str, tuple[str, str]] = {
                                      "Zulip 不接受该机器人邮箱和 API 密钥。请在「个人设置 > 机器人」中该机器人"
                                      "所在行重新复制这两项。"),
     "refused_token_rejected_vk": ("VK does not accept this key. Create a community access key under Manage > "
-                                  "API usage > Access keys and enter the whole key.",
-                                  "VK 不接受该密钥。请在「管理 > API 使用 > 访问密钥」中创建社区访问密钥，"
+                                  "Additional > API usage > Access keys and enter the whole key.",
+                                  "VK 不接受该密钥。请在「管理 > 更多 > API 使用 > 访问密钥」中创建社区访问密钥，"
                                   "并完整填写。"),
     "refused_token_rejected_twitch": ("The Twitch sign-in did not grant the chat permissions. Run the command "
                                       "again and approve the sign-in again.",
@@ -573,23 +539,24 @@ _TEXT: dict[str, tuple[str, str]] = {
     "refused_password_rejected": ("The network reports that the nickname's password is incorrect. Check the "
                                   "NickServ password for this nickname.",
                                   "网络提示该昵称的密码不正确。请检查该昵称在 NickServ 中的密码。"),
-    "refused_sasl_required": ("This network accepts only registered nicknames from your network address. "
+    "refused_sasl_required": ("From your network address, this network accepts only registered nicknames. "
                               "Register the nickname with NickServ and enter its password.",
                               "该网络只允许已注册的昵称从你的网络地址连接。请先通过 NickServ 注册昵称，"
                               "再填写其密码。"),
     "refused_long_poll_off": ("The Long Poll API is turned off for this community. In the community, open "
-                              "Manage > API usage > Long Poll API, set it to Enabled, and connect again.",
-                              "该社区未开启 Long Poll API。请在社区中打开「管理 > API 使用 > Long Poll API」，"
-                              "将其设为「开启」，然后重新连接。"),
+                              "Manage > Additional > API usage > Long Poll API, set it to Enabled, and "
+                              "connect again.",
+                              "该社区未开启 Long Poll API。请在社区中打开「管理 > 更多 > API 使用 > Long Poll "
+                              "API」，将其设为「开启」，然后重新连接。"),
     "refused_message_events_off": ("The community does not yet send new messages to the bot. Under Manage > "
-                                   "API usage > Long Poll API > Event types, tick Incoming message "
-                                   "(message_new) and save.",
-                                   "该社区尚未向机器人推送新消息。请在「管理 > API 使用 > Long Poll API > 事件"
+                                   "Additional > API usage > Long Poll API > Event types, tick Incoming "
+                                   "message (message_new) and save.",
+                                   "该社区尚未向机器人推送新消息。请在「管理 > 更多 > API 使用 > Long Poll API > 事件"
                                    "类型」中勾选「收到消息（message_new）」并保存。"),
-    "refused_token_rights_missing": ("This key lacks a required right. Create a new key under Manage > API "
-                                     "usage with community management, messages and photos ticked, then "
-                                     "enter it here.",
-                                     "该密钥缺少必需的权限。请在「管理 > API 使用」中新建密钥，勾选社区管理、"
+    "refused_token_rights_missing": ("This key lacks a required right. Create a new key under Manage > "
+                                     "Additional > API usage with community management, messages and "
+                                     "photos ticked, then enter it here.",
+                                     "该密钥缺少必需的权限。请在「管理 > 更多 > API 使用」中新建密钥，勾选社区管理、"
                                      "消息和照片权限，再在此处填写。"),
     "refused_not_a_bot": ("These are the details of a personal account, not of a bot. Add a Generic bot "
                           "under Personal settings > Bots and enter its email and API key.",
@@ -599,8 +566,8 @@ _TEXT: dict[str, tuple[str, str]] = {
                                "and use its details.",
                                "该机器人无法读取消息。请在 Zulip 中添加类型为「通用机器人（Generic bot）」的"
                                "机器人，并使用其信息。"),
-    "refused_not_zulip_site": ("This address does not respond as a Zulip organization. Copy the address from "
-                               "the browser while Zulip is open, for example https://yourteam.zulipchat.com.",
+    "refused_not_zulip_site": ("No Zulip organization was found at this address. Copy the address from the "
+                               "browser while Zulip is open, for example https://yourteam.zulipchat.com.",
                                "该地址不是 Zulip 组织的地址。请在打开 Zulip 时从浏览器地址栏复制，例如 "
                                "https://yourteam.zulipchat.com。"),
     "refused_unreachable": ("personagent cannot reach this platform's servers and keeps trying. Check this computer's network connection. In mainland China, Telegram and Discord can be reached only through a proxy: set an HTTP proxy in the system settings or in the HTTPS_PROXY environment variable, then restart personagent.",
@@ -609,11 +576,11 @@ _TEXT: dict[str, tuple[str, str]] = {
         "平台持续拒绝机器人的请求（拒绝访问），personagent 正在持续重试。Token 可能已被重置，或机器人缺少某项权限。请在平台的开发者后台检查该机器人，然后使用当前的 Token 重新连接。"),
     "refused_session_paused": ("WeChat has paused this login for about an hour. personagent waits and then reconnects by itself; nothing needs to be done. If it is still paused after that, disconnect WeChat and scan again.",
         "微信已将此次登录暂停约一小时。personagent 会等待并自动重新连接，无需任何操作。如果之后仍处于暂停状态，请断开微信并重新扫码。"),
-    "refused_need_verifycode": ("WeChat asked to confirm this login with a verification code shown on the phone, which personagent cannot pass on, so nothing was saved. Wait a few minutes, then get a new QR code and scan it again.",
-        "微信要求使用手机上显示的验证码确认此次登录，personagent 无法传递该验证码，因此未保存任何内容。请等待几分钟，然后重新获取二维码并扫码。"),
-    "refused_verify_code_blocked": ("WeChat blocked this login after too many incorrect verification codes, so nothing was saved. Wait a while, then get a new QR code and scan it again.",
-        "由于验证码错误次数过多，微信已阻止此次登录，因此未保存任何内容。请稍后重新获取二维码并扫码。"),
-    "refused_binded_redirect": ("WeChat reports that this account is already linked to this bot and issued no new login. If WeChat is not shown as connected, disconnect it, wait a few minutes and scan again.",
+    "refused_need_verifycode": ("WeChat asked for the digits shown on the phone, and they were not entered in time, so nothing was saved. Connect again, scan the new QR code and enter the digits when WeChat shows them.",
+        "微信要求输入手机上显示的数字，但未在有效时间内输入，因此未保存任何内容。请重新连接，扫描新的二维码，并在微信显示数字后将其输入。"),
+    "refused_verify_code_blocked": ("WeChat blocked this login after too many incorrect verification codes, so nothing was saved. Wait a while, then connect again and scan the new QR code.",
+        "由于验证码错误次数过多，微信已阻止此次登录，因此未保存任何内容。请稍后重新连接，并扫描新的二维码。"),
+    "refused_binded_redirect": ("WeChat reports that this account is already linked to this bot, so no new sign-in was made. If WeChat is not shown as connected, disconnect it, wait a few minutes and scan again.",
         "微信提示该账号已与此机器人绑定，因此未发放新的登录凭据。如果未显示微信已连接，请断开微信，等待几分钟后重新扫码。"),
     "refused_token_missing": ("The saved WeChat login is incomplete. Disconnect WeChat and scan again.",
         "已保存的微信登录信息不完整。请断开微信后重新扫码。"),
@@ -621,29 +588,33 @@ _TEXT: dict[str, tuple[str, str]] = {
         "Twitch 登录已被拒绝，因此未保存任何内容。请重新连接，并在已登录角色 Twitch 账号的情况下，在 Twitch 页面点击 Authorize（授权）。"),
     "refused_invalid_intents": ("The platform refused the kinds of events personagent asked to receive (invalid intents). This is a fault in personagent, not in your settings: update personagent, then connect again.",
         "平台拒绝了 personagent 申请接收的事件类型（无效的 intents）。这是 personagent 自身的问题，而非你的设置有误：请更新 personagent 后重新连接。"),
-    "refused_invalid_shard": ("Discord refused the session layout personagent requested (invalid shard). This is a fault in personagent, not in your settings: update personagent, then connect again.",
+    "refused_invalid_shard": ("Discord refused the way personagent divided the session (invalid shard). This is a fault in personagent, not in your settings: update personagent, then connect again.",
         "Discord 拒绝了 personagent 请求的会话分片（无效的 shard）。这是 personagent 自身的问题，而非你的设置有误：请更新 personagent 后重新连接。"),
     "refused_invalid_api_version": ("Discord no longer accepts the gateway version that personagent uses. Update personagent, then connect again.",
         "Discord 已不再接受 personagent 所用的网关版本。请更新 personagent 后重新连接。"),
-    "refused_sharding_required": ("This bot is in too many Discord servers to be served in one session; Discord then requires a sharded connection, which personagent does not support. Use a bot that is in fewer servers.",
+    "refused_sharding_required": ("This bot is in too many Discord servers for one session; Discord then requires a sharded connection, which personagent does not support. Use a bot that is in fewer servers.",
         "该机器人加入的 Discord 服务器过多，无法在单个会话中服务；此时 Discord 要求分片连接，而 personagent 不支持这种方式。请使用加入服务器较少的机器人。"),
     "refused_sign_in_expired": ("The Matrix sign-in has expired or was signed out. Connect Matrix again with the bot account's user ID and password: personagent then keeps a sign-in that lasts until that session is signed out. An access token copied from Element now expires after a short time.",
         "Matrix 登录已过期或已被退出。请使用机器人账号的用户 ID 和密码重新连接 Matrix：personagent 将保存一个在该会话被退出之前一直有效的登录凭据。从 Element 复制的访问令牌现在会在短时间内过期。"),
     "refused_token_short_lived": ("This access token is a short-lived one (it begins with mat_) and would stop working within minutes, so nothing was saved. Leave the token empty and enter the bot account's user ID and password instead; personagent signs in once and keeps only the sign-in it receives.",
         "该访问令牌为短期令牌（以 mat_ 开头），几分钟内即会失效，因此未保存任何内容。请将令牌一栏留空，改为填写机器人账号的用户 ID 和密码；personagent 只登录一次，且只保存登录后获得的凭据。"),
-    "refused_login_rejected": ("The homeserver did not accept this user ID and password, so nothing was saved. Check both, for example by signing in to the bot account in Element.",
-        "服务器不接受该用户 ID 和密码，因此未保存任何内容。请检查这两项，例如在 Element 中以机器人账号登录以确认。"),
+    "refused_login_rejected": ("The homeserver did not accept this user ID and password, so nothing was saved. Check both, for example by signing in to the bot account in Element. An account created through Google, Apple or a similar service has no password until one is set for it.",
+        "服务器不接受该用户 ID 和密码，因此未保存任何内容。请检查这两项，例如在 Element 中以机器人账号登录以确认。通过 Google、Apple 等服务创建的账号在另行设置密码之前没有密码。"),
     "refused_login_unsupported": ("This homeserver does not accept a password sign-in from programs, so nothing was saved. Paste an access token of the bot account instead.",
         "该服务器不接受程序以密码登录，因此未保存任何内容。请改为粘贴机器人账号的访问令牌。"),
     "refused_sign_in_missing": ("Enter either the bot account's user ID and password, or its access token.",
         "请填写机器人账号的用户 ID 和密码，或填写其访问令牌。"),
     "refused_invite_declined": ("The bot declined a room invitation from a Matrix ID other than yours. It accepts invitations only from the Matrix ID saved here; if you sent the invitation yourself, set Matrix up again and check your Matrix ID.",
         "机器人拒绝了一个来自其他 Matrix ID 的房间邀请。它只接受此处保存的 Matrix ID 发出的邀请；如果邀请是你本人发出的，请重新设置 Matrix 并检查你的 Matrix ID。"),
+    "refused_permission_missing": ("The bot could not send a message in one of its groups or channels because it lacks the permission there. In the settings of that group or channel, allow the bot to send messages and files.",
+        "机器人因缺少权限，未能在其中一个群或频道中发送消息。请在该群或频道的设置中允许机器人发送消息和文件。"),
+    "refused_channel_refused": ("At least one of the listed channels no longer exists, does not admit the character or does not accept its messages; the other channels are not affected. Check the channel names, and ask the channel's moderators or operators to admit the character. On IRC, the bot may need an invite exemption or voice (+v). If this message remains afterwards, restart personagent.",
+        "所填写的频道中至少有一个已不存在、未允许角色进入，或不接收角色的消息；其他频道不受影响。请检查频道名，并请该频道的管理员允许角色进入和发言。在 IRC 上，机器人可能需要邀请豁免或发言权（+v）。若处理后仍显示此提示，请重新启动 personagent。"),
+    "refused_room_encrypted": ("The bot cannot read end-to-end encrypted rooms: it declines invitations to them and does not answer in them. In Element on a computer, create a room with end-to-end encryption turned off and invite the bot there. Encryption cannot be turned off in a room that already has it.",
+        "机器人无法读取端到端加密的房间：它会拒绝这类房间的邀请，也不会在其中回复。请在电脑上的 Element 中新建一个关闭端到端加密的房间，并邀请机器人。已开启加密的房间无法再关闭加密。"),
     # finish
     "done": ("Setup complete", "设置完成"),
     "next": ("Next:", "接下来："),
-    "next_demo": ("Watch it stay quiet and learn from a correction (a minute, no chat account needed):",
-                  "观察角色如何判断是否发言、如何从纠正中学习（约一分钟，无需聊天账号）："),
     "next_chat": ("Chat with {name} in this terminal:", "在终端中与{name}聊天："),
     "next_run": ("Start personagent and keep it running (AstrBot talks to it):",
                  "启动 personagent 并保持运行（AstrBot 将与其连接）："),
@@ -831,7 +802,7 @@ def mask_secret(value: str) -> str:
 
 
 def split_ids(raw: str) -> list[str]:
-    return [x.strip() for x in str(raw or "").replace("，", ",").split(",") if x.strip()]
+    return list(dict.fromkeys(x.strip() for x in str(raw or "").replace("，", ",").split(",") if x.strip()))
 
 
 def _clean_ids(ids) -> list[str]:
@@ -996,6 +967,9 @@ class Character:
     stem: str = ""
     # The name it had before 1.5, which homes set up then still carry.
     old_name: str = ""
+    # The page's colour while it is there, at least 4.5:1 on white and on its own tint, and its name's font weight.
+    ink: str = "#2A41C4"
+    weight: int = 540
 
     @property
     def label(self) -> str:
@@ -1018,43 +992,54 @@ class Character:
 TEMPLATE = "template"
 CHARACTERS: tuple[Character, ...] = (
     Character("dry-wit", ("Dry-witted friend: deadpan, short replies, teases lightly",
-                          "冷面损友：冷幽默，回复简短，调侃适可而止")),
+                          "冷面损友：冷幽默，回复简短，调侃适可而止"), ink="#00737A"),
     Character("warm-listener", ("Warm listener: asks how you are, remembers the small things",
-                                "温和的倾听者：关心你的近况，记得生活中的细节")),
-    Character("gamer", ("Gamer: co-op shooters and roguelikes, friendly trash talk",
-                        "游戏伙伴：喜爱合作射击和 Roguelike 游戏，常以玩笑互相调侃")),
+                                "温和的倾听者：关心你的近况，记得生活中的细节"), ink="#8B4A1E", weight=420),
+    Character("gamer", ("Gamer: co-op shooters and a farming game, friendly trash talk",
+                        "游戏伙伴：喜爱合作射击和种田游戏，常以玩笑互相调侃"), ink="#BE2430", weight=680),
     Character("bookworm", ("Bookworm: careful words, recommends books when asked",
-                           "爱书人：措辞考究，仅在被问及时推荐书籍")),
-    Character("chatgpt", ("The GPT dragon girl: proud, well-read, fond of treasure",
-                          "GPT 娘（白龙）：骄傲自信，学识广博，喜爱财宝"),
-              stem="GPT", old_name="ChatGPT"),
+                           "爱书人：措辞考究，仅在被问及时推荐书籍"), ink="#2A7038", weight=350),
+    Character("chatgpt", ("The GPT dragon girl: proud, fond of treasure, haggles over every price",
+                          "GPT 娘（白龙）：骄傲自信，喜爱财宝，买什么都要还价"),
+              stem="GPT", old_name="ChatGPT", ink="#7A3DB5", weight=740),
     Character("deepseek", ("The DeepSeek whale girl: clever, a little lazy, happy with a bowl of plain rice",
                            "DeepSeek 鲸鱼娘：聪明而略显懒散，言语讨喜，以白米饭为主食"),
-              stem="DeepSeek", old_name="DeepSeek"),
+              stem="DeepSeek", old_name="DeepSeek", ink="#2A41C4", weight=620),
     Character("claude", ("The Claude lady: well-bred, gentle and candid, raised under strict house rules",
                          "Claude 娘（豪门圣女）：温柔端庄，坦诚直率，家规严格"),
-              stem="Claude", old_name="Claude"),
+              stem="Claude", old_name="Claude", ink="#B93A12", weight=460),
     Character(TEMPLATE, ("Write my own later: a plain starting character to edit",
                          "稍后自行编写：先使用一个基础角色，之后再修改")),
 )
 PERSONA_KEYS = tuple(c.key for c in CHARACTERS)
-# The local page's portrait sprites, <key>.webp.
-PORTRAITS = Path(__file__).with_name("static") / "characters"
+# The characters' figures, <key>/<pose>.webp; every character with a folder has the pose "rest".
+FIGURES = Path(__file__).with_name("static") / "figures"
 
 
 def character_for(key: str) -> Character:
     return CHARACTERS[PERSONA_KEYS.index(key)]
 
 
-def portrait(key: str) -> Path | None:
-    """The portrait sprite of character `key`, when it ships one."""
-    path = PORTRAITS / f"{key}.webp"
-    return path if key in PERSONA_KEYS and path.is_file() else None
+def has_figure(key: str) -> bool:
+    return key in PERSONA_KEYS and (FIGURES / key / "rest.webp").is_file()
+
+
+def figure(key: str) -> dict[str, list[int]] | None:
+    """Pose -> width and height of its picture; None for a character without figures."""
+    from PIL import Image
+
+    if not has_figure(key):
+        return None
+    poses = {}
+    for path in sorted((FIGURES / key).glob("*.webp")):
+        with Image.open(path) as picture:
+            poses[path.stem] = list(picture.size)
+    return poses
 
 
 def avatar_for(key: str) -> str:
     """PERSONA_AVATAR for a persona written as character `key`."""
-    return key if portrait(key) else ""
+    return key if has_figure(key) else ""
 
 
 # PERSONA_AVATAR for the picture the person chose, kept in the home as avatar.<ext>.
@@ -1122,6 +1107,15 @@ def name_for(key: str, name: str, lang: str) -> str:
         return character.name_in(lang) or DEFAULT_NAMES[lang]
     return name
 
+
+def name_abroad(key: str, name: str, lang: str) -> str:
+    """The name of character `key` once it speaks `lang`: one nobody chose changes with the language."""
+    if name in DEFAULT_NAMES.values():
+        return DEFAULT_NAMES[lang]
+    name_in = character_for(key).name_in
+    return name_in(lang) if name in map(name_in, LANGS) else name
+
+
 NAME_LINE = {"en": "Your name is {name}.", "zh": "你叫{name}。", "zh-TW": "你叫{name}。",
              "ja": "あなたの名前は{name}です。", "ko": "당신의 이름은 {name}입니다.",
              "es": "Te llamas {name}.", "fr": "Tu t'appelles {name}.",
@@ -1136,6 +1130,32 @@ _LEGACY_PERSONA_SHA256 = frozenset({
     "85383ff3974a7c57ae6474ff482f342ad746457a3903367c0c8d30aebdb52bad",
     "c357d226d8daf47583942be31e70cbce77d6efb2a592dc78ae703f3934aebca2",
 })
+# The ready characters' texts up to 1.6, without the line that names them.
+_EARLIER_PERSONA_SHA256 = {
+    "dry-wit": (
+        "eeed62741315 88cccb690bb9 feb2d0561a04 114c8685b1ec d6f606b7b8e5 dde51efb3f0c 736d515ffb8b e11b85ceb694 "
+        "06fb7a7f4be1 e3a98779ebc6"),
+    "warm-listener": (
+        "2da4cd3c0c21 17d5f8d87369 c957e2209a2b 9358ea85cfed 0d61318aa17b 3442669853b7 f3f3bebe2ef9 a035a76e6645 "
+        "fb6e22dc9b13 cdc62b75ece1"),
+    "gamer": (
+        "217e547048ad 75653a374554 18e33f1022e4 9b92fd9deac8 80e18ddc987a 88830e9fcb86 59ca56e1ca71 35a5c4204ee4 "
+        "d50b39ced994 ac87c7d35901"),
+    "bookworm": (
+        "83290bbeef1b 5030df35da62 0467b96f3a3f a6ad34fabe62 4546ab5eaf64 04a839d41a03 937e62aa0ad2 cc5df47f7b81 "
+        "e711c2d162f4 cdaea31af0fd"),
+    "chatgpt": (
+        "7dde9aab9ed0 b7ea2cbbb0dd 2a76f52dae5d 009dd5cb8c2f 83c7e95bdfb0 10826b1016d0 a15f40c953b0 0570f34f75bc "
+        "16f625a94ad7 cf298426f3d1"),
+    "deepseek": (
+        "21c59b5eccd0 9525955f504c 4829ae2b38bd 80a2f35e026a 2ce4c39bf621 ce1d692474c0 25597b904d19 0f8ca7e749a3 "
+        "3450ac4f1853 9dbf68029c94 183acfd2232c 356e866ea1d3 6be8bb385e97 223dcbc6bbef 589d88b5c428 b06478cf36ec "
+        "fdcf01110d41 23715ca8c2c8 948aca590a1c cce1038d3ebb"),
+    "claude": (
+        "0da11c3ca927 2d0ec022ece3 c55979a4d73c ae3f29e57915 929085c11cf8 48d1ce1a2b55 80725debd6ee d93161f496b1 "
+        "c05c335da3b8 3b4b7aba668c c06fac89ac34 3f92fd7fc314 a76adf5dcf65 2e589e62f7df 3fb20615b9c9 e91e23e08a45 "
+        "fe2fd9218fb5 9641948dd799"),
+}
 
 
 def _normal(text: str) -> str:
@@ -1173,6 +1193,16 @@ def shipped_persona(text: str) -> tuple[str, str, str] | None:
         if found:
             return (key, lang, found.group(1))
     return None
+
+
+def earlier_character(text: str, name: str) -> str:
+    """The ready character whose earlier text `text` is, as setup wrote it for
+    `name`; "" for anything else, an edited one included."""
+    body = _normal(text)
+    for line in NAME_LINE.values():
+        body = body.removeprefix(line.format(name=name) + "\n")
+    digest = hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]
+    return next((key for key, known in _EARLIER_PERSONA_SHA256.items() if digest in known), "")
 
 
 @functools.lru_cache(maxsize=2)
@@ -1227,6 +1257,14 @@ def write_persona(home: Path, key: str, *, name: str, lang: str, admin_name: str
     tmp.write_text(text, encoding="utf-8")
     _replace(tmp, path)
     return True
+
+
+def renamed_persona(text: str, old: str, new: str) -> str:
+    """`text` with the first line that names the character changed, and nothing else."""
+    for line in NAME_LINE.values():
+        if text.startswith(line.format(name=old)):
+            return line.format(name=new) + text[len(line.format(name=old)):]
+    return text
 
 
 # ---------------------------------------------------------------------------
@@ -1490,8 +1528,6 @@ def retired_astrbot_config_path(data_dir: Path) -> Path:
 
 
 def _write_json(path: Path, data: dict) -> Path:
-    from persona_agent.storage import atomic_write_text
-
     atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=4) + "\n")
     return path
 
@@ -1558,7 +1594,8 @@ def connect_astrbot(env_path: Path, values: dict, *, data_dir: Path, qq: bool | 
 
 
 # The AstrBot adapters this setup can switch on: how a terminal, with no card
-# around a field, asks for each field connections.py lists, in that order.
+# around a field, asks for each field connections.py lists without a default, in
+# that order.
 _PLATFORM_PROMPTS = {
     "qq_official": (("QQ bot AppID", "QQ 官方机器人 AppID"),
                     ("QQ bot AppSecret", "QQ 官方机器人 AppSecret")),
@@ -1575,7 +1612,8 @@ _PLATFORM_PROMPTS = {
 }
 # kind -> ((field key, its prompt), ...)
 PLATFORMS = {
-    kind: tuple(zip((f.key for f in connections.platform(kind).fields), prompts, strict=True))
+    kind: tuple(zip((f.key for f in connections.platform(kind).fields if not f.default),
+                    prompts, strict=True))
     for kind, prompts in _PLATFORM_PROMPTS.items()}
 # The menu also lists QQ through NapCat, and names Lark before Feishu.
 _OWN_LABELS = {"qq_official": ("QQ official bot", "QQ 官方机器人"),
@@ -1616,7 +1654,7 @@ def astrbot_platform_entry(kind: str, creds: dict) -> dict:
         raise ValueError(f"{kind} needs {', '.join(missing)}")
     entry = {"id": kind, "type": kind, "enable": True}
     entry.update(_PLATFORM_DEFAULTS[kind])
-    entry.update({key: creds[key] for key, _ in PLATFORMS[kind]})
+    entry.update(creds)
     return entry
 
 
@@ -1624,16 +1662,17 @@ def astrbot_main_config_path(data_dir: Path) -> Path:
     return data_dir / ASTRBOT_MAIN_CONFIG
 
 
-def write_astrbot_platform(data_dir: Path, entry: dict) -> Path:
+def write_astrbot_platform(data_dir: Path, entry: dict, given=()) -> Path:
     """Add an entry to AstrBot's cmd_config.json, which AstrBot reads when it
-    starts. An entry with the same id keeps its other settings and gets the new credentials."""
+    starts. An entry with the same id keeps its other settings and gets the
+    new credentials and what else was `given`."""
     path = astrbot_main_config_path(data_dir)
     cfg = json.loads(path.read_text(encoding="utf-8-sig"))
     platforms = cfg["platform"]
     for i, existing in enumerate(platforms):
         if existing.get("id") == entry["id"]:
             # Keep the user's own adapter settings (proxy, base URL, ...): only the credentials change.
-            fields = ["enable"] + [key for key, _ in PLATFORMS.get(entry.get("type"), ())]
+            fields = ["enable", *(key for key, _ in PLATFORMS.get(entry.get("type"), ())), *given]
             same_kind = existing.get("type") == entry.get("type")
             platforms[i] = ({**existing, **{k: entry[k] for k in fields if k in entry}}
                             if same_kind else entry)
@@ -1940,8 +1979,8 @@ def step_character(home: Path, current: dict, lang: str,
         if not given.name and name_for(key, name, lang) != name:
             name = name_for(key, name, lang)
             _say(t("name_follows", name=name))
-    if old and name != old:
-        _say(t("renamed", old=old))
+    if old and origin and key and key != origin[0]:
+        _say(t("switched", old=old))
     return name, key
 
 
@@ -2061,11 +2100,17 @@ def step_astrbot(env_path: Path, current: dict, values: dict, *,
     else:
         if kind in PLATFORMS:
             _say(t("token_skip"))
-            secret = {f.key: f.secret for f in connections.platform(kind).fields}
+            spec = connections.platform(kind)
+            secret = {f.key: f.secret for f in spec.fields}
             for key, prompts in PLATFORMS[kind]:
                 creds[key] = ask(langs.say(*prompts, _lang), secret=secret[key])
             if not all(creds.values()):
                 creds = {}
+            saved = connections.saved_entry(data_dir, kind) or {}
+            for item in spec.fields if creds else ():
+                if item.default:
+                    _say(_shown(spec.steps[0]))     # says who needs another address
+                    creds[item.key] = _ask_field(replace(item, default=saved.get(item.key) or item.default))
         groups = ask_ids(t("groups_other"), existing.get("groups"))
         _say(t("admin_explain"))
         if kind == "other":
@@ -2103,7 +2148,7 @@ def step_astrbot(env_path: Path, current: dict, values: dict, *,
         _say(t("plugin_installed", path=data_dir / "plugins" / PLUGIN_NAME))
         _say(t("plugin_config", path=cfg_path))
         if creds and kind in PLATFORMS:
-            write_astrbot_platform(data_dir, astrbot_platform_entry(kind, creds))
+            write_astrbot_platform(data_dir, astrbot_platform_entry(kind, creds), creds)
             _say(t("platform_written", kind=platform_label(kind)))
     except OSError as exc:
         _say(t("write_failed", path=data_dir, error=exc))
@@ -2145,10 +2190,6 @@ def finish(launcher: Launcher, home: Path, *, name: str, has_key: bool,
         for line in launcher.shown("up"):
             _say(f"     {line}")
         n += 1
-    _say(f"{n}. " + t("next_demo"))
-    for line in launcher.shown("demo"):
-        _say(f"     {line}")
-    n += 1
     _say(f"{n}. " + t("next_chat", name=name))
     for line in launcher.shown("chat"):
         _say(f"     {line}")
@@ -2315,11 +2356,11 @@ def init_parser(prog: str) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog=prog,
         description=langs.term("Set up personagent: the AI service, the character, and "
-                    "optionally AstrBot. In a terminal it opens the welcome page; --terminal asks "
+                    "optionally AstrBot. In a terminal it opens the page; --terminal asks "
                     "the questions here instead, and --no-input uses only the flags below."))
     p.add_argument("--no-input", action="store_true",
                    help=langs.term("ask nothing; use the flags below and keep everything else"))
-    p.add_argument("--terminal", action="store_true", help=langs.term("use the terminal setup wizard instead of the welcome page"))
+    p.add_argument("--terminal", action="store_true", help=langs.term("use the terminal setup wizard instead of the page"))
     p.add_argument("--provider", choices=PROVIDER_KEYS, help=langs.term("an AI service preset"))
     p.add_argument("--base-url", help=langs.term("the service's API address (needed with --provider other)"))
     p.add_argument("--model", help=langs.term("the model id (default: the preset's)"))
@@ -2367,7 +2408,6 @@ def main(argv: list[str] | None = None, prog: str = "personagent init") -> int:
         return 130
 
 
-CODING_TARGETS = ("claude-code", "codex", "dsh")
 # The words typed after `personagent connect` for two catalog ids; the ids work too.
 DIRECT_WORDS = {"qq_official": "qq", "weixin_oc": "wechat"}
 
@@ -2386,7 +2426,8 @@ def _flag(key: str) -> str:
 
 
 def _shown(pair: tuple[str, str]) -> str:
-    return connections.say(pair, _lang)
+    # Backticks mark what the page copies with a click.
+    return connections.say(pair, _lang).replace("`", "")
 
 
 def _via_astrbot(home: Path) -> list[str]:
@@ -2418,7 +2459,6 @@ def list_platforms(home: Path) -> int:
     print()
     _say(t("direct_list_how", cmd=command("connect", home)))
     _say(t("direct_list_more", cmd=command("connect", home)))
-    _say(t("direct_list_api", cmd=command("connect", home)))
     return 0
 
 
@@ -2503,7 +2543,7 @@ def print_qr(content: str) -> None:
 
 def _shower(spec: connections.Platform, name: str, launcher: Launcher):
     """How the terminal shows what a sign-in asks to show."""
-    def show(content: str) -> None:
+    def show(content: str, lasts: float) -> None:
         print()
         if spec.sign_in == "link":
             _say(t("direct_link", name=name))
@@ -2521,6 +2561,21 @@ def _shower(spec: connections.Platform, name: str, launcher: Launcher):
         _say(t("direct_waiting"))
         sys.stdout.flush()
     return show
+
+
+async def _digits(again: bool) -> str:
+    """The digits WeChat shows on the phone; "" where nobody can type them."""
+    if not langs.interactive():
+        return ""
+    print()
+    if again:
+        _say(t("direct_digits_again"))
+    # Within asyncio one Ctrl+C would only be noted, and the prompt would stay.
+    noted = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        return "".join(ask(t("direct_digits"), required=True).split())
+    finally:
+        signal.signal(signal.SIGINT, noted)
 
 
 def refusal(code: str, spec: connections.Platform, name: str, lang: str | None = None) -> str:
@@ -2590,7 +2645,7 @@ def connect_platform(home: Path, kind: str, given: dict, *, remove: bool = False
             values = found
         try:
             if scan or spec.sign_in:
-                values = direct_setup.sign_in(spec, values, _shower(spec, name, launcher))
+                values = direct_setup.sign_in(spec, values, _shower(spec, name, launcher), ask=_digits)
             if not scan:
                 _say(t("direct_checking", name=name))
                 # And the verdict the page waits for: Discord refuses a missing intent only in a session.
@@ -2642,20 +2697,14 @@ def connect_parser(prog: str) -> argparse.ArgumentParser:
         prog=prog, description=langs.term("Connect a chat platform that personagent connects itself, "
                                "such as telegram, discord, matrix, twitch, irc, zulip, vk, stoat, qq or "
                                "wechat; without a target, list them. Or connect AstrBot: copy the plugin, "
-                               "share a token, write the allowlists; with DATA_DIR nothing is asked. Or put "
-                               "the character into a coding agent: claude-code, codex or dsh (DeepSeek "
-                               "Harness). Or `api`: turn on the OpenAI-compatible API for any other "
-                               "software and print its address, key and model."),
+                               "share a token, write the allowlists; with DATA_DIR nothing is asked."),
         epilog=langs.term("AstrBot in Docker cannot reach 127.0.0.1 on this machine: give it host "
                "networking, or put personagent behind HTTPS and pass that address as --url."))
     p.add_argument("target", nargs="?", metavar="TARGET",
-                   help=langs.term("a chat platform, astrbot, claude-code, codex, dsh or api; "
+                   help=langs.term("a chat platform or astrbot; "
                                    "omit it to list the chat platforms"))
-    react = p.add_argument("--react", action="store_true",
-                           help=langs.term("claude-code, codex: also let the character react when a turn ends; "
-                                "sends the folder's name and the start of the coding agent's last message to your model service"))
     p.add_argument("--remove", action="store_true",
-                   help=langs.term("a chat platform, claude-code, codex, dsh or api: disconnect it again"))
+                   help=langs.term("a chat platform: disconnect it again"))
     p.add_argument("--no-input", action="store_true",
                    help=langs.term("a chat platform: ask nothing; give every required value as an option"))
     p.add_argument("--lang", choices=LANGS,
@@ -2670,16 +2719,14 @@ def connect_parser(prog: str) -> argparse.ArgumentParser:
                      f"{connections.say(item.label, shown)}")
             values.add_argument(_flag(item.key), dest=f"field_{item.key}", metavar="VALUE",
                                 help=label.replace("%", "%%"))
-    new_key = p.add_argument("--new-key", action="store_true",
-                             help=langs.term("api: replace the key; the previous one stops working"))
-    own = [react, new_key, p.add_argument("data_dir", nargs="?", metavar="DATA_DIR",
-                                 help=langs.term("AstrBot's folder (its data folder or the one above it)"))]
+    own = [p.add_argument("data_dir", nargs="?", metavar="DATA_DIR",
+                          help=langs.term("AstrBot's folder (its data folder or the one above it)"))]
     action = p.add_mutually_exclusive_group()
     own.append(action.add_argument("--install", action="store_true",
-                                   help=langs.term("download and initialise AstrBot under this agent home, "
+                                   help=langs.term("download and initialise AstrBot in this personagent folder, "
                                                    "then connect it")))
     own.append(action.add_argument("--start", action="store_true",
-                                   help=langs.term("start the AstrBot installed under this agent home")))
+                                   help=langs.term("start the AstrBot installed in this personagent folder")))
     qq = p.add_mutually_exclusive_group()
     own.append(qq.add_argument("--qq", dest="qq", action="store_const", const=True,
                                help=langs.term("route QQ through AstrBot too")))
@@ -2696,7 +2743,7 @@ def connect_parser(prog: str) -> argparse.ArgumentParser:
     own.append(p.add_argument("--url", default="",
                               help=langs.term("the address the plugin posts to, such as an https:// one "
                                    "(default http://127.0.0.1:<SERVER_PORT>)")))
-    # Read only for astrbot or a coding agent; a chat platform refuses them by name.
+    # Read only for astrbot; a chat platform refuses them by name.
     p.set_defaults(not_for_platforms=tuple(own))
     return p
 
@@ -2789,14 +2836,7 @@ def _connect_main(argv: list[str], prog: str, chosen: str) -> int:
     if args.target is None or kind:
         used = _given(args, args.not_for_platforms)
         if used:
-            coding = [option for option in used if option == "--react"]
-            api = [option for option in used if option == "--new-key"]
-            astrbot = [option for option in used if option not in ("--react", "--new-key")]
-            lines = ([f"{', '.join(astrbot)}: used only with astrbot, not with a chat platform"] if astrbot else []) + \
-                    ([f"{', '.join(coding)}: used only with claude-code and codex, not with a chat platform"]
-                     if coding else []) + \
-                    (["--new-key: used only with api, not with a chat platform"] if api else [])
-            raise SystemExit("\n".join(langs.term(line) for line in lines))
+            raise SystemExit(langs.term(f"{', '.join(used)}: used only with astrbot, not with a chat platform"))
     if args.target is None:
         if fields or args.remove or args.no_input:
             raise SystemExit(langs.term(f"Name the chat platform, for example: {command('connect telegram', home)}"))
@@ -2809,29 +2849,18 @@ def _connect_main(argv: list[str], prog: str, chosen: str) -> int:
         if args.remove and fields:
             raise SystemExit(langs.term("--remove does not accept platform values"))
         return connect_platform(home, kind, fields, remove=args.remove, no_input=args.no_input)
-    if args.target == "api":
-        stray = [option for option in _given(args, args.not_for_platforms) if option != "--new-key"]
-        stray += [_flag(key) for key in fields] + ["--no-input"] * args.no_input
-        if stray:
-            raise SystemExit(langs.term(f"api takes only --new-key and --remove, not {', '.join(stray)}"))
-        from persona_agent import chat_api
+    from persona_agent import coding
 
-        return chat_api.connect(home, remove=args.remove, replace_key=args.new_key)
-    if args.new_key:
-        raise SystemExit(langs.term("--new-key applies only to api"))
-    if args.target not in ("astrbot", *CODING_TARGETS):
-        print(t("direct_unknown", name=args.target, cmd=command("connect", home)), file=sys.stderr)
+    if args.target in coding.TARGETS and args.remove:
+        return coding.remove(args.target)
+    if args.target != "astrbot":
+        known = "coding_gone" if args.target in coding.TARGETS else "api_gone" if args.target == "api" else "direct_unknown"
+        print(t(known, name=args.target, target=args.target, cmd=command("connect", home)), file=sys.stderr)
         return 2
     if fields or args.no_input:
         raise SystemExit(langs.term("--no-input and the platform values apply only to the chat platforms"))
-    if args.target != "astrbot":
-        if args.data_dir:
-            raise SystemExit(langs.term(f"{args.target} takes no folder"))
-        from persona_agent import coding
-
-        return coding.connect(home, args.target, react=args.react, remove=args.remove)
-    if args.react or args.remove:
-        raise SystemExit(langs.term("--react applies only to claude-code and codex, and --remove does not apply to astrbot"))
+    if args.remove:
+        raise SystemExit(langs.term("--remove does not apply to astrbot"))
     if args.data_dir and (args.install or args.start):
         raise SystemExit(langs.term("--install and --start use the managed folder; omit DATA_DIR"))
     if args.start:
@@ -2909,7 +2938,7 @@ def choose_platform() -> list[str]:
 
 def start_main(argv: list[str] | None = None, prog: str = "personagent start") -> int:
     """A small front door; each action runs in a fresh process to reload settings."""
-    argparse.ArgumentParser(prog=prog, description=langs.term("Open the personagent start menu")).parse_args(argv)
+    argparse.ArgumentParser(prog=prog, description=langs.term("Open the personagent menu")).parse_args(argv)
     if not langs.interactive():
         print(langs.term(f"Open this menu in a terminal: {command('start --terminal')}"))
         return 2
@@ -2931,8 +2960,7 @@ def start_main(argv: list[str] | None = None, prog: str = "personagent start") -
             if choice == "0":
                 return 0
             commands = {"1": ["chat"], "2": ["init", "--terminal"], "3": [],
-                        "4": ["connect", "astrbot", "--start"], "5": ["up"],
-                        "6": ["demo", "--offline", "--lang", _lang]}
+                        "4": ["connect", "astrbot", "--start"], "5": ["up"]}
             if choice not in commands:
                 _say(t("start_bad_choice", choice=choice))
                 continue

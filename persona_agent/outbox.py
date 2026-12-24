@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .connector import MAX_CONNECTOR_ID_CHARS, opaque_value
-from .storage import atomic_write_text, load_rebuildable_json
+from .storage import load_rebuildable_json, save_state_text
 
 logger = logging.getLogger("agent.outbox")
 
@@ -205,13 +205,12 @@ class HandleStore:
         if not force and now - self._last_flush < self.TOUCH_FLUSH_S:
             return
         # No fsync: the next inbound message rebuilds any lost entry.
-        atomic_write_text(
-            self.path,
-            json.dumps(self._data(), ensure_ascii=False, sort_keys=True,
-                       separators=(",", ":")) + "\n",
-            fsync=False)
-        self._dirty = False
-        self._last_flush = now
+        if save_state_text(
+                self.path,
+                json.dumps(self._data(), ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":")) + "\n"):
+            self._dirty = False
+            self._last_flush = now
 
 
 @dataclass

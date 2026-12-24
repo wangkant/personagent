@@ -204,19 +204,3 @@ class CallBudget:
         row["fails"], row["next_at"], row["last_error"] = 0, 0.0, ""
         self.state.data["fails_in_row"] = 0
         self.state.touch()
-
-    def status(self, now: float, cap: int, conv: Optional[str] = None) -> dict:
-        """What the page shows: calls in the last 24 hours against the cap,
-        a pause, and for one chat its next try and lost lines."""
-        row = self.state._map("per_conv").get(conv) if conv else None
-        paused = float(self.state.data.get("paused_until") or 0.0)
-        return {
-            "calls_today": len(self._calls(now)),
-            "cap": cap,
-            "paused_until": paused if paused > now else 0.0,
-            "next_at": (float(row.get("next_at") or 0.0)
-                        if isinstance(row, dict)
-                        and float(row.get("next_at") or 0.0) > now else 0.0),
-            "lost_lines": self.state.lost(conv) if conv else sum(
-                int(v or 0) for v in self.state._map("lost_lines").values()),
-        }

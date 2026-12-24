@@ -1,25 +1,28 @@
 """The chat log (runtime/log/): per chat, an append-only record of the lines
 the character took in and sent, with the recent window's row shape and
-sequence numbers. The ground truth notes cite and the review checks them
-against. Kept MEMORY_LOG_DAYS days; never copied, never shared across chats.
-No model call here."""
+sequence numbers, and beside it the chat's moments: what it decided on those
+lines. The ground truth notes cite and the review checks them against. Kept
+MEMORY_LOG_DAYS days; never copied, never shared across chats. No model call
+here."""
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
 import os
+import secrets
 import time
+from bisect import bisect_left, bisect_right
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 from . import ranking
-from .storage import LockUnavailable, append_lock, atomic_write_text
+from .storage import LockUnavailable, append_lock, atomic_write_text, remove, shorten
 from .textproc import _focus_tokens
 
-__all__ = ["ChatLog", "LockUnavailable", "clean_row", "file_name", "merge_refs", "quote",
-           "refs_of"]
+__all__ = ["ChatLog", "LockUnavailable", "clean_moment", "clean_row", "cut_of", "file_name",
+           "merge_refs", "moments_path", "quote", "read_moments", "read_rows", "refs_of"]
 
 logger = logging.getLogger("agent")
 
@@ -33,11 +36,20 @@ SEARCH_MAX = 20
 TEXT_MAX = 2000
 #: The log lines a note cites, at most.
 REFS_MAX = 6
+#: The model's own words on a decision.
+WHY_MAX = 160
+#: A moments file past this is rewritten without its replaced rows.
+MOMENTS_ROOM = 64 * 1024
 
 
 def file_name(conv: str) -> str:
     """A chat key never names a path: its hash does."""
     return hashlib.sha256(str(conv).encode("utf-8")).hexdigest()[:32] + ".jsonl"
+
+
+def moments_path(log: Path) -> Path:
+    """Where a log's moments are."""
+    return log.with_suffix(".moments")
 
 
 def _num(value, kind=float):
@@ -84,8 +96,100 @@ def clean_row(row) -> Optional[dict]:
     return out
 
 
+def clean_moment(row) -> Optional[dict]:
+    """A decision on the lines `from`..`seq` (for a reply: its own line), or
+    None. No name and no words of a message: those are the lines'."""
+    if not isinstance(row, dict):
+        return None
+    seq = _num(row.get("seq"), int)
+    first = _num(row.get("from"), int) or seq
+    if not 0 < first <= seq:
+        return None
+    out = {"from": first, "seq": seq, "t": _num(row.get("t")),
+           "t1": max(_num(row.get("t1")), _num(row.get("t"))),
+           "mode": str(row.get("mode") or ""), "reason": str(row.get("reason") or ""),
+           "spoke": bool(row.get("spoke")), "count": max(1, _num(row.get("count"), int))}
+    if row.get("searched"):
+        out["searched"] = True
+    if row.get("why"):
+        out["why"] = str(row["why"])[:WHY_MAX]
+    return out
+
+
+def _read(path: Path, clean: Callable, key: str, tail: int) -> list[dict]:
+    """A file's rows by `key`, a later one in place of an earlier; a damaged
+    line (a write cut short) is skipped. `tail`: only the last so many bytes."""
+    with open(path, "rb") as fh:
+        if tail and fh.seek(0, os.SEEK_END) > tail:
+            fh.seek(-tail, os.SEEK_END)
+            fh.readline()
+        else:
+            fh.seek(0)
+        blob = fh.read()
+    found: dict[int, dict] = {}
+    for raw in blob.split(b"\n"):
+        if not raw.strip():
+            continue
+        try:
+            row = clean(json.loads(raw.decode("utf-8")))
+        except (UnicodeDecodeError, ValueError):
+            continue
+        if row is not None:
+            found[row[key]] = row
+    return [found[k] for k in sorted(found)]
+
+
+def read_rows(path: Path, tail: int = 0) -> list[dict]:
+    """A log's rows in seq order, place-holders too; [] without a file."""
+    try:
+        return _read(path, clean_row, "seq", tail)
+    except FileNotFoundError:
+        return []
+
+
+def read_moments(path: Path, tail: int = 0) -> list[dict]:
+    """A chat's moments, oldest first; [] without a file."""
+    try:
+        return _read(path, clean_moment, "from", tail)
+    except FileNotFoundError:
+        return []
+
+
+def _head(cut: str = "") -> str:
+    """A file's first line: a mark that is new each time something went from it."""
+    return json.dumps({"cut": cut or secrets.token_hex(4)}) + "\n"
+
+
+def cut_of(path: Path) -> str:
+    """The file's mark; a reader who kept rows under another one starts over."""
+    try:
+        with open(path, "rb") as fh:
+            row = json.loads(fh.readline(TEXT_MAX) or b"{}")
+    except FileNotFoundError:
+        return "0"
+    except ValueError:
+        return "1"
+    return str(row.get("cut") or "1") if isinstance(row, dict) else "1"
+
+
 def _end(row: dict) -> float:
     return row.get("t1") or row["t"]
+
+
+def _standing(moments: list[dict], rows: list[dict], kept: list[dict],
+              cutoff: float = 0.0) -> list[dict]:
+    """The moments that keep a line of those they are about once `rows` became
+    `kept`. A silence in private has no line until the next turn: it goes with
+    that one, or with its age while there is none."""
+    before = [r["seq"] for r in rows if not r.get("gone")]
+    after = {r["seq"] for r in kept if not r.get("gone")}
+    out = []
+    for m in moments:
+        lines = before[bisect_left(before, m["from"]):bisect_right(before, m["seq"])] \
+            or before[bisect_left(before, m["seq"]):][:1]
+        if any(s in after for s in lines) if lines else m["t1"] >= cutoff:
+            out.append(m)
+    return out
 
 
 def _dump(rows: Iterable[dict]) -> str:
@@ -105,6 +209,11 @@ class ChatLog:
         self.max_lines = int(max_lines)
         #: {conv: (newest seq logged, its text's length)}
         self._marks: dict[str, tuple[int, int]] = {}
+        #: {conv: {from: moment}} not written yet, and each chat's newest one.
+        self._noted: dict[str, dict[int, dict]] = {}
+        self._newest: dict[str, Optional[dict]] = {}
+        #: {conv: the size at which its moments are rewritten}
+        self._room: dict[str, int] = {}
 
     @property
     def on(self) -> bool:
@@ -116,26 +225,11 @@ class ChatLog:
     # ---- reading --------------------------------------------------------------
 
     def _read_path(self, path: Path) -> list[dict]:
-        """Every row of a file in seq order, place-holders too; a damaged
-        line (a write cut short) is skipped."""
         try:
-            blob = path.read_bytes()
-        except FileNotFoundError:
-            return []
+            return read_rows(path)
         except OSError as e:
             logger.warning("[Agent] chat log read failed: %s", e)
             return []
-        by_seq: dict[int, dict] = {}
-        for raw in blob.split(b"\n"):
-            if not raw.strip():
-                continue
-            try:
-                row = clean_row(json.loads(raw.decode("utf-8")))
-            except (UnicodeDecodeError, ValueError):
-                continue
-            if row is not None:
-                by_seq[row["seq"]] = row
-        return [by_seq[s] for s in sorted(by_seq)]
 
     def read(self, conv: str) -> list[dict]:
         """The chat's lines in seq order."""
@@ -199,10 +293,19 @@ class ChatLog:
         return self._marks[conv]
 
     def take(self, conv: str, rows: Iterable[dict]) -> int:
-        """Append the rows not logged yet, and a grown copy of the newest one
-        logged; returns how many were taken. Never raises."""
+        """Append the rows not logged yet, a grown copy of the newest one
+        logged and the moments noted since; returns how many rows were taken.
+        Never raises."""
         if not self.on:
             return 0
+        taken = self._take_rows(conv, rows)
+        try:
+            self._write_noted(conv)
+        except (OSError, LockUnavailable) as e:
+            logger.warning("[Agent] decisions not written: %s", e)
+        return taken
+
+    def _take_rows(self, conv: str, rows: Iterable[dict]) -> int:
         try:
             seq, size = self._mark(conv)
             fresh = []
@@ -227,23 +330,109 @@ class ChatLog:
         if not rows:
             return
         path = self.path(conv)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        payload = _dump(rows).encode("utf-8")
         with append_lock(path, timeout=LOCK_WAIT_S):
-            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND
-                         | getattr(os, "O_BINARY", 0), 0o600)
-            try:
-                if os.fstat(fd).st_size:
-                    os.lseek(fd, -1, os.SEEK_END)
-                    if os.read(fd, 1) != b"\n":
-                        # After a write cut short: its fragment is skipped on read.
-                        payload = b"\n" + payload
-                view = memoryview(payload)
-                while view:
-                    view = view[os.write(fd, view):]
+            self._write_end(path, rows, sync=True)
+
+    @staticmethod
+    def _write_end(path: Path, rows: list[dict], *, sync: bool = False) -> int:
+        """Add rows to a file whose log's lock is held; its size after."""
+        payload = _dump(rows).encode("utf-8")
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND
+                     | getattr(os, "O_BINARY", 0), 0o600)
+        try:
+            if os.fstat(fd).st_size:
+                os.lseek(fd, -1, os.SEEK_END)
+                if os.read(fd, 1) != b"\n":
+                    # After a write cut short: its fragment is skipped on read.
+                    payload = b"\n" + payload
+            else:
+                payload = _head().encode("ascii") + payload
+            view = memoryview(payload)
+            while view:
+                view = view[os.write(fd, view):]
+            if sync:
                 os.fsync(fd)
-            finally:
-                os.close(fd)
+            return os.fstat(fd).st_size
+        finally:
+            os.close(fd)
+
+    # ---- moments --------------------------------------------------------------
+
+    def _last_moment(self, conv: str) -> Optional[dict]:
+        if conv not in self._newest:
+            try:
+                rows = read_moments(moments_path(self.path(conv)))
+            except OSError:
+                rows = []
+            rows += self._noted.get(conv, {}).values()
+            self._newest[conv] = rows[-1] if rows else None
+        return self._newest[conv]
+
+    def note(self, conv: str, mode: str, spoke: bool, reason: str, seq: int, *,
+             first: int = 0, count: int = 1, own: int = 0, searched: bool = False,
+             why: str = "", now: Optional[float] = None) -> None:
+        """What was decided on the lines `first`..`seq`; written with the next
+        `take`. A silence like the one before it, with no line of the
+        character's (`own`: its last one) in between, continues that one."""
+        now = time.time() if now is None else now
+        row = clean_moment({"from": first or seq, "seq": seq, "t": now, "t1": now, "mode": mode,
+                            "reason": reason, "spoke": spoke, "count": count,
+                            "searched": searched, "why": why}) if self.on else None
+        if row is None:
+            return
+        last = self._last_moment(conv)
+        if (last and not spoke and not last["spoke"] and last["mode"] == row["mode"]
+                and last["reason"] == row["reason"] and own <= last["seq"] <= row["seq"]):
+            row.update({"from": last["from"], "t": last["t"], "count": last["count"] + row["count"]})
+            if last.get("why"):
+                row.setdefault("why", last["why"])
+        self._noted.setdefault(conv, {})[row["from"]] = self._newest[conv] = row
+
+    def _write_noted(self, conv: str) -> None:
+        noted = self._noted.get(conv)
+        if not noted:
+            return
+        path = self.path(conv)
+        target = moments_path(path)
+        with append_lock(path, timeout=LOCK_WAIT_S):
+            size = self._write_end(target, list(noted.values()))
+            if size > self._room.get(conv, MOMENTS_ROOM):
+                # Nothing went but what a later row replaced: the mark stays.
+                text = _head(cut_of(target)) + _dump(read_moments(target))
+                atomic_write_text(target, text)
+                self._room[conv] = max(MOMENTS_ROOM, 2 * len(text.encode("utf-8")))
+        self._noted.pop(conv, None)
+
+    def _keep_moments(self, path: Path, keep: Callable[[list[dict]], list[dict]]) -> None:
+        """Rewrite the moments beside `path`, whose lock is held, as `keep`
+        leaves them; those noted and not written yet too."""
+        target = moments_path(path)
+        rows = read_moments(target)
+        kept = keep(rows)
+        if kept != rows:
+            if kept:
+                shorten(target, _head() + _dump(kept))
+            else:
+                remove(target)
+        for conv in [c for c in self._noted if self.path(c) == path]:
+            left = {m["from"]: m for m in keep(list(self._noted[conv].values()))}
+            self._noted[conv] = left
+            if not left:
+                del self._noted[conv]
+
+    def forget_whys(self, conv: str = "") -> None:
+        """The model's own words on its decisions go, of one chat or of all;
+        what was decided stays."""
+        def bare(rows: list[dict]) -> list[dict]:
+            return [{k: v for k, v in m.items() if k != "why"} for m in rows]
+
+        paths = ([self.path(conv)] if conv else
+                 {*self._files(), *(self.path(c) for c in self._noted)})
+        for path in paths:
+            if conv in self._noted or not conv or moments_path(path).exists():
+                with append_lock(path, timeout=LOCK_WAIT_S):
+                    self._keep_moments(path, bare)
+        self._newest.clear()
 
     def _replace(self, path: Path, rows: list[dict], kept: list[dict]) -> None:
         """Write `kept` in place of `rows`; a gone newest line leaves its place."""
@@ -251,7 +440,7 @@ class ChatLog:
             last = rows[-1]
             kept = kept + [{"seq": last["seq"], "t": last["t"], "user_id": "",
                             "name": "", "text": "", "gone": True}]
-        atomic_write_text(path, _dump(kept))
+        shorten(path, _head() + _dump(kept))
 
     def forget(self, conv: str, gone: Callable[[dict], bool]) -> int:
         """Remove the lines `gone` matches; how many went."""
@@ -264,29 +453,34 @@ class ChatLog:
             if len(kept) == len(rows):
                 return 0
             self._replace(path, rows, kept)
+            self._keep_moments(path, lambda moments: _standing(moments, rows, kept))
         self._marks.pop(conv, None)
+        self._newest.pop(conv, None)
         return len(rows) - len(kept)
 
     def drop(self, conv: str) -> bool:
-        """Forget this chat: its file goes."""
+        """Forget this chat: its files go."""
         path = self.path(conv)
-        self._marks.pop(conv, None)
+        gone = False
+        self._noted.pop(conv, None)
         try:
             with append_lock(path, timeout=LOCK_WAIT_S):
-                path.unlink()
-        except FileNotFoundError:
-            return False
+                for part in (path, moments_path(path)):
+                    gone = remove(part) or gone
         finally:
             self._marks.pop(conv, None)
+            self._newest.pop(conv, None)
             try:
                 path.with_name(f".{path.name}.append.lock").unlink()
             except OSError:
                 pass
-        return True
+        return gone
 
     def _files(self) -> list[Path]:
+        """The logs, each by its own name also where it has only moments yet."""
         try:
-            return sorted(self.folder.glob("*.jsonl"))
+            return sorted({p.with_suffix(".jsonl") for p in self.folder.iterdir()
+                           if p.suffix in (".jsonl", ".moments") and not p.name.startswith(".")})
         except OSError:
             return []
 
@@ -309,11 +503,13 @@ class ChatLog:
         gone = 0
         for path in self._files():
             try:
-                path.unlink()
+                remove(moments_path(path))
+                remove(path)
                 gone += 1
             except OSError as e:
                 logger.warning("[Agent] chat log not removed: %s", e)
-        self._marks.clear()
+        for held in (self._marks, self._noted, self._newest):
+            held.clear()
         return gone
 
     def prune(self, now: Optional[float] = None) -> int:
@@ -328,17 +524,19 @@ class ChatLog:
 
         for path in self._files():
             rows = self._read_path(path)
-            if len(keep(rows)) == len(rows):
+            if rows and len(keep(rows)) == len(rows):
                 continue
             try:
                 with append_lock(path, timeout=LOCK_WAIT_S):
                     rows = self._read_path(path)
                     kept = keep(rows)
                     if kept:
-                        atomic_write_text(path, _dump(kept))
+                        atomic_write_text(path, _head() + _dump(kept))
                     else:
-                        path.unlink()
-                if not kept:
+                        remove(path)
+                    self._keep_moments(path, lambda moments: _standing(moments, rows, kept, cutoff))
+                    empty = not kept and not moments_path(path).exists()
+                if empty:
                     # The lock of a log that is gone would otherwise stay for good.
                     path.with_name(f".{path.name}.append.lock").unlink(missing_ok=True)
                 gone += sum(1 for r in rows if not r.get("gone")) - sum(
@@ -347,6 +545,7 @@ class ChatLog:
                 logger.warning("[Agent] chat log prune failed: %s", e)
         # Marks of files that went are read again; the window keeps seq ahead.
         self._marks.clear()
+        self._newest.clear()
         return gone
 
 

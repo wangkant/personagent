@@ -391,45 +391,21 @@ async def test_no_follow_up_ask_once_the_retry_was_accepted(tmp: Path) -> None:
 # What "what have you learned" says about it
 # ---------------------------------------------------------------------------
 
-async def test_the_learned_summary_shows_the_chain(tmp: Path) -> None:
+async def test_the_learned_summary_says_it_in_plain_words(tmp: Path) -> None:
     from persona_agent.textproc import TextProcessing
 
     for lang, ask, want in (
-            ("en", "Nova what have you learned?",
-             ("0 under observation until another agreeing reaction arrives, 0 under my own review",
-              "why: alex said it missed, alex accepted the retry, "
-              "passed with 2 events, 1 strong")),
-            ("zh", "Nova 你学到了什么",
-             ("0 条仍在观察（再获得一次一致的反应即生效），0 条由我自行判断",
-              "原因：alex 说没答对，alex 接受了重答，2 条证据其中 1 条强，通过"))):
+            ("en", "Nova what have you learned?", "I used to say \"did you check the logs?"),
+            ("zh", "Nova 你学到了什么", "以前我说「did you check the logs?")):
         a = make_agent(tmp / lang, lang=lang)
         await complain(a, REJECTION, name="alex")
         send(a, RETRY, "42")
         await adjudicate(a, matched(a, "42"), THANKS)
         a._reload_views_if_stale()
         out = a._handle_memory_command(CONV, ask, "42", "alex") or ""
-        for line in want:
-            check(f"summary {lang}: {line!r}", line in out, out)
-        check(f"summary {lang}: the promoted pair is shown",
-              ("was: did you check the logs?" in out) if lang == "en"
-              else ("原来：did you check the logs?" in out), out)
-        check(f"summary {lang}: four lines at most", len(out.splitlines()) <= 4, out)
+        check(f"summary {lang}: the correction in plain words", out.startswith(want), out)
         check(f"summary {lang}: passes the character policy verbatim",
               TextProcessing._sanitize_reply(out, lang, a.reply_style) == out, out)
-
-
-async def test_a_name_with_brackets_cannot_sink_the_summary(tmp: Path) -> None:
-    from persona_agent.textproc import TextProcessing
-
-    a = make_agent(tmp)
-    await complain(a, REJECTION, name="[mod]|al")
-    send(a, RETRY, "42")
-    await adjudicate(a, matched(a, "42"), THANKS, name="[mod]|al")
-    out = a._handle_memory_command(CONV, "Nova what have you learned?") or ""
-    check("summary: a bracketed name is shown without its brackets",
-          "why: mod al said it missed" in out, out)
-    check("summary: still delivered whole",
-          TextProcessing._sanitize_reply(out, "en", a.reply_style) == out, out)
 
 
 # ---------------------------------------------------------------------------
@@ -723,41 +699,7 @@ async def test_one_reply_has_one_rewrite_across_modes(tmp: Path) -> None:
           and "conflicting" in held_because(a, "oof, rough"), str(pairs(a)))
 
 
-async def test_the_summary_counts_what_a_person_can_act_on(tmp: Path, monkeypatch) -> None:
-    from persona_agent import candidates
-
-    a = make_agent(tmp)
-    await complain(a, REJECTION)
-    send(a, RETRY, "42")
-    await adjudicate(a, matched(a, "42"), THANKS)
-    scope = candidates.scope_from_event(evidence.make_event(
-        kind=evidence.KIND_SELF_EVAL, ts="t", **a._scope_fields(CONV)))
-    for i in range(40):
-        a.candidate_ledger.propose(candidates.make_candidate(
-            ctype=candidates.TYPE_EXAMPLE, scope=scope,
-            payload={"reply": f"liked line {i}"}))
-    a.candidate_ledger.propose(candidates.make_candidate(
-        ctype=candidates.TYPE_PAIR, scope=dict(scope, persona_version="old"),
-        payload={"reply": REPLY, "better": "an old character's fix"}))
-    decided: list = []
-    real = promotion.decide
-
-    def spy(c, **kw):
-        decided.append(c["candidate_id"])
-        return real(c, **kw)
-    monkeypatch.setattr(promotion, "decide", spy)
-    out = a._handle_memory_command(CONV, "Nova what have you learned?") or ""
-    check("p: liked replies and another character's proposals are not counted",
-          "0 under observation until another agreeing reaction arrives, 0 under my own review" in out, out)
-    # The retry alex thanked is a liked reply a person approved: the character
-    # may decide it, so it alone is looked at.
-    liked = [c["candidate_id"] for c in a.candidate_ledger.pending()
-             if c.get("reply") == RETRY]
-    check("p: nothing that cannot promote is decided", decided == liked,
-          str((decided, liked)))
-
-
-async def test_the_summary_names_only_people_in_this_room(tmp: Path) -> None:
+async def test_the_summary_names_nobody(tmp: Path) -> None:
     a = make_agent(tmp)
     a.promotion_policy = promotion.Policy(require_same_conversation=False)
     a.pending_reactions.record("g2", reply=REPLY, ctx_lines=CTX, mode="called",
@@ -772,7 +714,6 @@ async def test_the_summary_names_only_people_in_this_room(tmp: Path) -> None:
     check("q: the pair was promoted with the other room's event",
           pairs(a) == [(REPLY, CORRECTION["better"])], str(pairs(a)))
     check("q: the other room's member is not named", "bob" not in out, out)
-    check("q: but counted", "someone in another chat said it missed" in out, out)
 
 
 async def test_the_summary_always_passes_the_character_policy(tmp: Path) -> None:
@@ -780,7 +721,7 @@ async def test_the_summary_always_passes_the_character_policy(tmp: Path) -> None
 
     rows = []
     for lang in ("en", "zh"):
-        path = Path(__file__).resolve().parent.parent / "data" / "evals" / f"learning.{lang}.jsonl"
+        path = Path(__file__).resolve().parent.parent / "tools" / "evals" / f"learning.{lang}.jsonl"
         for line in path.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 case = json.loads(line)

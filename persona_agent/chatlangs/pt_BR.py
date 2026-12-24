@@ -19,7 +19,7 @@ SPEC = Spec(
                 r"|que\s+(?:a\s+gente|n[óo]s|voc[êe]|vc)|d[aoe]s?(?!\s+que\b))\b)"),
     forget=r"(?:esque[cç][ae])\b",
     # "esquece isso", "esquece aí", "esquece, deixa pra lá": never mind.
-    not_a_delete=(r"(?!\s*[,.!]?\s*(?:isso|isto|aquilo(?!\s+(?:de|sobre)\b)|disso|a[ií]|l[áa]|deixa"
+    not_a_delete=(r"(?!\s*,|\s*[.!]?\s*(?:isso|isto|aquilo(?!\s+(?:de|sobre)\b)|disso|a[ií]|l[áa]|deixa"
                   r"|pra\s+l[áa]|tudo\s+isso)\b)"),
     recall=(r"(?:o|do)\s+que\s+(?:voc[êe]|vc|tu)\s+(?:se\s+)?lembra(?:\s+de\s+mim)?"
             r"|o\s+que\s+(?:tem|t[áa])\s+na\s+(?:sua|tua)\s+mem[óo]ria"
@@ -37,6 +37,13 @@ SPEC = Spec(
                r"(?:\s*[:,]\s*|\s+|$))+"),
     query_lead=(r"^(?:(?:o\s+lance\s+d[aoe]s?|a\s+parte\s+d[aoe]s?|aquilo\s+(?:de|sobre)"
                 r"|a\s+d[aoe]s?|o\s+d[aoe]s?|sobre|d[aoe]s?|que|as|os|a|o)\s+)+"),
+    function_words=(r"[oa]s?|ao?s?|às?|uma?s?|uns|d[eoa]s?|em|n[oa]s?|num(?:a|as)?|nuns|pel[oa]s?|pr[aoó]s?|para|com|sem|sobre|entre|até|desde|e|ou|mas|que|quê|se|n[ãa]o|nem|porque|pq|como|quando|onde|quem|qual"
+                    r"|eu|tu|voc[êe]s?|vcs?|cê|el[ea]s?|nós|gente|me|mim|t[ei]|contigo|comigo|consigo|lhes?|si|meus?|minhas?|teus?|tuas?|seus?|suas?|noss[oa]s?|del[ea]s?"
+                    r"|(?:n|d)?(?:est|ess|aquel)[ea]s?|[nd]?(?:isso|isto|aquilo)|é|são|sou|era|eram|foi|foram|ser|sido|est(?:á|ão|ou|ava|ar)|t[áaôo]|t[eê]m|tenho|tinha|ter|há"
+                    r"|muito|mais|também|tambem|tbm|já|ainda|só|hoje|agora|tudo|tod[oa]s?|algo|nada|coisas?|notas?|lance|parte|assunto|disse|falei|contei|favor|pfv|aí|lá|k{3,}|rs"),
+    not_before=r"n[ãa]o|nunca|jamais|sem|nem",
+    not_after=r"n[ãa]o|nunca",
+    endings=(r"(?:s|(?<=[^aeiouáéíóú])es)?", r"m|ns", r"[ãa]o|[õo]es|[ãa]es|[ãa]os", r"l|is"),
     deictic=frozenset({"isso", "isto", "aquilo", "disso", "disto", "daquilo",
                        "esse", "essa", "este", "esta", "isso aí", "isso ai",
                        "esse aí", "essa aí", "aquilo lá", "ele", "ela"}),
@@ -54,16 +61,15 @@ SPEC = Spec(
     closers=(r"espero\s+que\s+(?:isso|isto)\s+(?:te\s+|lhe\s+)?(?:ajude|seja\s+útil)"
              r"|espero\s+ter\s+ajudado"),
     replies={
-        "remember_what": ("lembrar o quê? você não falou nada", "fala aí, anotar o quê",
-                          "anotar o quê kkk"),
-        "not_instructions": ("eu guardo fatos, não instruções",),
-        "secret": ("Não guardei: números de documento e de cartão, senhas e códigos nunca são salvos.",),
+        "remember_what": ("lembrar o quê? você não falou nada", "fala aí, anotar o quê?"),
+        "not_instructions": ("eu guardo fatos, não ordens",),
+        "secret": ("Não anotei: parece número de documento, de cartão ou de conta, senha ou código, e isso eu não anoto.",),
         "noted": ("anotado", "beleza, guardei", "tá anotado"),
-        "forget_what": ("esquecer o quê? fala direito", "qual delas? explica melhor"),
+        "forget_what": ("esquecer o quê exatamente?", "qual delas? explica melhor"),
         "nothing_to_forget": ("hm, nunca anotei isso", "não lembro disso não",
                               "não achei nada pra esquecer"),
         "forgotten": ("esqueci", "apagado", "já era", "foi"),
-        "empty": ("cabeça vazia", "não tem nada aqui", "tudo em branco"),
+        "empty": ("por enquanto, nada", "ainda não anotei nada"),
         "recall_head": ("Olha o que eu lembro:",),
         "said": ("você disse: ",),
         "about": ("sobre {name}: ",),
@@ -72,29 +78,14 @@ SPEC = Spec(
         "approval_dm": ("Só consigo responder aqui depois que meu administrador aprovar esta conversa. O código do seu pedido é {code}. Manda esse código pro meu administrador, por favor.",),
         "approval_group": ("Meu administrador ainda não aprovou este grupo, então não posso responder aqui.",),
     },
-    failure_excuses=("pera, travei aqui",
-                     "calma, a conexão tá zoada",
-                     "sinal ruim agora, me dá um minuto"),
+    failure_excuses=("travei aqui, me chama de novo daqui a pouco",
+                     "a net tá zoada, manda de novo daqui a um minutinho?"),
     # "label: {n}" throughout, so no count needs singular or plural.
     learned_text={
-        "head": ("memórias: {memories}, respostas aprendidas: {examples}, "
-                 "correções: {fixes}, em observação até mais uma reação concordante: {voice}, "
-                 "aguardando minha própria decisão: {admin}"),
-        "score": ", última autoavaliação {score}/5",
-        "pair": "antes: {was}, agora: {better}",
-        "someone_else": "alguém em outro chat",
-        "someone": "alguém",
-        "retry": "{who} aceitou a nova resposta",
-        "self_review": "revisão própria",
-        "self_eval": "autoavaliação nota máxima",
-        "corrected": "{who} corrigiu",
-        "missed": "{who} disse que errei",
-        "liked": "{who} curtiu",
-        "by_me": "decidido por mim",
-        "by_person": "aplicado manualmente",
-        "passed": "provas: {events}, fortes: {strong}, passou",
-        "why": "motivo: {steps}",
-        "sep": ", ",
+        "none": "Ninguém me corrigiu por aqui ainda.",
+        "pair": "Antes eu dizia \"{was}\", agora digo \"{better}\"",
+        "liked": "Essa agradou: \"{reply}\"",
+        "where": "A lista completa está em Memória, na página do personagent.",
     },
     stopwords=frozenset({
         "não", "nao", "você", "voce", "vc", "tá", "ta", "tô", "né", "pra", "tenho",
@@ -102,7 +93,7 @@ SPEC = Spec(
         "eu", "ela", "uma", "meu", "minha", "então", "ainda", "já", "só",
         "hoje", "amanhã", "ontem", "vou", "vai", "estou", "quero", "tudo", "kkk",
         "kkkk", "rs", "beleza", "valeu", "obrigado", "obrigada", "pq", "nem",
-        "acho", "aí", "bem",
+        "acho", "aí", "bem", "em", "é",
     }),
     letters="ãõ",
 )

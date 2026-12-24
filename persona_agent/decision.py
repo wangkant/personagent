@@ -8,16 +8,16 @@ import random
 import re
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
+from . import channels, chatlog, decision_log
+from .decision_log import _clip
 from .access import ADMIN_MODE
 from .llm import purpose
-from . import access
-from .search import SEARCH_CONTEXT_LINES, SearchHint, tool_caller
+from .search import SEARCH_CONTEXT_LINES, SearchHint
 from .textproc import (
     SLEEP_PASS_PROB,
     SUB_TRIGGER_PASS_PROB,
-    _TOPIC_LEXICON,
     TextProcessing,
     _clean_prompt_source,
 )
@@ -27,11 +27,10 @@ logger = logging.getLogger("agent")
 #: Unasked modes: the cheap gate model decides before the main model writes.
 GATED_MODES = ("judge", "followup", "proactive")
 
-_CORE_TAG_LEFT = re.compile(r"\[\s*/?\s*CORE_UPDATE", re.IGNORECASE)
-
 #: Reasons the callers act on.
 STICKY_CALL = "sticky call"
 SLEEP_WINDOW = "sleep window"
+SPONTANEOUS_SKIP = "spontaneous skip"
 ONLY_WHEN_CALLED = "only when called"
 
 #: Verdicts of `_final_reply`.
@@ -51,12 +50,24 @@ def is_pass_sentinel(text: str) -> bool:
     return bool(re.fullmatch(r"\W*PASS\W*", (text or "").strip(), re.IGNORECASE))
 
 
+def says_speak(raw: str) -> bool:
+    """The gate's answer. A model that wrote the line itself, in the reply
+    protocol, wants to speak; anything unreadable stays silent."""
+    named = re.search(r"""["']speak["']\s*:\s*["']?(\w+)""", raw or "", re.IGNORECASE)
+    if named:
+        return named.group(1).lower() in ("true", "yes", "1")
+    said = re.search(r"\b(true|false|yes|no)\b", raw or "", re.IGNORECASE)
+    if said and '"reply"' not in raw:
+        return said.group(1).lower() in ("true", "yes")
+    reply = TextProcessing._parse_model_output(raw)[0]
+    return bool(reply) and not is_pass_sentinel(reply)
+
+
 @dataclass(frozen=True)
 class FinalReply:
     verdict: str
     text: str = ""
     at_uid: str = ""
-    core_note: str = ""
 
 
 def choose_group_mode(*, addressed: bool, is_admin: bool,
@@ -93,7 +104,7 @@ def pacing_skip(mode: str, *, first_appearance: bool, sleep_hour: bool) -> str:
     if sleep_hour and random.random() < SLEEP_PASS_PROB:
         return SLEEP_WINDOW
     if mode == "judge" and random.random() < SUB_TRIGGER_PASS_PROB:
-        return "spontaneous skip"
+        return SPONTANEOUS_SKIP
     return ""
 
 
@@ -106,6 +117,7 @@ class ReplyDecision:
         caller_override: Optional[tuple] = None,
         retry_note: str = "",
     ) -> tuple[str, str, str]:
+        reasoned = self._reasoner(group_id)
         await self._prepare_retrieval(latest_text, group_id)
         prompt = self._build_group_prompt(group_id, mode, latest_text,
                                           caller_override)
@@ -113,9 +125,8 @@ class ReplyDecision:
         # Unasked modes first ask the cheap gate whether to speak at all; the
         # sent line is always the main model's (_pick_group_model).
         if mode in GATED_MODES:
-            speak, gate_intent = await self._gate(prompt)
-            if not speak:
-                return "", gate_intent or "chat", ""
+            if not await self._gate(prompt):
+                return "", "chat", ""
 
         # Counted toward the rate window that can force a downgrade.
         model_to_use = self._pick_group_model(mode)
@@ -123,10 +134,7 @@ class ReplyDecision:
         # A retry fixes the draft's form; a second search would be a second call.
         enable_search = mode in ("called", ADMIN_MODE, "followup") and not retry_note
         hint = self._search_hint(group_id, latest_text)
-        # The admin's tools follow who wrote the message answered, not the mode:
-        # a sticky admin call can carry a stranger's later line.
-        admin_turn = mode == ADMIN_MODE and getattr(hint, "trigger_admin", False)
-        with purpose("reply"), tool_caller(admin_turn):
+        with purpose("reply"):
             raw = await self._call_llm(
                 system=system,
                 messages=[{"role": "user", "content": prompt.user}],
@@ -143,12 +151,60 @@ class ReplyDecision:
                 # Search gates on the trigger text, not the whole prompt.
                 search_hint=hint,
             )
-        reply, reasoning, intent, mem = TextProcessing._parse_model_output(
+        reply, reasoning, intent, mem, own = TextProcessing._parse_model_output(
             raw, model_to_use)
+        self._self_said[group_id] = own
+        reasoned(reasoning)
         if reasoning:
             logger.debug("[Agent] group model metadata parsed (mode=%s intent=%s, reasoning_chars=%d)",
                          mode, intent or "?", len(reasoning))
         return reply, intent or "chat", mem
+
+    def _reasoner(self, conv: str) -> Callable[[str], None]:
+        """Takes the reasoning of the draft that starts now, for its decision
+        (_decided). Not when something was forgotten meanwhile: it may retell it."""
+        self._why.pop(conv, None)
+        gen = self._why_gen
+
+        def reasoned(text: str) -> None:
+            if text and self._why_gen == gen:
+                self._why[conv] = text
+        return reasoned
+
+    def _awaits(self, conv: str, line: int = 0) -> None:
+        """One more message waits for a decision; `line` is where a room's stands."""
+        first, count = self._undecided.get(conv, (line, 0))
+        self._undecided[conv] = (first, count + 1)
+
+    def _decided(self, conv: str, mode: str, spoke: bool, reason: str, excerpt: str = "", *,
+                 answered: str = "", sender: str = "", seq: Optional[int] = None) -> None:
+        """Record a final speak or stay-quiet decision: for the API in memory
+        (decision_log), and as a moment beside the chat's log. `seq` is the line
+        it stands at, else the chat's newest; 0 keeps it out of the log."""
+        searched = decision_log.record(conv, mode, spoke, reason, excerpt,
+                                       answered=answered, sender=sender)
+        if seq == 0:
+            return
+        why = self._why.pop(conv, "") if (mode in GATED_MODES if spoke else reason == "passed") else ""
+        first, count = 0, 1
+        if mode != "proactive":
+            first, count = self._undecided.pop(conv, (0, 1))
+        elif not spoke:
+            return  # nobody was let pass
+        self.chat_log.note(
+            conv, mode, spoke, reason, self.window_seq.get(conv, 0) if seq is None else seq,
+            first=0 if spoke else first, count=count, own=0 if spoke else self._last_own_seq(conv),
+            searched=searched, why=_clip(why, chatlog.WHY_MAX))
+        self._recent_dirty.add(conv)
+        self._maybe_flush_recent()
+
+    def _last_own_seq(self, conv: str) -> int:
+        """The number of the last line of its own that the window holds."""
+        reader = channels.dm_user(conv)
+        rows = self.dm_history.get(reader, ()) if reader else self.buffers[conv]
+        return next((int(r.get("seq") or 0) for r in reversed(rows)
+                     if (r.get("role") == "assistant" if reader else
+                         not r.get("user_id") and r.get("name") == self.persona_name)), 0)
 
     def _search_hint(self, group_id: str, latest_text: str) -> str:
         """The trigger, carrying the buffer lines before it, so "what do you
@@ -156,31 +212,20 @@ class ReplyDecision:
         if not latest_text:
             return latest_text
         buf = list(self.buffers.get(group_id) or ())
-        trigger, trigger_uid = latest_text, ""
+        trigger = latest_text
         # The trigger is normally the buffer's last line, merged or cut.
         if buf and latest_text[:50] in buf[-1].get("text", ""):
             last = buf.pop()
             trigger = f"{_clean_prompt_source(last.get('name'))}: {latest_text}"
-            trigger_uid = str(last.get("user_id") or "")
         context = buf[-SEARCH_CONTEXT_LINES:]
         lines = [f"{_clean_prompt_source(m.get('name'))}: {m.get('text', '')}"
                  for m in context]
-        admins = self._admins() if hasattr(self, "_admins") else frozenset()
-
-        def admin(uid) -> bool:
-            # A line of unknown origin is nobody's: it never counts as the admin's.
-            return bool(uid) and access.is_admin(str(uid), admins)
-        return SearchHint(latest_text, lines + [trigger],
-                          admins=[admin(m.get("user_id")) for m in context] + [admin(trigger_uid)])
+        return SearchHint(latest_text, lines + [trigger])
 
     def _finalize_reply(self, reply: str, *, log_ctx: str):
-        """Core-memory tag, output filter, sanitize, [AT:] marker. Returns
-        (reply, at_uid, pending_core, had_visible), or None if filtered."""
-        reply, pending_core = self._extract_core_update(reply or "")
-        # A malformed tag left behind: what follows it may be the private note.
-        stray = _CORE_TAG_LEFT.search(reply)
-        if stray:
-            reply = reply[:stray.start()].rstrip()
+        """Output filter, sanitize, [AT:] marker. Returns (reply, at_uid,
+        had_visible), or None if filtered."""
+        reply = reply or ""
         filtered, blocked = self._apply_output_filter(reply)
         if blocked:
             logger.warning("[Agent] output_filter blocked (%s): %s | original=%s",
@@ -195,7 +240,7 @@ class ReplyDecision:
         at_uid = at_match.group(1) if at_match else ""
         # Every marker, or a second one would ship as text.
         reply = re.sub(r'\[AT:[^\]\s]+\]', '', reply).strip()
-        return reply, at_uid, pending_core, had_visible
+        return reply, at_uid, had_visible
 
     def _final_reply(self, raw: str, *, log_ctx: str) -> FinalReply:
         """`_finalize_reply` plus its verdict: SEND, a deliberate PASS, or
@@ -203,19 +248,19 @@ class ReplyDecision:
         final = self._finalize_reply(raw, log_ctx=log_ctx)
         if final is None:
             return FinalReply(BLOCKED)
-        text, at_uid, core_note, had_visible = final
+        text, at_uid, had_visible = final
         if had_visible and not text:
             return FinalReply(BLOCKED)
         if not text or is_pass_sentinel(text):
             return FinalReply(PASS)
-        return FinalReply(SEND, text, at_uid, core_note)
+        return FinalReply(SEND, text, at_uid)
 
-    async def _gate(self, prompt) -> tuple[bool, str]:
-        """The cheap gate: would a person speak here. Returns (speak, intent)."""
+    async def _gate(self, prompt) -> bool:
+        """The cheap gate: would a person speak here."""
         with purpose("gate"):
-            gate_raw = await self._call_llm(
+            raw = await self._call_llm(
                 system=prompt.gate_system,
-                messages=[{"role": "user", "content": prompt.user}],
+                messages=[{"role": "user", "content": prompt.gate_user}],
                 model=self.llm_judge_model,
                 max_tokens=1500,
                 enable_search=False,
@@ -224,47 +269,4 @@ class ReplyDecision:
                 # Low, so whether to speak does not drift at random.
                 temperature=0.3,
             )
-        gate_reply, _gr, gate_intent, _gm = TextProcessing._parse_model_output(
-            gate_raw, self.llm_judge_model)
-        speak = bool(gate_reply) and not is_pass_sentinel(gate_reply)
-        return speak, gate_intent
-
-    def _compute_chat_signals(self, group_id: str, history: list) -> dict:
-        """Topic heat, active speakers, time since the bot spoke, topic type."""
-        active_count = len({
-            m.get("user_id") for m in history
-            if m.get("user_id") and m.get("user_id") != self.qq_bot_id
-        })
-
-        heat = "hot" if len(history) >= 15 else ("moderate" if len(history) >= 5 else "quiet")
-
-        last = self.last_reply_at.get(group_id, 0.0)
-        if last == 0:
-            since = "haven't spoken in a long time"
-        else:
-            delta = time.time() - last
-            if delta < 60:
-                since = f"{int(delta)}s ago"
-            elif delta < 600:
-                since = f"{int(delta // 60)}min ago"
-            else:
-                since = "10+ min ago"
-
-        recent_text = " ".join(m.get("text", "") for m in history[-8:])
-        recent_lc = recent_text.lower()
-        lex = _TOPIC_LEXICON.get(self.agent_lang, _TOPIC_LEXICON["en"])
-        if any(k in recent_lc for k in lex["work"]):
-            ttype = "work/tech"
-        elif any(k in recent_lc for k in lex["banter"]):
-            ttype = "memes/banter"
-        elif "?" in recent_text or "？" in recent_text:
-            ttype = "question/discussion"
-        else:
-            ttype = "chitchat"
-
-        return {
-            "heat": heat,
-            "active_count": active_count,
-            "last_spoke": since,
-            "type": ttype,
-        }
+        return says_speak(raw)

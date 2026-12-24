@@ -103,7 +103,7 @@ _TEXT = {
                         '"{name}, what do you remember". What is kept here stays in the trial: '
                         "{memory} does not show it."),
         "no_key": ("No model key yet. Run {init} to choose a model and "
-                   "key, or {demo} to watch it work without one."),
+                   "key."),
         "card_damaged": ("The reply style file {path} cannot be read ({why}). "
                          "Correct it or move it elsewhere, then start again."),
         "state_damaged": ("The trial's own file {path} is damaged; the live bot is not "
@@ -151,13 +151,13 @@ _TEXT = {
         "trigger_count": "{count} of {trigger} messages",
         "first_appearance": "{count} {messages} and it has not spoken here yet",
         "followup": "it spoke in the last {window} s",
-        "gate_pass": "{why}, but the gate model said stay quiet",
-        "gate_speak": "{why}, and the gate model said speak",
+        "gate_pass": "{why}, but the quick model said stay quiet",
+        "gate_speak": "{why}, and the quick model said speak",
         "sleep": "it is night where {name} lives (sleep window)",
         "skip": "skipped at random, as a person does not take every chance to speak",
         "pass": "the model chose PASS",
         "filter": "the output filter blocked its reply",
-        "character": "the character check rejected its reply {raw}",
+        "character": "the check for unusual characters rejected its reply {raw}",
         "dm_none": "no usable reply came back",
         "learning": "[learning] {text}",
         "judged": "judged: {reaction}, accepted ({strength})",
@@ -198,7 +198,6 @@ _TEXT = {
         "why_dm": "  answered {who} in a one-to-one chat",
         "why_retry": '  it is its retry for "{text}"',
         "why_searched": "  it searched the web first",
-        "why_tool": "  it used the tool {name} first",
         "why_prompt_none": "  learned material in its prompt: none",
         "why_prompt": "  learned material in its prompt:",
         "why_ledger_none": ("  the ledger has nothing about it yet; reply with its "
@@ -240,8 +239,7 @@ _TEXT = {
         ],
         "memory_hint": ("记忆命令在此处同样可用，例如「{name}，记住……」和「{name}，你记得什么」。"
                         "此处记下的内容仅保存在试用中，{memory} 不会显示这些内容。"),
-        "no_key": ("尚未配置模型密钥。请运行 {init} 选择模型并填写密钥；"
-                   "也可以运行 {demo}，无需密钥即可查看演示。"),
+        "no_key": "尚未配置模型密钥。请运行 {init} 选择模型并填写密钥。",
         "card_damaged": "回复风格文件 {path} 无法读取（{why}）。请修正该文件或将其移至别处，然后重新启动。",
         "state_damaged": ("试用自身的文件 {path} 已损坏；正式运行的角色不受影响。"
                           "删除文件夹 {folder} 即可让试用重新开始。"),
@@ -278,8 +276,8 @@ _TEXT = {
         "trigger_count": "已累计 {count}/{trigger} 条消息",
         "first_appearance": "已累计 {count} 条消息，且角色尚未在此发言",
         "followup": "角色在 {window} 秒内刚发过言",
-        "gate_pass": "{why}，判断模型认为不应发言",
-        "gate_speak": "{why}，判断模型认为应当发言",
+        "gate_pass": "{why}，快速模型认为不应发言",
+        "gate_speak": "{why}，快速模型认为应当发言",
         "sleep": "{name}所在时区当前为深夜（休息时段）",
         "skip": "随机跳过，以模拟真人并非每次都会参与对话",
         "pass": "模型选择了 PASS（不发言）",
@@ -322,7 +320,6 @@ _TEXT = {
         "why_dm": "  在私聊中回复{who}",
         "why_retry": "  这是对「{text}」的重试回复",
         "why_searched": "  回复前进行了联网搜索",
-        "why_tool": "  回复前使用了工具 {name}",
         "why_prompt_none": "  提示词中的学习结果：无",
         "why_prompt": "  提示词中的学习结果：",
         "why_ledger_none": "  学习记录中尚无相关条目；在消息中提及角色名称或使用 /reply 回复，即可进行教学",
@@ -359,8 +356,7 @@ def plural(lang: str, n: int, one: str, many: str) -> str:
 
 @functools.lru_cache(maxsize=None)
 def hint(sub: str, lang: str = "en") -> str:
-    """`personagent <sub>` as this install runs it, ready to show in a sentence.
-    Cached so the demo can ask before it swaps in its throwaway home."""
+    """`personagent <sub>` as this install runs it, ready to show in a sentence."""
     from persona_agent.setup_wizard import Launcher
     lines = Launcher(python=sys.executable, home=paths.ROOT).shown(sub)
     return langs.say(", then ", "，然后 ", lang).join(f"`{line}`" for line in lines)
@@ -625,8 +621,7 @@ class Turn:
     retry_of: str = ""
     offered: list = field(default_factory=list)
     conv: str = ""
-    #: A web search or a tool the reply drew on: {"kind", "name"}.
-    lookup: dict = field(default_factory=dict)
+    searched: bool = False
 
 
 def seen_name(name: str) -> str:
@@ -721,9 +716,8 @@ class Trial:
         async def observed_gate(prompt):
             # Read the verdict, change nothing: from outside the turn a quiet
             # gate and a PASS from the reply model look the same.
-            speak, intent = await gate(prompt)
-            self._gate_verdict = speak
-            return speak, intent
+            self._gate_verdict = await gate(prompt)
+            return self._gate_verdict
         agent._gate = observed_gate
 
     async def reset(self) -> None:
@@ -828,7 +822,7 @@ class Trial:
 
         if addressed:
             notes = len(agent.memories.get(conv, []))
-            mem_reply = agent._handle_memory_command(conv, ctrl_text, uid, nickname)
+            mem_reply = agent._handle_memory_command(conv, text, uid, nickname)
             if mem_reply is not None:
                 turn.mode, turn.memory = "memory", True
                 turn.memory_saved = len(agent.memories.get(conv, [])) > notes
@@ -863,7 +857,7 @@ class Trial:
 
         self._gate_verdict = None
         blocks: list[str] = []
-        lookups = decision_log.start_turn()
+        searches = decision_log.start_turn()
         try:
             with _patched(agent, _examples_for_prompt=_collecting(blocks)):
                 # Under the live turn's own budget (turns._within_turn_budget),
@@ -886,7 +880,7 @@ class Trial:
             agent.counters[conv] = turn.count
             turn.failure = Failure("other", case="blank")
             return turn
-        turn.lookup = dict(lookups[-1]) if lookups else {}
+        turn.searched = bool(searches)
         if mode in GATED_MODES and self._gate_verdict is False:
             turn.quiet = "gate_pass"
             if mode == "followup":
@@ -901,7 +895,7 @@ class Trial:
         if final is None:
             turn.quiet = "filter"
             return turn
-        reply, at_uid, pending_core, had_visible = final
+        reply, at_uid, had_visible = final
         if not at_uid and turn.mode in ("called", ADMIN_MODE):
             at_uid = turn.uid
         if had_visible and not reply:
@@ -921,7 +915,6 @@ class Trial:
         awaiting = _awaiting_fix(agent, conv)
         agent._spoke_in(conv)
         agent._append_buffer(conv, agent.persona_name, sent)
-        agent._commit_core_memory(conv, pending_core)
         if auto_mem:
             agent._save_auto_memory(conv, auto_mem)
         agent._mark_used(conv, sent)
@@ -1004,13 +997,13 @@ class Trial:
                 final = agent._finalize_reply(drafts[-1][0], log_ctx="trial dm")
                 if final is None:
                     turn.quiet = "filter"
-                elif final[3] and not final[0]:
+                elif final[2] and not final[0]:
                     turn.quiet, turn.raw = "character", clip(drafts[-1][0], 60)
             return turn
         turn.reply = "\n".join(said)
         turn.sent = str(recorded[-1].get("reply") or "") if recorded else turn.reply
         rows = decision_log.LOG.recent(conv)
-        turn.lookup = dict(rows[0].get("lookup") or {}) if rows and rows[0].get("spoke") else {}
+        turn.searched = bool(rows and rows[0].get("searched"))
         if awaiting and _awaiting_fix(agent, conv) is None:
             turn.retry_of = str(awaiting.get("reply") or "")
         turn.offered = self.offered(conv, blocks)
@@ -1080,7 +1073,7 @@ def _render(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Rendering, shared with the demo
+# Rendering
 # ---------------------------------------------------------------------------
 
 def reason(lang: str, turn: Turn, name: str) -> str:
@@ -1229,10 +1222,8 @@ def why_lines(lang: str, trial: Trial, name: str) -> list[str]:
                      .format(who=turn.speaker))
     if turn.retry_of:
         lines.append(t["why_retry"].format(text=clip(turn.retry_of, 60)))
-    if turn.lookup.get("kind") == "search":
+    if turn.searched:
         lines.append(t["why_searched"])
-    elif turn.lookup.get("kind") == "tool":
-        lines.append(t["why_tool"].format(name=turn.lookup.get("name", "")))
     if not turn.memory:
         if turn.offered:
             lines.append(t["why_prompt"])
@@ -1305,12 +1296,11 @@ def build_agent(lang: str, trigger: int) -> tuple[Agent, Path]:
             admin_ids=(_admin_id(),),
             admin_name=os.getenv("ADMIN_NAME", "") or "admin",
             chat_trigger_count=trigger, message_debounce_sec=0,
-            memory_file="memory.json", eval_file="eval.jsonl",
+            memory_file="memory.json",
             stickers_dir=str(state / "stickers"), stickers_file="stickers.json",
-            # Self-scoring costs tokens, the terminal sends no images, and the
-            # follow-up ask would go to a platform two minutes later.
-            eval_enabled=False, vision_model="", react_elicit_enabled=False,
-            proactive_enabled=False, evolve_auto_enabled=False,
+            # The terminal sends no images, and the follow-up ask would go to a
+            # platform two minutes later.
+            vision_model="", react_elicit_enabled=False, proactive_enabled=False,
             memory_tidy_every=0, memory_log_days=0,
         )
         try:
@@ -1630,8 +1620,7 @@ async def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     if not live.api_key.strip():
         # Before anything is built: a home without a key gets no trial folder.
         # `init` alone opens the page; someone here chose the terminal.
-        print(text_for(lang)["no_key"].format(init=hint("init --terminal", lang),
-                                              demo=hint("demo", lang)))
+        print(text_for(lang)["no_key"].format(init=hint("init --terminal", lang)))
         return 1
     trial_dir = paths.runtime_dir() / TRIAL_DIR
     resumed = _holds_something(trial_dir)

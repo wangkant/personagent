@@ -38,7 +38,7 @@ from persona_agent.paths import ROOT, runtime_dir
 from persona_agent.settings import AgentSettings
 from persona_agent.storage import (
     ALREADY_RUNNING, LockUnavailable, RuntimeInstanceLock, atomic_write_text)
-from persona_agent import approvals, chat_api, dashboard
+from persona_agent import approvals, dashboard
 
 
 class RollingLogThatSurvivesAFailedRotation(RotatingFileHandler):
@@ -84,10 +84,8 @@ def _validate_exposure_config(
     host: str,
     onebot_secret: str,
     connector_token: str,
-    api_enabled: bool = False,
-    api_key: str = "",
 ) -> None:
-    """Refuse a network bind whose connector endpoints or chat API are not authenticated.
+    """Refuse a network bind whose connector endpoints are not authenticated.
 
     QQ_ONEBOT_SECRET is not required: without it a network bind turns
     /v1/onebot off (_onebot_disabled).
@@ -99,11 +97,6 @@ def _validate_exposure_config(
             f"listening on {host} exposes personagent to the network, so set "
             "CONNECTOR_TOKEN (the token your connector sends) in .env first, "
             "or listen on 127.0.0.1")
-    if api_enabled and not api_key:
-        raise ValueError(
-            f"listening on {host} exposes the OpenAI-compatible API to the network, "
-            "so set CHAT_API_KEY in .env first (`personagent connect api` creates one), "
-            "turn the API off with CHAT_API_ENABLED=false, or listen on 127.0.0.1")
     if not onebot_secret:
         logger.info("[main] QQ_ONEBOT_SECRET is blank, so /v1/onebot is off "
                     "while personagent listens on %s", host)
@@ -244,10 +237,6 @@ AGENT_ENABLED = env_bool("AGENT_ENABLED", True)
 CONNECTOR_TOKEN = env_str("CONNECTOR_TOKEN")
 CONNECTOR_MAX_EVENT_AGE_S = env_int(
     "CONNECTOR_MAX_EVENT_AGE_S", 86_400, minimum=1, maximum=604_800)
-# The OpenAI-compatible API (chat_api.py): off unless switched on. Without a
-# key only programs on this computer may call it.
-CHAT_API_ENABLED = env_bool("CHAT_API_ENABLED", False)
-CHAT_API_KEY = env_str("CHAT_API_KEY")
 
 # ========== Logging ==========
 logger = logging.getLogger("bot")
@@ -433,10 +422,9 @@ class ReplayGuard:
         self._seen[nonce] = stamp
         try:
             self._append(nonce, stamp)
-        except Exception:
-            # Un-burn it: the caller retries the 500 with the same nonce.
-            self._seen.pop(nonce, None)
-            raise
+        except OSError as exc:
+            # The file only covers a replay right after a restart.
+            logger.warning("[main] %s was not saved: %s", self.state_file.name, exc)
         return True
 
 
@@ -705,8 +693,7 @@ async def lifespan(app: FastAPI):
     _configure_logging()
     # Report config mistakes before anything is wired up; never fatal.
     preflight.log_findings(preflight.check_config())
-    _validate_exposure_config(_LISTEN["host"], QQ_ONEBOT_SECRET, CONNECTOR_TOKEN,
-                              CHAT_API_ENABLED, CHAT_API_KEY)
+    _validate_exposure_config(_LISTEN["host"], QQ_ONEBOT_SECRET, CONNECTOR_TOKEN)
     runtime_lock = None
     if AGENT_ENABLED:
         # Claim the deployment before the agent reads any of its state.
@@ -733,14 +720,10 @@ async def lifespan(app: FastAPI):
             runtime_lock.release()
             runtime_lock = None
             raise
-        # The admin's tool servers start beside it; one that fails is reported, not fatal.
-        agent.tool_hub.reports = True
-        agent.tool_hub.start()
         _spawn(agent.probe_models())
         _spawn(agent.check_missed_mentions())
         _spawn(agent.loop_check_missed())
         _spawn(agent.loop_proactive())  # self-guards on PROACTIVE_ENABLED
-        _spawn(agent.loop_evolve())     # self-guards on EVOLVE_AUTO_ENABLED
         _spawn(agent.loop_adoption())   # self-guards on PROMOTE_JUDGE_ENABLED
         _spawn(agent.loop_memory())     # folds self-guard on MEMORY_CALLS_PER_DAY
         _spawn(agent.stickers.bootstrap_tag_all())
@@ -768,7 +751,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="personagent", version=__version__, lifespan=lifespan)
 dashboard.install(app)
-chat_api.install(app)
 
 #: Where this process listens: SERVER_HOST / SERVER_PORT unless main() was given others.
 _LISTEN: dict = {"host": SERVER_HOST, "port": SERVER_PORT}
@@ -801,11 +783,7 @@ def _banner(host: str, port: int) -> str:
                       f"  home:       {ROOT}",
                       f"  agent:      {state}",
                       "  callers:    " + ("checked by CONNECTOR_TOKEN" if CONNECTOR_TOKEN else
-                                          "accepted from this computer only (CONNECTOR_TOKEN is blank)"),
-                      "  chat API:   " + (("off (CHAT_API_ENABLED=false)" if not CHAT_API_ENABLED else
-                                           f"http://{_url_host(host)}:{port}/v1, "
-                                           + ("checked by CHAT_API_KEY" if CHAT_API_KEY else
-                                              "this computer only (CHAT_API_KEY is blank)")))])
+                                          "accepted from this computer only (CONNECTOR_TOKEN is blank)")])
 
 
 # /health/details caches its probes for 60 s: each spends tokens and a
@@ -844,6 +822,8 @@ async def health_details(request: Request):
                       if CONNECTOR_TOKEN else
                       "only this computer may ask while CONNECTOR_TOKEN in .env is blank")
 
+    if "fresh" in request.query_params:
+        _health_cache["data"] = None
     now = time.time()
     if _health_cache["data"] is None or now - _health_cache["ts"] > 60:
         async with _health_lock:
@@ -1048,8 +1028,24 @@ async def connector_events(request: Request):
         _connector_admission.release()
 
 
+# Events are taken in the order they begin: a picture takes longer to arrive
+# than the words sent right after it. A stalled one is waited for this long.
+EVENT_ORDER_WAIT_S = 3
+_arriving: dict[asyncio.Event, float] = {}
+
+
 async def _connector_events_admitted(request: Request):
-    body = await _read_signed_body(request)
+    loop, read = asyncio.get_running_loop(), asyncio.Event()
+    earlier = list(_arriving.items())
+    _arriving[read] = loop.time()
+    try:
+        body = await _read_signed_body(request)
+        for other, began in earlier:
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(other.wait(), max(0.0, began + EVENT_ORDER_WAIT_S - loop.time()))
+    finally:
+        del _arriving[read]
+        read.set()
     if isinstance(body, JSONResponse):
         return body
     if not body.strip():
@@ -1166,7 +1162,7 @@ def _not_an_address(host: str) -> str:
 def startup_problem(host: str, port: int) -> str | None:
     """The one sentence that explains why this start cannot work, or None."""
     if not ROOT.is_dir():
-        return (f"the home folder {ROOT} does not exist; run `personagent init` "
+        return (f"the personagent folder {ROOT} does not exist; run `personagent init` "
                 "to create it, or pass --home DIR")
     from persona_agent.doctor import fix_command
 
@@ -1174,8 +1170,7 @@ def startup_problem(host: str, port: int) -> str | None:
     if retired:
         return retired
     try:
-        _validate_exposure_config(host, QQ_ONEBOT_SECRET, CONNECTOR_TOKEN,
-                                  CHAT_API_ENABLED, CHAT_API_KEY)
+        _validate_exposure_config(host, QQ_ONEBOT_SECRET, CONNECTOR_TOKEN)
     except ValueError as exc:
         return str(exc)
     if AGENT_ENABLED:

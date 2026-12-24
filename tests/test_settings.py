@@ -34,12 +34,11 @@ FULL_ENV = {
     "LLM_FALLBACK_THINKING": "true",
     "LLM_RATE_WINDOW_S": "13", "LLM_RATE_THRESHOLD": "14", "LLM_FALLBACK_DURATION_S": "15",
     "LLM_RATE_LIMIT_COOLDOWN_S": "16",
-    "EVAL_ENABLED": "true", "EVAL_MODEL": "eval-model", "EVAL_FILE": "e.jsonl",
     "VISION_MODEL": "v-model", "VISION_API_KEY": "vk", "TAVILY_API_KEY": " tav ",
     "VISION_BASE_URL": "https://vision.example/v4/", "AGENT_LANG": " ZH ",
     "CONNECTOR_QQ_PLATFORMS": "aiocqhttp",
     "ACCESS_GROUPS": "g1, g2 ,", "ACCESS_DM_USERS": "p1",
-    "PROACTIVE_ENABLED": "yes", "EVOLVE_INTERVAL_HOURS": "0.5",
+    "PROACTIVE_ENABLED": "yes",
     "REACT_TTL_S": "30", "PROMOTE_MAX_EXAMPLES": "12",
 }
 
@@ -111,14 +110,12 @@ def test_plain_construction_ignores_deployment_settings() -> None:
           == (120, 30, 180))
     check("plain: a 429 cools for seconds, not the failure window",
           plain.llm_rate_limit_cooldown_s == 20, repr(plain.llm_rate_limit_cooldown_s))
-    check("plain: self-eval off by default, as in a deployment",
-          plain.eval_enabled is False)
     check("plain: no NapCat HTTP server unless one is named", plain.qq_onebot_url == "")
     check("plain: no deployment identity", not plain.qq_bot_id and not plain.admin_ids)
     empty = AgentSettings.from_env(env={}, api_key="k")
     check("an empty environment gives the documented knob defaults",
-          (empty.proactive_interval_s, empty.react_ttl_s, empty.llm_timeout_s,
-           empty.evolve_threshold) == (1500, 900.0, 120.0, 3))
+          (empty.proactive_interval_s, empty.react_ttl_s, empty.llm_timeout_s)
+          == (1500, 900.0, 120.0))
 
 
 def test_from_env_reads_the_deployment() -> None:
@@ -142,8 +139,7 @@ def test_from_env_reads_the_deployment() -> None:
           (s.llm_fallback_duration_s, s.llm_rate_limit_cooldown_s) == (15, 16),
           repr((s.llm_fallback_duration_s, s.llm_rate_limit_cooldown_s)))
     check("from_env: .env.example's defaults are the ones that apply",
-          AgentSettings.from_env(env={}).llm_rate_window_s == 120
-          and AgentSettings.from_env(env={}).eval_enabled is False)
+          AgentSettings.from_env(env={}).llm_rate_window_s == 120)
     check("from_env: language normalised", s.agent_lang == "zh", s.agent_lang)
     check("from_env: id lists split, trimmed, emptied entries dropped",
           s.admin_ids == ("42",) and s.access_groups == ("g1", "g2")
@@ -153,8 +149,6 @@ def test_from_env_reads_the_deployment() -> None:
     check("from_env: an explicit env reaches the operational knobs too",
           s.proactive_enabled is True and s.react_ttl_s == 30.0
           and s.promote_max_examples == 12, repr(s.proactive_enabled))
-    check("from_env: EVOLVE_INTERVAL_HOURS is seconds where it is used",
-          s.evolve_interval == 1800, repr(s.evolve_interval))
     check("from_env: overrides beat the environment",
           AgentSettings.from_env(env=FULL_ENV, persona_name="Override").persona_name
           == "Override")
@@ -193,8 +187,9 @@ def _template_values() -> dict[str, str]:
 #: promotion.py.
 _NOT_DEFAULTS = {"lang", "promotion_policy"}
 #: The template starts a new setup on the first preset, while an unset endpoint
-#: keeps meaning DeepSeek, for a .env holding only that key.
-_NEW_SETUP_ONLY = {"LLM_BASE_URL", "LLM_MODEL"}
+#: keeps meaning DeepSeek, for a .env holding only that key. It also lets the
+#: character speak first to its admin, which an unset key never does.
+_NEW_SETUP_ONLY = {"LLM_BASE_URL", "LLM_MODEL", "PROACTIVE_ENABLED"}
 
 
 def test_one_source_of_defaults(monkeypatch) -> None:
@@ -216,8 +211,8 @@ def test_one_source_of_defaults(monkeypatch) -> None:
         check(f"constructor and from_env agree on {f.name}", a == b, repr((a, b)))
         check(f".env.example documents the default of {f.name}", b == c, repr((b, c)))
     check("...and the comparison covered the settings it is about",
-          {"LLM_RATE_WINDOW_S", "EVAL_ENABLED", "QQ_ONEBOT_URL",
-           "REACT_TTL_S"} <= set(template), repr(sorted(template)[:8]))
+          {"CHAT_TRIGGER_COUNT", "QQ_ONEBOT_URL",
+           "PROMOTE_MIN_SPEAKERS"} <= set(template), repr(sorted(template)[:8]))
 
 
 def test_from_env_takes_each_default_from_its_field(monkeypatch) -> None:
@@ -233,7 +228,6 @@ def test_from_env_takes_each_default_from_its_field(monkeypatch) -> None:
         "memory_share_rooms": True, "llm_fallback_thinking": True,
         "llm_rate_window_s": 123, "llm_rate_threshold": 32,
         "llm_fallback_duration_s": 181, "llm_rate_limit_cooldown_s": 21,
-        "eval_enabled": True, "eval_file": "moved.jsonl",
     }
     for name, value in moved.items():
         check(f"{name} starts from another default",
@@ -245,8 +239,8 @@ def test_from_env_takes_each_default_from_its_field(monkeypatch) -> None:
               getattr(s, name) == value, repr(getattr(s, name)))
     s = AgentSettings.from_env(env=FULL_ENV)
     check("from_env: a set value still wins over it",
-          (s.chat_trigger_count, s.memory_file, s.eval_enabled, s.model)
-          == (7, "m.json", True, "live-model"), repr(s.chat_trigger_count))
+          (s.chat_trigger_count, s.memory_file, s.model)
+          == (7, "m.json", "live-model"), repr(s.chat_trigger_count))
 
 
 def test_agent_lang_spellings_are_normalised() -> None:
@@ -262,14 +256,6 @@ def test_agent_lang_spellings_are_normalised() -> None:
           s.agent_lang == "zh", s.agent_lang)
     check("constructor: lang is normalised too",
           AgentSettings(api_key="k", lang="en-GB").agent_lang == "en")
-
-
-def test_an_evolve_interval_of_zero_does_not_spin() -> None:
-    s = AgentSettings.from_env(env={"LLM_API_KEY": "k", "EVOLVE_INTERVAL_HOURS": "0"})
-    check("EVOLVE_INTERVAL_HOURS=0 is floored, not a busy loop",
-          s.evolve_interval >= 360, repr(s.evolve_interval))
-    check("...and the floor survives a re-resolve",
-          dataclasses.replace(s).evolve_interval == s.evolve_interval)
 
 
 def test_the_outbox_settings() -> None:
@@ -298,13 +284,7 @@ def test_the_empty_model_fallbacks_resolve_in_order() -> None:
                         llm_fallback_model="cheap").llm_judge_model == "cheap")
     chain = AgentSettings(api_key="k", model="main", llm_fallback_model="cheap",
                           llm_judge_model="judge")
-    check("eval model follows the cheap model, not the judge",
-          chain.eval_model == "cheap")
-    check("evolve model follows the eval model", chain.evolve_model == "cheap")
     check("react model follows the judge model", chain.react_model == "judge")
-    check("an explicit eval model wins",
-          AgentSettings(api_key="k", model="main",
-                        eval_model="scorer").eval_model == "scorer")
 
 
 def test_post_init_is_idempotent() -> None:
@@ -332,8 +312,7 @@ def test_the_agent_accepts_the_record_and_its_fields() -> None:
         os.environ["AGENT_HOME"] = d
         paths = dict(memory_file=str(Path(d) / "memory.json"),
                      stickers_dir=str(Path(d) / "stickers"),
-                     stickers_file=str(Path(d) / "stickers.json"),
-                     eval_file=str(Path(d) / "eval.jsonl"))
+                     stickers_file=str(Path(d) / "stickers.json"))
         settings = AgentSettings(api_key="k", qq_bot_id="1", persona_name="B",
                                  model="m", lang="en", **paths)
         from_record = Agent(settings)
@@ -355,9 +334,9 @@ def test_settings_named_in_log_messages_exist() -> None:
     import ast
     import re
 
+    from persona_agent.preflight import SETTINGS
+
     root = Path(__file__).resolve().parent.parent
-    env_example = (root / ".env.example").read_text(encoding="utf-8")
-    known = set(re.findall(r"^#?\s*([A-Z][A-Z0-9_]*)=", env_example, re.MULTILINE))
     name = re.compile(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]\b")
     unknown = []
     for path in sorted((root / "persona_agent").glob("*.py")):
@@ -371,7 +350,7 @@ def test_settings_named_in_log_messages_exist() -> None:
                 if isinstance(part, ast.Constant) and isinstance(part.value, str):
                     unknown += [f"{path.name}:{node.lineno} {setting}"
                                 for setting in name.findall(part.value)
-                                if setting not in known]
+                                if setting not in SETTINGS]
     check("log messages name only real settings", not unknown, repr(unknown))
 
 

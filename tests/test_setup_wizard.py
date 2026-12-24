@@ -69,12 +69,13 @@ FAN_MADE = ("chatgpt", "deepseek", "claude")
 
 
 @pytest.fixture
-def portraits(monkeypatch, tmp_path_factory) -> Path:
-    """Portrait sprites for the fan-made characters, never the package's own folder."""
-    folder = tmp_path_factory.mktemp("portraits")
+def figures(monkeypatch, tmp_path_factory) -> Path:
+    """Figures for the fan-made characters, never the package's own folder."""
+    folder = tmp_path_factory.mktemp("figures")
     for key in FAN_MADE:
-        (folder / f"{key}.webp").write_bytes(b"RIFF\x04\x00\x00\x00WEBP")
-    monkeypatch.setattr(sw, "PORTRAITS", folder)
+        (folder / key).mkdir()
+        (folder / key / "rest.webp").write_bytes(b"RIFF\x04\x00\x00\x00WEBP")
+    monkeypatch.setattr(sw, "FIGURES", folder)
     return folder
 
 
@@ -141,7 +142,7 @@ def test_every_character_ships_in_both_languages_ready_to_use() -> None:
             check(f"persona {lang}/{character.key}: no notes to the reader",
                   not _TEMPLATE_RULE_RE.search(raw) and "persona.txt" not in raw, raw)
             check(f"persona {lang}/{character.key}: names the character", "Mika" in text, text)
-            check(f"persona {lang}/{character.key}: short", len(text) < 1200, str(len(text)))
+            check(f"persona {lang}/{character.key}: short", len(text) < 1700, str(len(text)))
     shipped = {p.stem for p in (ROOT / "data" / "personas" / "en").glob("*.txt")}
     check("persona: every shipped file is on the menu",
           shipped == set(sw.PERSONA_KEYS) - {sw.TEMPLATE}, repr(shipped))
@@ -191,7 +192,7 @@ def test_only_an_unedited_shipped_persona_is_offered_for_replacement(monkeypatch
           sw.default_character(("legacy", "", "")) == sw.TEMPLATE)
 
 
-def test_the_fan_made_characters_come_last_with_their_own_names(portraits) -> None:
+def test_the_fan_made_characters_come_last_with_their_own_names(figures) -> None:
     check("menu: the three after the original four, the template last",
           sw.PERSONA_KEYS == ("dry-wit", "warm-listener", "gamer", "bookworm", *FAN_MADE, sw.TEMPLATE),
           repr(sw.PERSONA_KEYS))
@@ -211,11 +212,11 @@ def test_the_fan_made_characters_come_last_with_their_own_names(portraits) -> No
     check("name: a character without one keeps the name", sw.name_for("gamer", "Nova", "en") == "Nova")
     check("name: leaving a fan-made character goes back to the default, as on the page",
           sw.name_for("gamer", "Claude", "en") == "Nova" and sw.name_for("gamer", "Claude娘", "en") == "Nova")
-    check("portrait: the fan-made ones", [k for k in sw.PERSONA_KEYS if sw.portrait(k)] == list(FAN_MADE))
-    check("portrait: none for a name that is not a character",
-          sw.portrait("../portraits/claude") is None and sw.avatar_for("gamer") == "")
-    (portraits / "claude.webp").unlink()
-    check("portrait: a missing file means none", sw.avatar_for("claude") == "")
+    check("figure: the fan-made ones", [k for k in sw.PERSONA_KEYS if sw.has_figure(k)] == list(FAN_MADE))
+    check("figure: none for a name that is not a character",
+          not sw.has_figure("../figures/claude") and sw.avatar_for("gamer") == "")
+    (figures / "claude" / "rest.webp").unlink()
+    check("figure: a missing file means none", sw.avatar_for("claude") == "")
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +234,7 @@ def test_the_env_template_reads_top_down() -> None:
                        "AGENT_LANG"],
           repr(keys[:6]))
     check("template: the QQ / OneBot block comes last",
-          all(k.startswith("QQ_") for k in keys[-5:]), repr(keys[-5:]))
+          all(k.startswith("QQ_") for k in keys[-4:]), repr(keys[-4:]))
     inline = [line for line in text.splitlines()
               if not line.lstrip().startswith("#") and re.search(r"\s#", line)]
     check("template: every comment is on its own line", not inline, repr(inline))
@@ -391,8 +392,8 @@ def test_a_first_run_in_english(monkeypatch, tmp_path, capsys) -> None:
     check("first run: key, name and language", (get("LLM_API_KEY"), get("PERSONA_NAME"),
                                                  get("AGENT_LANG")) == ("sk-test-1234567890", "Mira", "en"))
     persona = (tmp_path / "persona.txt").read_text(encoding="utf-8")
-    check("first run: the chosen character, named", persona.startswith("Your name is Mira.")
-          and "gamer" in persona, persona)
+    check("first run: the chosen character, named",
+          sw.shipped_persona(persona) == ("gamer", "en", "Mira"), persona)
     check("first run: the key was tested", ("probe", "https://openrouter.ai/api/v1",
                                             "sk-test-1234567890", "openrouter/free") in calls)
     check("first run: the key is never printed", "sk-test-1234567890" not in out
@@ -571,6 +572,18 @@ def test_a_first_astrbot_connection_for_telegram(monkeypatch, tmp_path, capsys) 
           platforms and platforms[0]["telegram_token"] == "123:tok", repr(platforms))
     check("telegram: the next steps say how to start the service",
           re.search(r"(-m persona_agent|personagent) .* run\s*$", out, re.MULTILINE), out)
+    # Feishu and Lark are two services: the address is asked for, and Enter keeps the one in use.
+    lark = str(sw.PLATFORM_MENU.index("lark") + 1)
+    for answer in ("https://open.larksuite.com", ""):
+        script = Script([("Connect AstrBot now?", "y"), ("AstrBot folder", str(data)), ("Chat app", lark),
+                         ("app id", "cli_a"), ("app secret", "s"), ("Server address", answer),
+                         ("user id on", "ou_1"), ("call you", "Kay"), ("[Y/n]", "n"), ("[y/N]", "n")])
+        _wire(monkeypatch, script)
+        sw.step_astrbot(env, sw._current(env), {}, standalone=True)
+        platforms = json.loads((data / "cmd_config.json").read_text(encoding="utf-8"))["platform"]
+        check(f"lark: at the address given ({answer!r})",
+              platforms[1]["domain"] == "https://open.larksuite.com", repr(platforms))
+    check("lark: told who needs another address", "open.larksuite.com as the server" in capsys.readouterr().out)
 
 
 def test_astrbot_in_docker_gets_the_fix_instead_of_a_refused_url(monkeypatch, tmp_path, capsys) -> None:
@@ -621,15 +634,14 @@ def test_no_input_writes_the_flags_and_asks_nothing(monkeypatch, tmp_path, capsy
     check("no-input: the key from the named variable", get("LLM_API_KEY") == "sk-from-env-123456")
     check("no-input: name and language", (get("PERSONA_NAME"), get("AGENT_LANG")) == ("Mika", "en"))
     persona = (tmp_path / "persona.txt").read_text(encoding="utf-8")
-    check("no-input: the chosen character", persona.startswith("Your name is Mika.")
-          and "reader" in persona, persona)
+    check("no-input: the chosen character", sw.shipped_persona(persona) == ("bookworm", "en", "Mika"), persona)
     out = capsys.readouterr().out
     check("no-input: the key is not printed", "sk-from-env" not in out, out)
 
     sw.main(["--no-input", "--name", "Juno"])
     persona = (tmp_path / "persona.txt").read_text(encoding="utf-8")
     check("no-input: an unedited character follows a new name",
-          persona.startswith("Your name is Juno.") and "reader" in persona, persona)
+          sw.shipped_persona(persona) == ("bookworm", "en", "Juno"), persona)
     (tmp_path / "persona.txt").write_text("Mine.\n", encoding="utf-8")
     sw.main(["--no-input", "--persona", "gamer"])
     check("no-input: an edited persona is never replaced",
@@ -644,7 +656,7 @@ def _name_and_avatar(home: Path) -> tuple[str, str]:
     return sw.env_get(home / ".env", "PERSONA_NAME"), sw.env_get(home / ".env", "PERSONA_AVATAR")
 
 
-def test_the_wizard_names_a_fan_made_character_after_itself(monkeypatch, tmp_path, portraits,
+def test_the_wizard_names_a_fan_made_character_after_itself(monkeypatch, tmp_path, figures,
                                                             capsys) -> None:
     claude = str(sw.PERSONA_KEYS.index("claude") + 1)
     gamer = str(sw.PERSONA_KEYS.index("gamer") + 1)
@@ -670,7 +682,7 @@ def test_the_wizard_names_a_fan_made_character_after_itself(monkeypatch, tmp_pat
 
 
 def test_no_input_names_a_fan_made_character_unless_a_name_is_given(monkeypatch, tmp_path,
-                                                                      portraits) -> None:
+                                                                      figures) -> None:
     monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("asked a question"))
     # A key in the environment would need --provider; this test is about names.
     monkeypatch.delenv("LLM_API_KEY", raising=False)
@@ -700,7 +712,7 @@ def test_no_input_names_a_fan_made_character_unless_a_name_is_given(monkeypatch,
     check("no-input: an edited persona keeps its portrait", _name_and_avatar(second)[1] == "claude")
 
 
-def test_a_home_set_up_with_the_old_names_keeps_them(monkeypatch, tmp_path, portraits) -> None:
+def test_a_home_set_up_with_the_old_names_keeps_them(monkeypatch, tmp_path, figures) -> None:
     monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("asked a question"))
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.setenv("AGENT_HOME", str(tmp_path))
@@ -717,7 +729,7 @@ def test_a_home_set_up_with_the_old_names_keeps_them(monkeypatch, tmp_path, port
           == ("deepseek", "en", "DeepSeek-chan"))
 
 
-def test_a_picture_of_ones_own_outlasts_a_later_setup(monkeypatch, tmp_path, portraits) -> None:
+def test_a_picture_of_ones_own_outlasts_a_later_setup(monkeypatch, tmp_path, figures) -> None:
     monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("asked a question"))
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.setenv("AGENT_HOME", str(tmp_path))
@@ -812,10 +824,10 @@ def test_uvx_is_named_whatever_the_cache_folder(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(homes, "default_home", lambda: tmp_path)
     launcher = sw.Launcher(python="python", home=tmp_path)
     for prefix in ("C:/Users/a/AppData/Local/uv/cache/archive-v0/abc",
-                   "D:/claude/uvcache/archive-v0/abc", "/home/a/.cache/uv/archive-v0/x"):
+                   "D:/uvcache/archive-v0/abc", "/home/a/.cache/uv/archive-v0/x"):
         monkeypatch.setattr(sw.sys, "prefix", prefix)
-        check(f"uvx from {prefix}", launcher.shown("demo") == ["uvx personagent demo"],
-              repr(launcher.shown("demo")))
+        check(f"uvx from {prefix}", launcher.shown("chat") == ["uvx personagent chat"],
+              repr(launcher.shown("chat")))
 
 
 def test_a_base_url_without_its_scheme_is_asked_again(monkeypatch) -> None:
@@ -869,7 +881,7 @@ def test_flags_at_a_terminal_answer_their_questions(monkeypatch, at_a_terminal, 
     check("flags: --name and --lang", (get("PERSONA_NAME"), get("AGENT_LANG")) == ("Mika", "en"))
     persona = (home / "persona.txt").read_text(encoding="utf-8")
     check("flags: --persona chose the character",
-          persona.startswith("Your name is Mika.") and "reader" in persona, persona)
+          sw.shipped_persona(persona) == ("bookworm", "en", "Mika"), persona)
     answered = _asked(script, "Choose / 选择", "Service", "API key", "Bot name", "Character")
     check("flags: no question a flag answered is asked", not answered, "\n".join(script.prompts))
     check("flags: the model, which no flag gave, is still asked",
@@ -967,7 +979,7 @@ def test_a_flag_that_cannot_be_used_stops_before_the_first_question(monkeypatch,
 # ---------------------------------------------------------------------------
 
 def test_uvx_is_recognised_in_one_place(monkeypatch, tmp_path) -> None:
-    from persona_agent import coding, updates
+    from persona_agent import updates
 
     monkeypatch.delenv("AGENT_HOME", raising=False)
     monkeypatch.setattr(homes, "is_checkout", lambda path=None: False)
@@ -976,15 +988,11 @@ def test_uvx_is_recognised_in_one_place(monkeypatch, tmp_path) -> None:
     # A folder that merely starts with "archive-v" is not uv's cache.
     monkeypatch.setattr(sw.sys, "prefix", str(tmp_path / "Archive-Videos" / ".venv"))
     check("a look-alike folder: not uvx in the next steps",
-          not launcher.shown("demo")[0].startswith("uvx"), repr(launcher.shown("demo")))
-    check("a look-alike folder: not uvx for the coding agents", coding._launcher()[0] != "uvx")
-    monkeypatch.setattr(sw.sys, "prefix", "/home/a/.cache/uv/archive-v0/x")
-    check("uv's cache: uvx for the coding agents", coding._launcher() == ["uvx", "personagent"])
+          not launcher.shown("chat")[0].startswith("uvx"), repr(launcher.shown("chat")))
 
     monkeypatch.setattr(sw.sys, "prefix", str(tmp_path))
     monkeypatch.setattr(sw.langs, "under_uvx", lambda: True)
-    check("the next steps ask it", launcher.shown("demo") == ["uvx personagent demo"])
-    check("the coding agents' launcher asks it", coding._launcher() == ["uvx", "personagent"])
+    check("the next steps ask it", launcher.shown("chat") == ["uvx personagent chat"])
     check("the update notice asks it", updates.how_to_update() == ("uvx personagent@latest", True))
 
 
@@ -1029,9 +1037,10 @@ def test_the_astrbot_adapters_are_described_once() -> None:
 
     check("the same six adapters", list(sw.PLATFORMS) == list(ADAPTER_PROMPTS))
     for kind, fields in sw.PLATFORMS.items():
-        spec = conn.platform(kind)
+        # A field with a default, like Lark's server address, is asked for after these.
+        asked = [f for f in conn.platform(kind).fields if not f.default]
         check(f"{kind}: its fields are the catalog's, in the catalog's order",
-              [key for key, _ in fields] == [f.key for f in spec.fields])
+              [key for key, _ in fields] == [f.key for f in asked])
         check(f"{kind}: each field is asked as before",
               {key: prompt[0] for key, prompt in fields} == ADAPTER_PROMPTS[kind], repr(fields))
         for lang, label in zip(("en", "zh"), ADAPTER_LABELS[kind]):
@@ -1039,7 +1048,7 @@ def test_the_astrbot_adapters_are_described_once() -> None:
             check(f"{kind}: named as before in {lang}", sw.platform_label(kind) == label,
                   sw.platform_label(kind))
         check(f"{kind}: what is typed hidden is the catalog's decision too",
-              {f.key: f.secret for f in spec.fields}
+              {f.key: f.secret for f in asked}
               == {key: "token" in key or "secret" in key for key, _ in fields})
     check("no second table of names", not hasattr(sw, "PLATFORM_LABELS"))
     # --token and its siblings map onto the keys once; nothing else spells them.

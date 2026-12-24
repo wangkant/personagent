@@ -22,26 +22,8 @@ REPLY_KEYS = ("remember_what", "not_instructions", "secret", "noted", "forget_wh
               "nothing_to_forget", "forgotten", "empty", "recall_head",
               "said", "about", "from", "approval_dm", "approval_group")
 
-#: Keys of `Spec.learned_text` (the "what have you learned" summary) and the
-#: fields each must use. English builds its own, with plurals, in views.py.
-LEARNED_FIELDS = {
-    "head": ("memories", "examples", "fixes", "voice", "admin"),
-    "score": ("score",),
-    "pair": ("was", "better"),
-    "someone_else": (),
-    "someone": (),
-    "retry": ("who",),
-    "self_review": (),
-    "self_eval": (),
-    "corrected": ("who",),
-    "missed": ("who",),
-    "liked": ("who",),
-    "by_me": (),
-    "by_person": (),
-    "passed": ("events", "strong"),
-    "why": ("steps",),
-    "sep": (),
-}
+#: Keys of `Spec.learned_text` (the "what have you learned" answer) and the fields each must use.
+LEARNED_FIELDS = {"none": (), "pair": ("was", "better"), "liked": ("reply",), "where": ()}
 
 
 @dataclass(frozen=True)
@@ -78,6 +60,15 @@ class Spec:
     note_lead: str = ""
     #: Stripped from the start of a forget query ("about ").
     query_lead: str = ""
+    #: Words that name nothing of their own (articles, pronouns, "is", particles): a
+    #: forget never rests on one. Matched against a whole word, in lower case.
+    function_words: str = ""
+    #: Endings two forms of one word may differ in, one regex per set. Swaps that make
+    #: another word stay out (puerta and puerto): a forget is final, a question is not.
+    endings: tuple = ()
+    #: How a word is denied, right before it and right after it ("nicht", 不, じゃない).
+    not_before: str = "(?!)"
+    not_after: str = "(?!)"
     #: Allowed after the recall phrase, before the closing punctuation.
     recall_tail: str = ""
     #: A forget naming one of these names no note: never mind.
@@ -92,7 +83,7 @@ class Spec:
     replies: dict = field(default_factory=dict)
     #: Sent when a model call fails on a direct question.
     failure_excuses: tuple = ()
-    #: The learned summary, per `LEARNED_FIELDS`; empty for English.
+    #: The answer to "what have you learned", per `LEARNED_FIELDS`.
     learned_text: dict = field(default_factory=dict)
     # -- what the agent must not send -------------------------------------------
     # Every language's entries are read together: a reply's language is not

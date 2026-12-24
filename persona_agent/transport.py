@@ -133,7 +133,7 @@ class Transport:
                   self.last_reply_at, self.active_users, self._msg_seq,
                   self._turn_callers, self._sticky_call,
                   self.last_activity_at, self.last_proactive_at,
-                  self._send_window, self._sent_mids):
+                  self._send_window, self._sent_mids, self._undecided, self._why):
             d.pop(key, None)
         pending = self._pending_outbound.pop(key, None)
         if pending is not None:
@@ -431,11 +431,12 @@ class Transport:
         return route
 
     async def _send_background(self, key: str, send, *,
-                               reason: str) -> SendResult:
+                               reason: str, handle: str = "") -> SendResult:
         """Run `send()` for `key` with no inbound request open. The inherited
         (closed) sink is replaced: none for NapCat, a fresh one whose items
         become one outbox delivery, counted as acked. `reason`: proactive,
-        follow_up (also a held memory command's answer) or excuse."""
+        follow_up (also a held memory command's answer) or excuse. `handle`:
+        where in the chat, when not where it last spoke."""
         route = self._background_route(key)
         if route is None:
             why = ("QQ_ONEBOT_URL is not set and no connector pulls the outbox "
@@ -461,7 +462,7 @@ class Transport:
         if not collector.items:
             return collected
         outcome = await self.outbox.deliver(
-            key, route, collector.items, reason=reason)
+            key, {**route, "reply_handle": handle or route["reply_handle"]}, collector.items, reason=reason)
         return _acked_result(collector.items, outcome, collected)
 
     def _log_no_route(self, key: str, reason: str, *,

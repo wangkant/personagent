@@ -112,12 +112,13 @@ def test_the_block_stays_within_the_budget_and_the_summary_comes_first(tmp: Path
         check(f"{budget}: within MEMORY_PROMPT_CHARS", counted(block) <= budget,
               f"{counted(block)} > {budget}")
         check(f"{budget}: the summary is first",
-              block.index("<earlier_in_chat>") < block.index("<memories>"), block)
+              block.index("Earlier in this chat") < min(
+                  (block.index(h) for h in ("About ", "Things noted", "What happened:") if h in block)), block)
         check(f"{budget}: something was placed", placed, block)
     small = make_agent(tmp / "small", memory_prompt_chars=300)
     crowded(small)
     block, _ = small._memory_block(G, "")
-    quote = re.search(r"\n(\".*\")\n</earlier_in_chat>", block).group(1)
+    quote = re.search(r"Earlier in this chat[^\n]*?: (\".*\")\n", block).group(1)
     check("below 800 the summary takes at most half", len(quote) <= 150, quote)
 
 
@@ -207,7 +208,7 @@ def test_a_time_word_brings_that_weeks_event(tmp: Path, lang: str, question: str
     line = next(ln for ln in block.split("\n") if "climbing" in ln)
     check("its date is made by code", ranking.day_label(old, a._prompt_tz()) in line
           and "days ago" in line, line)
-    check("no 'nothing remembered' line when one matched", "Nothing is remembered" not in block)
+    check("no 'nothing remembered' line when one matched", "You remember nothing" not in block)
 
 
 def test_with_no_event_in_range_the_header_says_so(tmp: Path) -> None:
@@ -216,12 +217,12 @@ def test_with_no_event_in_range_the_header_says_so(tmp: Path) -> None:
     block = a._memories_for_prompt(G, "what happened last month")
     span = timewords.resolve("last month", time.time(), a._prompt_tz())
     check("the empty range is named",
-          f"Nothing is remembered from {timewords.phrase(span, tz=a._prompt_tz())}." in block,
+          f"You remember nothing from {timewords.phrase(span, tz=a._prompt_tz())}." in block,
           block)
     check("the general rule is in the header",
-          "no event below is from then, you have no recollection of it" in block)
+          "What is not here you do not remember" in block)
     check("today is never 'nothing remembered': the chat itself shows it",
-          "Nothing is remembered" not in a._memories_for_prompt(G, "what's up today"))
+          "You remember nothing" not in a._memories_for_prompt(G, "what's up today"))
 
 
 # ---------------------------------------------------------------------------
@@ -287,9 +288,9 @@ def test_the_gate_gets_the_summary_but_no_facts_or_events(tmp: Path) -> None:
     event(a, G, "planned a trip", time.time() - DAY)
     a.episode_store.set_thread(G, "Sam is choosing a date.", time.time() - DAY, time.time())
     prompt = a._build_group_prompt(G, "called", "trip?")
-    check("the reply prompt has both", "<memories>" in prompt.system
-          and "<earlier_in_chat>" in prompt.system)
-    check("the gate has the summary only", "<earlier_in_chat>" in prompt.gate_system
+    check("the reply prompt has both", "the group likes trips" in prompt.system
+          and "Earlier in this chat" in prompt.system)
+    check("the gate has the summary only", "Earlier in this chat" in prompt.gate_system
           and "<memories>" not in prompt.gate_system, prompt.gate_system[-800:])
     check("the placed items are kept for the use count",
           len(a._last_recalled[G]) == 2, repr(a._last_recalled))
@@ -298,7 +299,7 @@ def test_the_gate_gets_the_summary_but_no_facts_or_events(tmp: Path) -> None:
     later = a._build_group_prompt(G, "called", "trip?")
     shared = (next((i for i, (x, y) in enumerate(zip(prompt.system, later.system))
                        if x != y), min(len(prompt.system), len(later.system))))
-    head = prompt.system.index("<earlier_in_chat>")
+    head = prompt.system.index("Earlier in this chat")
     check("a new summary changes only the tail: the cached front stays",
           shared >= head - 2, f"{shared} < {head}")
 

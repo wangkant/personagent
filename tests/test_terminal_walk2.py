@@ -121,10 +121,9 @@ class Probe:
 @pytest.fixture
 def models(monkeypatch) -> Probe:
     for name in ("LLM_DM_MODEL", "LLM_JUDGE_MODEL", "LLM_FALLBACK_MODEL", "REACT_MODEL",
-                 "PROMOTE_JUDGE_MODEL", "EVOLVE_MODEL", "EVAL_MODEL", "EVAL_ENABLED",
+                 "PROMOTE_JUDGE_MODEL",
                  "VISION_MODEL", "EMBEDDING_MODEL", "TAVILY_API_KEY", "QQ_BOT_ID",
-                 "PROMOTE_JUDGE_ENABLED", "PROMOTE_AUTO_ENABLED", "REACT_LEARN_ENABLED",
-                 "EVOLVE_AUTO_ENABLED"):
+                 "PROMOTE_JUDGE_ENABLED", "PROMOTE_AUTO_ENABLED", "REACT_LEARN_ENABLED"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("LLM_API_KEY", "sk-test-walk2")
     monkeypatch.setenv("LLM_BASE_URL", "https://models.example/v1")
@@ -139,49 +138,30 @@ def _rows() -> dict:
     return {r["name"]: r for r in health.run_checks()}
 
 
-def test_doctor_probes_the_decision_and_evolve_models_once_each(models, monkeypatch) -> None:
+def test_doctor_probes_the_decision_model_once(models, monkeypatch) -> None:
     monkeypatch.setenv("PROMOTE_JUDGE_MODEL", "judge-x")
-    monkeypatch.setenv("EVOLVE_AUTO_ENABLED", "true")
-    monkeypatch.setenv("EVOLVE_MODEL", "evo-x")
     rows = _rows()
     check("a row for the character's decisions",
           rows["Learning decisions"]["ok"] is True
           and "judge-x" in rows["Learning decisions"]["detail"], str(rows["Learning decisions"]))
-    check("a row for its review of its own replies",
-          rows["Reviewing its own replies"]["ok"] is True
-          and "evo-x" in rows["Reviewing its own replies"]["detail"])
-    check("each asked once", models.asked.count("judge-x") == 1
-          and models.asked.count("evo-x") == 1, str(models.asked))
+    check("asked once", models.asked.count("judge-x") == 1, str(models.asked))
 
 
 def test_doctor_does_not_ask_a_model_twice(models, monkeypatch) -> None:
-    monkeypatch.setenv("EVOLVE_AUTO_ENABLED", "true")
-    rows = _rows()
-    decisions, evolve = rows["Learning decisions"], rows["Reviewing its own replies"]
+    decisions = _rows()["Learning decisions"]
     check("the same model as an earlier row: its answer, no call of its own",
           decisions["ok"] is True and decisions["detail"]
           == "main-m: the same model as the row DM chat, so it is not asked again",
           str(decisions))
-    check("the evolve model too", evolve["ok"] is True
-          and "the same model as the row DM chat" in evolve["detail"], str(evolve))
-    check("main-m: the rows that asked it before; the learning rows add no call",
+    check("main-m: the rows that asked it before; the learning row adds no call",
           models.asked.count("main-m") == 4, str(models.asked))
-    monkeypatch.setenv("PROMOTE_JUDGE_MODEL", "judge-x")
-    monkeypatch.setenv("EVOLVE_MODEL", "judge-x")
-    models.asked.clear()
-    rows = _rows()
-    check("evolve on the decisions model is not asked again",
-          models.asked.count("judge-x") == 1
-          and "the same model as the row Learning decisions"
-          in rows["Reviewing its own replies"]["detail"], str(models.asked))
 
 
 def test_doctor_learning_rows_follow_their_switches(models, monkeypatch) -> None:
     monkeypatch.setenv("PROMOTE_JUDGE_ENABLED", "false")
     rows = _rows()
     check("off: not probed", rows["Learning decisions"]["ok"] is None
-          and rows["Learning decisions"]["detail"] == "turned off"
-          and rows["Reviewing its own replies"]["detail"] == "turned off")
+          and rows["Learning decisions"]["detail"] == "turned off")
 
 
 def test_doctor_learning_rows_in_chinese(models, monkeypatch, capsys) -> None:
@@ -371,10 +351,7 @@ def test_doctor_says_what_produced_the_report_and_where_to_turn(home, monkeypatc
           f"  home: {Path('~') / home.name}" in lines
           and f"  .env: {Path('~') / home.name / '.env'}" in lines, out)
     check("never the value of a setting", "sk-test-walk2" not in out)
-    check("the rows name this home the same short way, so no line carries the account's name",
-          f"--home {Path('~') / home.name} connect api` turns it on" in out
-          and f"--home {Path('~') / home.name} tools add` adds a server" in out
-          and str(home) not in out, out)
+    check("no line carries the account's name", str(home) not in out, out)
     check("where to read on and where to report, then the update command last",
           lines[-4:-2] == [f"Troubleshooting: {cli.TROUBLESHOOTING_URL}",
                            f"Problems, questions and ideas: {cli.FEEDBACK_URL}"]
@@ -409,13 +386,6 @@ def test_the_platform_menu_says_why_it_asks_again(monkeypatch, capsys) -> None:
 
 
 # ---- --help
-
-def test_help_names_memory_among_what_eval_measures(capsys) -> None:
-    check("exit 0", cli.main([]) == 0)
-    out = capsys.readouterr().out
-    check("eval: speaking, persona, learning and memory",
-          "Measure speaking, persona, learning and memory on labelled cases" in out, out)
-
 
 def test_a_slot_value_named_to_keep_is_not_translated(monkeypatch) -> None:
     monkeypatch.setenv("AGENT_LANG", "ru")

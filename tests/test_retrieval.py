@@ -21,8 +21,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from persona_agent import evidence as evidence_mod
-from persona_agent import evolution
+from persona_agent import embeddings, evidence as evidence_mod
+from persona_agent import storage, views
 from persona_agent import lineage as lineage_mod
 from persona_agent.agent import Agent
 
@@ -156,6 +156,16 @@ def test_json_config_reload_tracks_restores_and_failed_edits() -> None:
               a._lorebook_for_prompt([], focus_text="tea") == "")
         write_configs("recreated", stamp)
         verify("recreated", "loads recreated file")
+        a.lorebook_file.write_text(json.dumps([
+            {"name": "sea", "keywords": [], "content": "The sea is near.", "always": True},
+            {"name": "fact", "keywords": ["tea"], "content": "Green tea."}]), encoding="utf-8")
+        check("lorebook: what is always used needs no keyword",
+              a._lorebook_for_prompt([]) == "\n\n<lorebook>\n[sea] The sea is near.\n</lorebook>")
+        check("lorebook: beside what a keyword calls",
+              all(word in a._lorebook_for_prompt([], focus_text="tea") for word in ("sea is near", "Green tea")))
+        used = views.lore_used(a.memory_file.parent)
+        check("lorebook: when each was used is kept for the page",
+              set(used) == {embeddings.text_key("The sea is near."), embeddings.text_key("Green tea.")}, repr(used))
 
 
 def test_json_config_stat_failure_preserves_valid_cache() -> None:
@@ -274,46 +284,23 @@ def test_file_without_trailing_newline_is_fully_parsed() -> None:
 
         # An append must not glue itself onto that unterminated last line —
         # which would destroy a hand-curated entry AND the new one.
-        evolution.append_jsonl(a.examples_file, [ex("r4")])
+        storage.append_jsonl(a.examples_file, ex("r4"))
         os.utime(a.examples_file, None)
         a._reload_examples_if_stale()
         check("reload: appending onto a newline-less file preserves both records",
               replies(a) == [f"r{i}" for i in range(5)] == cold_replies(tmp))
 
 
-def test_auto_example_dedup_set_tracks_appends() -> None:
-    """_auto_examples_seen gates runtime example banking; a reload has to
-    extend it, not leave it stale."""
-    with tempfile.TemporaryDirectory() as d:
-        tmp = Path(d)
-        a = make_agent(tmp)
-        write_jsonl(a.examples_file, [ex("first one")])
-        a._reload_examples_if_stale()
-        check("dedup set: built from disk", a._auto_examples_seen == {"first one"})
-
-        append_jsonl(a.examples_file, [ex("second one")])
-        a._reload_examples_if_stale()
-        check("dedup set: extended on append",
-              a._auto_examples_seen == {"first one", "second one"})
-
-        # A rewrite that removes an entry must drop it from the set too.
-        time.sleep(0.01)
-        write_jsonl(a.examples_file, [ex("second one")])
-        a._reload_examples_if_stale()
-        check("dedup set: rebuilt on full reload", a._auto_examples_seen == {"second one"})
-
-
 def test_feedback_append_onto_unterminated_file() -> None:
-    """Same hazard on the feedback side: evolution.append_jsonl must not merge
+    """Same hazard on the feedback side: storage.append_jsonl must not merge
     its record into an unterminated last line."""
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
         a = make_agent(tmp)
         curated = dict(ex("curated bad"), rating="better", better="curated good")
         write_jsonl(a.feedback_file, [curated], trailing_newline=False)
-        evolution.append_jsonl(
-            a.feedback_file,
-            [dict(ex("new bad"), rating="better", better="new good")])
+        storage.append_jsonl(a.feedback_file,
+                             dict(ex("new bad"), rating="better", better="new good"))
         a._reload_pairs_if_stale()
         check("pairs: append onto a newline-less file preserves both",
               [p["reply"] for p in a._pairs_cache] == ["curated bad", "new bad"])

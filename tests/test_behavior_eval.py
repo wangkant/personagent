@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from persona_agent import evals as be
+import behavior_eval as be
 from persona_agent import paths
 from persona_agent.agent import Agent
 
@@ -311,9 +311,9 @@ async def test_owner_and_quiet_room_cases_take_the_live_prompts(
     check("every case ran", len(rows) == 20 and all(r["spoke"] for r in rows),
           str([r.get("error") for r in rows]))
     check("an owner case is the owner's turn",
-          sum("the owner" in u for u in users) == 10, str(users[:1]))
+          sum("closest to you here" in u for u in users) == 10, str(users[:1]))
     check("a quiet-room case is an opener, with no line to answer",
-          sum("gone quiet" in u for u in users) == 10, str(users[-1:]))
+          sum("quiet for a while" in u for u in users) == 10, str(users[-1:]))
 
 
 async def test_every_try_runs_in_a_fresh_deployment(tmp, monkeypatch, homes) -> None:

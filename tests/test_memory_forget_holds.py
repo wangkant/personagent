@@ -13,10 +13,12 @@ import json
 import time
 from pathlib import Path
 
-from persona_agent import memstore
+from persona_agent import channels, memstore
+from persona_agent.recent import Waiting
+from persona_agent.transport import SendResult
 
 from helpers import check
-from test_memory_fold import ALEX, ROOM, SAM, fold_agent, note, say, script
+from test_memory_fold import ALEX, OTHER, ROOM, SAM, fold_agent, note, say, script
 
 
 def _files(agent) -> list[Path]:
@@ -27,6 +29,11 @@ def _files(agent) -> list[Path]:
 def _holding(agent, word: str) -> list[str]:
     return sorted(p.name for p in _files(agent)
                   if word in p.read_text(encoding="utf-8", errors="replace"))
+
+
+def _awaits_a_reaction(agent, line: str) -> None:
+    agent.pending_reactions.record(channels.learning_key(ROOM), reply="noted", ctx_lines=[line],
+                                   mode="called", target_uid=SAM, ts=time.time())
 
 
 async def _fold_in_flight(agent, forget) -> None:
@@ -62,6 +69,33 @@ async def test_forget_this_chat_during_a_fold_is_not_undone(tmp: Path) -> None:
           and not agent.episode_store.thread(ROOM))
     check("nothing on disk holds it", _holding(agent, "Elm") == [], repr(_holding(agent, "Elm")))
 
+    # Nor by a private reply that was still being written.
+    kim, dm, gate = "telegram:7", "private:telegram:7", asyncio.Event()
+    agent.dm_history[kim] = [{"role": "user", "content": "my flat is in Elm Street", "t": time.time(), "seq": 1}]
+    agent._dm_unanswered[kim] = [Waiting("is Elm Street far?")]
+    agent._met(dm, kim, "Kim", time.time())
+
+    async def writing(*_args, **_kwargs):
+        await gate.wait()
+        return "not from Elm Street", "Kim lives in Elm Street"
+    agent._chat_dm = writing
+    sent = []
+
+    async def send(_user_id, text):
+        sent.append(text)
+        return SendResult(success=True)
+    agent._send_dm = send
+    turn = asyncio.ensure_future(agent._dm_turn(kim, dm, "is Elm Street far?", False, False, nickname="Kim"))
+    await asyncio.sleep(0)
+    async with agent.locks[dm]:
+        agent._forget_chat(dm)
+    gate.set()
+    await turn
+    check("it was not sent", sent == [], repr(sent))
+    agent._maybe_flush_recent(force=True)
+    check("nor kept", not agent.dm_history.get(kim) and not agent.memories.get(dm) and _holding(agent, "Elm") == [],
+          repr(_holding(agent, "Elm")))
+
 
 async def test_a_chat_forget_during_a_fold_is_not_undone(tmp: Path) -> None:
     agent = fold_agent(tmp)
@@ -79,7 +113,9 @@ async def test_a_page_forget_during_a_fold_is_not_undone(tmp: Path) -> None:
     agent = fold_agent(tmp)
     agent.memories[ROOM] = [note("Sam's home address is 12 Elm Street", SAM)]
     gone = agent.memories[ROOM][0]["id"]
+    _awaits_a_reaction(agent, "Sam: my home address is 12 Elm Street")
     await _fold_in_flight(agent, lambda: agent._forget_item(ROOM, "note", gone))
+    check("no reaction is stored with the words", not agent.pending_reactions.conversations())
     check("the forgotten fact stays gone",
           not any("Elm" in it["text"] for it in agent.memories.get(ROOM, [])),
           repr(agent.memories.get(ROOM)))
@@ -92,7 +128,11 @@ async def test_the_summary_respects_what_was_forgotten(tmp: Path) -> None:
     say(agent, ROOM, [(ALEX, "Sam told me his salary is 9000 a month"), (SAM, "ok whatever"),
                       (ALEX, "we hike on Saturday")], time.time() - 2 * 3600)
     agent.memories[ROOM] = [note("Sam's salary is 9000 a month", SAM)]
+    _awaits_a_reaction(agent, "Alex: Sam told me his salary is 9000 a month")
+    agent._handle_memory_command(ROOM, "Luna, forget the weather", "s", "Sam")
+    check("a forget that found nothing leaves it", bool(agent.pending_reactions.conversations()))
     agent._handle_memory_command(ROOM, "Luna, forget salary", "s", "Sam")
+    check("no reaction is stored with the words", not agent.pending_reactions.conversations())
     inp = agent._fold_input(ROOM, "idle")
     script(agent, {"thread": "Alex says Sam's salary is 9000 a month. A hike on Saturday.",
                    "facts": []})
@@ -171,3 +211,52 @@ def test_the_migration_copy_forgets_too(tmp: Path) -> None:
     agent._forget_chat("telegram:keep")
     check("forget this chat empties it there too",
           "Kim likes tea" not in pre.read_text(encoding="utf-8"))
+
+
+def test_forgetting_a_person_reaches_every_chat_and_spares_the_others(tmp: Path) -> None:
+    agent = fold_agent(tmp, memory_log_days=30)
+    kim, dm = ("telegram:7", "Kim Berg"), "private:telegram:7"
+    say(agent, ROOM, [(kim, "my flat is in Elm Street"), (SAM, "Kim, see you on Friday")], time.time() - 600)
+    say(agent, dm, [(kim, "keep my surprise party a secret")], time.time() - 600)
+    agent._maybe_flush_recent(force=True)
+    for conv, members in ((ROOM, (kim, SAM)), (dm, (kim,))):
+        agent.people_book.data[conv] = {uid: {"name": name, "first": 1.0, "last": 2.0, "days": 1} for uid, name in members}
+        agent.places.heard(conv, 1.0)
+    agent.people_book.save()
+    for conv, kind, name in ((kim[0], "dm", kim[1]), (ROOM, "group", "Quiz night")):
+        code = agent._approvals().note(platform="telegram", kind=kind, chat_id=conv, name=name)[0]
+        agent._approvals().decide("approve", code=code)
+    agent._approvals().note(platform="telegram", kind="dm", chat_id=kim[0], name="Kim Berg", words="a surprise for you")
+    agent.memories[ROOM] = [note("Lives in Elm Street", kim), note("Berg brings the cake to the games"),
+                            note("Sam owes a beer", SAM, said_by=kim[0], said_by_name=kim[1]), note("Sam likes tea", SAM)]
+    agent.memories[dm] = [note("Is planning a surprise")]
+    agent.memories[OTHER] = [note("Kim is moving", kim)]
+    agent._save_memories()
+    agent.memory_state.data["bak_day"] = {}
+    agent._save_memories()
+    agent._trash_put(ROOM, "note", note("Lived in Elm Street", kim), "replaced", "fold")
+    agent.episode_store.add(ROOM, {"t0": 1.0, "t1": 2.0, "text": "Cake for everybody", "who": [kim[0], SAM[0]]})
+    agent.episode_store.add(ROOM, {"t0": 1.0, "t1": 2.0, "text": "Sam won the quiz", "who": [SAM[0]]})
+    agent.episode_store.set_thread(ROOM, "Sam plans a quiz. Kim wants cake.", 1.0, 2.0)
+    agent._save_episodes()
+    check("the operator is not forgotten this way, nor somebody unknown",
+          agent._forget_person("telegram:99") is None and agent._forget_person("") is None)
+    count = agent._forget_person(kim[0])
+    check("what went is counted", count == 5 + 1, repr(count))
+    check("the others keep theirs", [n["text"] for n in agent.memories[ROOM]] == ["Sam owes a beer", "Sam likes tea"]
+          and [e["text"] for e in agent.episode_store.episodes(ROOM)] == ["Sam won the quiz"]
+          and agent.episode_store.thread(ROOM)["text"] == "Sam plans a quiz.",
+          repr((agent.memories[ROOM], agent.episode_store.data)))
+    check("told by nobody named", "said_by_name" not in agent.memories[ROOM][0]
+          and kim[0] not in json.dumps(agent.memories))
+    check("their lines went, what others wrote stays", [r["text"] for r in agent.chat_log.read(ROOM)]
+          == ["Kim, see you on Friday"], repr(agent.chat_log.read(ROOM)))
+    check("their private chat is gone whole", dm not in agent.places.data and dm not in agent.memories
+          and not agent.chat_log.read(dm) and SAM[0] in agent.people_book.data[ROOM])
+    for word in ("Elm", "Berg", "cake", "surprise", "moving"):
+        check(f"no file holds {word}", _holding(agent, word) == [], repr(_holding(agent, word)))
+    check("asked again, there is nobody of that id", agent._forget_person(kim[0]) is None)
+    agent._forget_chat(ROOM)
+    kept = agent._approvals().snapshot()
+    check("both are still approved, by no name, and nothing waits", not kept["waiting"]
+          and [(a["id"], a["name"]) for a in kept["approved"]] == [(kim[0], ""), (ROOM, "")], repr(kept))

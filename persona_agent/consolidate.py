@@ -42,6 +42,7 @@ BACKLOG = 120
 DM_CHUNK = 40
 LINE_CUT = 140
 KNOWN_NOTES = 30
+SAID_ROWS = 20
 RECENT_EVENTS_S = 48 * 3600.0
 RECENT_EVENTS = 6
 MAX_TOKENS = 1400
@@ -72,13 +73,14 @@ _FOLD_PROMPT = """You are the memory of a chat character, someone who knows thes
 Lines are labelled L1, L2, ...; speakers S1, S2, ... ("you" is the character itself); known notes N1, ...; recent events E1, ....
 
 1. Thread: rewrite "thread" as the running state of this chat in at most 400 characters: open questions, plans, who is doing what. Drop what is settled. Write in the language of the lines. Answer null to keep it unchanged.
-2. Facts: lasting facts about a speaker or about the group, one line each under 200 characters, in the language of the lines. A fact about a person must come from that person's own line; what someone says about another person is reported speech: set "about" to the speaker who said it and write it as such ("Alex says Sam ..."). Cite the lines in "src". Compare with "notes": the same fact told again or changed: "update" that note; a plan or state that is over, or contradicted by its own subject: "end"; two notes telling one fact about one subject: "merge". Notes marked "fixed" were saved on purpose: change them only when their subject says otherwise in a cited line. Rate importance "imp" from 1 (not worth keeping) to 5. Leave anything unsure alone; add nothing the lines do not say; old or dull is not wrong.
+2. Facts: lasting facts about a speaker or about the group, one line each under 200 characters, in the language of the lines. A fact about a person must come from that person's own line; what someone says about another person is reported speech: set "about" to the speaker who said it and write it as such ("Alex says Sam ..."). Cite the lines in "src". Compare with "notes": the same fact told again or changed: "update" that note; a plan or state that is over, or contradicted by its own subject: "end"; two notes telling one fact about one subject: "merge". Notes marked "fixed" were saved on purpose: change them only when their subject says otherwise in a cited line. Rate importance "imp" from 1 (not worth keeping) to 5. Leave anything unsure alone; add nothing the lines do not say; old or dull is not wrong. What "you" said about itself (what it owns, did, likes or thinks) is a fact with "about": "you", written from "I", from its own lines only; leave out what "you_said" already has.
 3. Episodes: at most 2 events worth recalling later (what happened, between whom), each one line under 240 characters, with "src" citing its first and last lines; a plan for a known day gets "due" as YYYY-MM-DD. "extend" an event of "episodes" when this stretch continues it. Write no dates or times in the text: they are taken from the lines.
 4. Roll-up: only when "fold_month" is present, one line under 240 characters for that month's events.
 5. Review: "review" lists notes R1, ... with the lines of the chat's own record they rest on ("evidence"). Judge each against its lines only: "holds" when they show it; "wrong" with the corrected "text" and the "src" lines that show it; "stale" with the "src" lines that show it is over; "unsupported" when the lines do not say it. Leave out a note you cannot judge.
-6. Answer with exactly one JSON object of this shape, with empty lists when nothing is to be done:
+6. How you get on: "get_on" is how "you" and these people are with each other, in the language of the lines, at most 350 characters: how they talk, what they joke about, what matters to each of them, what went wrong and was put right. Keep what is still true of the present one. Answer null when these lines change nothing.
+7. Answer with exactly one JSON object of this shape, with empty lists when nothing is to be done:
 {"thread": "..." | null,
- "facts": [{"op": "add", "about": "S2" | "group", "text": "...", "imp": 3, "src": ["L4", "L9"]},
+ "facts": [{"op": "add", "about": "S2" | "group" | "you", "text": "...", "imp": 3, "src": ["L4", "L9"]},
            {"op": "update", "n": "N3", "text": "...", "imp": 3, "src": ["L12"]},
            {"op": "end", "n": "N5", "why": "over" | "contradicted", "src": ["L20"]},
            {"op": "merge", "from": ["N1", "N7"], "text": "..."},
@@ -86,7 +88,8 @@ Lines are labelled L1, L2, ...; speakers S1, S2, ... ("you" is the character its
            {"op": "check", "r": "R1", "verdict": "holds" | "wrong" | "stale" | "unsupported", "text": "...", "src": ["L70"]}],
  "episodes": [{"op": "add", "text": "...", "imp": 3, "src": ["L1", "L37"], "due": "2026-11-20"},
               {"op": "extend", "e": "E1", "text": "...", "src": ["L40", "L52"]}],
- "rollup": {"text": "..."} | null}
+ "rollup": {"text": "..."} | null,
+ "get_on": "..." | null}
 
 The chat:
 """
@@ -209,12 +212,15 @@ class Consolidation:
 
     def _unfolded(self, conv: str, *, fresh_too: bool = True) -> list:
         """The chat's unconsolidated lines or turns, oldest first; without
-        `fresh_too` the newest KEEP_FRESH lines of a room's window stay out."""
+        `fresh_too` the newest KEEP_FRESH lines of a room's window stay out.
+        Nothing after private words that still wait: they join with the next answer."""
         folded = self.folded_upto.get(conv, 0)
+        held = min((one.seq for one in self._dm_unanswered.get(channels.dm_user(conv), ()) if one.seq),
+                   default=float("inf"))
         spill, window = self._window_rows(conv)
         if not fresh_too and not channels.is_dm(conv):
             window = window[:-KEEP_FRESH] if len(window) > KEEP_FRESH else []
-        rows = [r for r in spill + window if isinstance(r, dict) and _seq(r) > folded]
+        rows = [r for r in spill + window if isinstance(r, dict) and folded < _seq(r) < held]
         return sorted(rows, key=_seq)
 
     def _fold_due(self, conv: str, reason: str = "",
@@ -255,7 +261,7 @@ class Consolidation:
         if self.memory_state._map("review_day").get(conv) == today:
             return False
         nothing = self.__dict__.setdefault("_review_nothing", {})
-        if nothing.get(conv) == today or conv in getattr(self, "_paused_groups", lambda: ())():
+        if nothing.get(conv) == today or getattr(self, "_muted", lambda _conv: False)(conv):
             return False
         spill, window = self._window_rows(conv)
         last = max((_t_end(r) for r in spill + window if isinstance(r, dict)), default=0.0)
@@ -433,6 +439,10 @@ class Consolidation:
             "lines": lines_out,
             "thread": _clean_prompt_source(thread.get("text", "")) if thread else "",
             "notes": notes_out, "episodes": events_out}
+        if rows:
+            inp.payload["get_on"] = _clean_prompt_source(self.core_memory.get(conv, ""))
+            inp.payload["you_said"] = [_clean_prompt_source(row["text"])
+                                       for row in self.self_book.known_in(conv)[-SAID_ROWS:]]
         if review_out:
             inp.payload["review"] = review_out
         if month_out:
@@ -646,7 +656,7 @@ class Consolidation:
     @staticmethod
     def _usable_plan(plan) -> bool:
         if not isinstance(plan, dict) or not any(
-                k in plan for k in ("thread", "facts", "episodes", "rollup")):
+                k in plan for k in ("thread", "facts", "episodes", "rollup", "get_on")):
             return False
         return (isinstance(plan.get("facts", []), list)
                 and isinstance(plan.get("episodes", []), list)
@@ -708,6 +718,11 @@ class Consolidation:
             self._save_memories()
         if "event" in self._fold_changed:
             self._save_episodes()
+        # Last: it writes its own file, which an undo would not put back.
+        get_on = plan.get("get_on")
+        if inp.order and isinstance(get_on, str) and not self._tombstoned(
+                conv, get_on, self._chunk(inp)):
+            self._commit_core_memory(conv, get_on)
         done, refused = res.done, res.refused
         logger.info(
             "[Agent] memory fold (conv=%s, reason=%s): +%d facts, %d updated, "
@@ -841,6 +856,8 @@ class Consolidation:
         cited = self._cited(inp, op)
         if not cited:
             return "src"
+        if op.get("about") == "you":
+            return self._fold_said(conv, op, cited, res)
         humans = [line for line in cited if not line["bot"]]
         if not humans:
             return "subject"
@@ -887,6 +904,20 @@ class Consolidation:
                 self._trash_put(conv, "note", dropped, "evicted", "cap")
         self._fold_changed.add("note")
         res.done["add"] += 1
+        return ""
+
+    def _fold_said(self, conv, op, cited, res) -> str:
+        """Something the character said about itself, from its own lines."""
+        own = [line for line in cited if line["bot"]]
+        text = self._fold_text(op.get("text"), 200)
+        if not own or not grounded(text, _spoken(own), GROUND_FACT):
+            return "grounding"
+        if timewords.has_negation(text) != timewords.has_negation(_spoken(own)):
+            return "negation"
+        if self._tombstoned(conv, text, own):
+            return "tombstone"
+        if self._keep_self(conv, text, _refs(own)):
+            res.done["said"] += 1
         return ""
 
     def _fold_known(self, conv, inp, label):
@@ -1330,6 +1361,8 @@ class Consolidation:
                     if gone:
                         logger.info("[Agent] chat log: %d old line(s) removed", gone)
                 self._maybe_flush_recent()
+                if self._unsaved:
+                    self._save_memories()
                 self._flush_memory_counters()
                 if tick % SCAN_EVERY == 0 and self._fold_on():
                     self._scan_folds(now)

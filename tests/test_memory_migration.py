@@ -148,7 +148,7 @@ def test_page_still_forgets_by_text_key(tmp: Path) -> None:
     _write_legacy(tmp)
     a = isolated_agent(tmp)
     key = embeddings.text_key("Sam has a dog")
-    check("the page's forget takes the old 32-hex key", a._forget_note("g1", key))
+    check("the page's forget takes the old 32-hex key", bool(a._forget_item("g1", "note", key)))
     check("the migrated note is gone", "Sam has a dog" not in
           [it["text"] for it in a.memories["g1"]])
 

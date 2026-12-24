@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import access, channels, langs
-from .storage import FileLock, atomic_write_text
+from .storage import FileLock, atomic_write_text, past_others, shorten
 
 FILE_NAME = "approvals.json"
 # No 0/O, 1/I/L, 2/Z, 5/S, 8/B: read aloud or retyped without a mix-up.
@@ -142,7 +142,7 @@ class Store:
         """The file's bytes; None when there is no file. Any other failure
         to read it is raised: an empty list saved over it would lose it."""
         try:
-            return self.path.read_bytes()
+            return past_others(self.path.read_bytes)
         except FileNotFoundError:
             return None
 
@@ -174,8 +174,8 @@ class Store:
     def _load(self) -> dict:
         return self._parse(self._raw())
 
-    def _save(self, data: dict) -> None:
-        atomic_write_text(self.path, json.dumps(data, ensure_ascii=False, indent=1) + "\n", fsync=False)
+    def _save(self, data: dict, write=atomic_write_text) -> None:
+        write(self.path, json.dumps(data, ensure_ascii=False, indent=1) + "\n", fsync=False)
 
     def snapshot(self) -> dict:
         """Everything as stored; no lock needed to read."""
@@ -290,6 +290,27 @@ class Store:
                     return name
             return ""
 
+    def forget(self, chat_id: str, *, name: bool = True) -> None:
+        """A chat or person forgotten: a request still waiting goes with its words;
+        a decision stays, without the name when `name`."""
+        with self.lock:
+            data = self._load()
+            waiting = [w for w in data["waiting"] if w["id"] != chat_id]
+            decided = [r for rows in (data["approved"], data["declined"]) for r in rows if r["id"] == chat_id]
+            for row in decided:
+                row.update({"empty": True, **({"name": ""} if name else {})})
+            if decided or len(waiting) != len(data["waiting"]):
+                self._save({**data, "waiting": waiting}, shorten)
+
+    def emptied(self) -> None:
+        """Every chat was forgotten: none is listed before something is written there again."""
+        with self.lock:
+            data = self._load()
+            for row in data["approved"]:
+                row["empty"] = True
+            if data["approved"]:
+                self._save(data)
+
     def decided(self, platform: str) -> str:
         return self._load()["decided"].get(platform, "")
 
@@ -301,7 +322,7 @@ class Store:
 
 
 def approved_admins(runtime: Path) -> frozenset[str]:
-    """Accounts made admin with This is me, for the readers outside the service."""
+    """Accounts made admin with This is my account, for the readers outside the service."""
     try:
         return Store(path_in(runtime)).view()["admins"]
     except OSError:
@@ -313,6 +334,13 @@ def approved_admins(runtime: Path) -> frozenset[str]:
 def _env(home: Path) -> dict:
     from dotenv import dotenv_values
     return {k: str(v or "") for k, v in dotenv_values(Path(home) / ".env").items()}
+
+
+def admins(home: Path, values: dict) -> frozenset[str]:
+    """The admins the service has: .env, the environment (which may override it) and This is my account."""
+    approved = Store(store_path(home)).snapshot()["approved"]
+    return (access.identity_from_env(values).admins | access.identity_from_env(os.environ).admins
+            | frozenset(a["id"] for a in approved if a.get("admin")))
 
 
 def policy(values: dict) -> frozenset[str]:
@@ -412,7 +440,7 @@ class LiveEnv:
         from dotenv import dotenv_values
         # By content: the file's time cannot tell two writes inside one clock tick apart.
         try:
-            raw = self.path.read_bytes()
+            raw = past_others(self.path.read_bytes)
         except OSError:
             raw = None
         if raw != self._raw:
@@ -471,7 +499,7 @@ def cmd_list(args, home: Path, store: Store) -> int:
         names = ", ".join(_platform_name(p) for p in asking)
         print(langs.term(f"New chats wait for approval on: {names}.", keep=(names,)))
     else:
-        _say("No platform asks for approval: the reply settings alone decide who is answered.")
+        _say("No platform asks for approval: the access settings alone decide who is answered.")
     if not data["waiting"]:
         _say("No chat is waiting for approval.")
     else:
@@ -484,7 +512,7 @@ def cmd_list(args, home: Path, store: Store) -> int:
         print(langs.term(f"Approve with `{approve}`, or decline with `{decline}`. "
                          f"`{admin}` also makes the sender an admin.", keep=(approve, decline, admin)))
     if data["approved"]:
-        _say("Approved (answered, besides the reply settings):")
+        _say("Approved (answered, besides the access settings):")
         for a in data["approved"]:
             admin = "  " + langs.term("admin") if a.get("admin") else ""
             print(f"  {a['id']}  {_platform_name(a.get('platform', ''))}  {a.get('name') or ''}{admin}".rstrip())
@@ -550,7 +578,7 @@ def cmd_policy(args, home: Path, store: Store) -> int:
         return 1
     name = _platform_name(platform)
     print(langs.term(f"New chats on {name} now wait for your approval." if args.mode == "approve"
-                     else f"New chats on {name} are answered without approval; the reply settings still apply.",
+                     else f"New chats on {name} are answered without approval; the access settings still apply.",
                      keep=(name,)))
     return 0
 

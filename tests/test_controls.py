@@ -67,7 +67,7 @@ async def test_a_group_turn_runs_only_when_called(tmp: Path, monkeypatch) -> Non
     agent._think = think
     await agent.handle_onebot(_group("what a match last night", "o1"))
     check("past the trigger count, no turn", calls == [] and sent == [], repr(calls))
-    check("Activity says why",
+    check("the decision log says why",
           decision_log.LOG.recent(GROUP)[0]["reason"] == decision.ONLY_WHEN_CALLED)
     await agent.handle_onebot(_group("Luna, did you see it?", "o2", at_bot=True))
     check("a call is answered", calls == ["called"] and len(sent) == 1, repr(calls))
@@ -114,8 +114,33 @@ async def test_a_paused_group_is_claimed_and_left_alone(tmp: Path) -> None:
           repr((calls, list(agent.buffers.get("telegram:c1") or ()))))
     check("its id is not taken, so it is read anew once resumed",
           "1" not in agent._seen_msg_ids)
+    check("nor is it known what the group is called", agent.places.data == {})
+    # Resumed from the page: .env is read as it changes.
+    agent.settings_env = {"ACCESS_PAUSED_GROUPS": ""}
+    named = _event("Luna, are you there?", 1, sender="5", name="Eve", at_bot=True)
+    named.update(conversation_name="Games\nnight", conversation_link="https://t.me/games")
+    answer = await agent.handle_event(named)
+    check("resumed without a restart", answer["owned"] and len(calls) == 1, repr(answer))
+    calls.clear()
+    place = agent.places.data["telegram:c1"]
+    check("its name and address are kept", (place["name"], place["link"]) == ("Games night", "https://t.me/games"), repr(place))
+    await agent.handle_event(_event("and now?", 2, sender="5", name="Eve"))
+    check("and stay when a message does not name them", agent.places.data["telegram:c1"]["name"] == "Games night")
+    named = _event("hey", 3, sender="5", name="Eve")
+    named.update(conversation_name="Games", conversation_link="javascript:alert(1)")
+    await agent.handle_event(named)
+    place = agent.places.data["telegram:c1"]
+    check("a new name replaces it, no other kind of address does",
+          (place["name"], place["link"]) == ("Games", "https://t.me/games"), repr(place))
     await agent.handle_onebot(_group("Luna, you there?", "q1", at_bot=True))
     check("every other group is answered as usual", len(calls) == 1, repr(calls))
+    named = _event("a raid tonight", 4, sender="5", name="Eve")
+    named.update(conversation_id="c2", parent_id="c1", conversation_name="Games", thread_name="Raid")
+    await agent.handle_event(named)
+    place = agent.places.data["telegram:c2"]
+    check("a thread has a name of its own", (place["name"], place["parent"]) == ("Games › Raid", "telegram:c1"), repr(place))
+    agent.settings_env = {"ACCESS_PAUSED_GROUPS": "telegram:c1"}
+    check("and is muted with its group", agent._muted("telegram:c2") and not agent._muted("telegram:c3"))
 
 
 async def test_a_paused_group_gets_no_opener(tmp: Path) -> None:

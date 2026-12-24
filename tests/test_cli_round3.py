@@ -108,17 +108,9 @@ def test_doctor_hints_spell_the_command_as_this_install_runs_it(monkeypatch, tmp
     monkeypatch.setenv("AGENT_LANG", "en")
     monkeypatch.setattr(sw.langs, "under_uvx", lambda: True)
     page = {"remote": True, "host": "0.0.0.0", "port": 8090, "password": False, "hashed": False, "problems": []}
-    assert doctor.chat_api_row({"enabled": False, "key": False}) == (
-        "  -  ", "off (CHAT_API_ENABLED=false); `uvx personagent connect api` turns it on")
-    assert doctor.tools_row({"servers": 0, "tools_on": 0, "running": False, "failing": []}) == (
-        "  -  ", "none added; `uvx personagent tools add` adds a server")
     assert doctor.page_row(page) == (" FAIL", "listens on 0.0.0.0:8090 without a password, so it will not "
                                               "start; run `uvx personagent page password`")
     monkeypatch.setenv("AGENT_LANG", "zh")
-    assert doctor.chat_api_row({"enabled": False, "key": False})[1] == (
-        "未开启（CHAT_API_ENABLED=false）；`uvx personagent connect api` 可开启")
-    assert doctor.tools_row({"servers": 0, "tools_on": 0, "running": False, "failing": []})[1] == (
-        "尚未添加；可使用 `uvx personagent tools add` 添加服务器")
     assert doctor.page_row(page)[1] == "监听 0.0.0.0:8090 但没有密码，因此不会启动；请运行 `uvx personagent page password`"
 
 
@@ -136,15 +128,13 @@ def test_doctor_hints_write_the_home_without_the_account_name(monkeypatch, tmp_p
     monkeypatch.setattr(sw.langs, "under_uvx", lambda: True)
     for name in ("HOME", "USERPROFILE"):  # the account's folder, on either system
         monkeypatch.setenv(name, str(tmp_path))
-    assert doctor._command("tools add") == "uvx personagent tools add", "the usual home is still not named"
+    assert doctor._command("access") == "uvx personagent access", "the usual home is still not named"
     other = tmp_path / "my bot"
     other.mkdir()
     monkeypatch.setenv("AGENT_HOME", str(other))
     short = str(Path("~") / "my bot")
     page = {"remote": True, "host": "0.0.0.0", "port": 8090, "password": False, "hashed": False, "problems": []}
-    rows = {"connect api": doctor.chat_api_row({"enabled": False, "key": False})[1],
-            "tools add": doctor.tools_row({"servers": 0, "tools_on": 0, "running": False, "failing": []})[1],
-            "page password": doctor.page_row(page)[1],
+    rows = {"page password": doctor.page_row(page)[1],
             "access": doctor.approvals_row({"platforms": ["telegram"], "waiting": {"telegram": 2}})[1],
             "init": doctor._command("init"), "doctor --fix": doctor._command("doctor --fix")}
     for sub, row in rows.items():

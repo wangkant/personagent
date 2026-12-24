@@ -79,6 +79,45 @@ def test_old_lines_and_lines_past_the_cap_are_pruned(tmp: Path) -> None:
           and not log.read(OTHER))
 
 
+def test_a_silence_like_the_last_one_continues_it_and_a_line_of_its_own_ends_it(tmp: Path) -> None:
+    log = log_of(tmp)
+    log.take(ROOM, [row(i, f"line {i}") for i in range(1, 7)])
+    for seq in (1, 2):
+        log.note(ROOM, "", False, "below the trigger count", seq)
+    log.note(ROOM, "judge", False, "passed", 3, why="Ann asks Bo")
+    log.note(ROOM, "judge", True, "trigger count", 4)
+    log.note(ROOM, "judge", False, "passed", 6, first=5, count=2, own=4)
+    log.take(ROOM, [])
+    kept = chatlog.read_moments(chatlog.moments_path(log.path(ROOM)))
+    check("one row for each run of silences, one for the reply",
+          [(m["from"], m["seq"], m["count"], m["spoke"]) for m in kept]
+          == [(1, 2, 2, False), (3, 3, 1, False), (4, 4, 1, True), (5, 6, 2, False)], repr(kept))
+    check("a new process continues the last one", log_of(tmp)._last_moment(ROOM)["from"] == 5)
+
+
+def test_what_is_forgotten_takes_its_moments_and_changes_the_mark(tmp: Path) -> None:
+    log = log_of(tmp)
+    log.take(ROOM, [row(1, "my secret"), row(2, "hi"), row(3, "tea?")])
+    log.note(ROOM, "judge", False, "passed", 1, why="Ann has a secret")
+    log.note(ROOM, "called", True, "addressed", 2, why="she says hi")
+    log.take(ROOM, [])
+    path = log.path(ROOM)
+    moments = chatlog.moments_path(path)
+    marks = chatlog.cut_of(path), chatlog.cut_of(moments)
+    log.take(ROOM, [row(4, "green")])
+    check("a line more leaves the marks", (chatlog.cut_of(path), chatlog.cut_of(moments)) == marks)
+    log.forget(ROOM, lambda r: r["seq"] == 1)
+    check("the moment goes with its line", [m["seq"] for m in chatlog.read_moments(moments)] == [2])
+    after = chatlog.cut_of(path), chatlog.cut_of(moments)
+    check("both marks are new", after[0] != marks[0] and after[1] != marks[1])
+    log.forget_whys(ROOM)
+    check("a why goes alone", [m.get("why") for m in chatlog.read_moments(moments)] == [None]
+          and chatlog.cut_of(moments) != after[1] and chatlog.cut_of(path) == after[0])
+    log.drop(ROOM)
+    check("nothing is left of a dropped chat", not path.exists() and not moments.exists()
+          and chatlog.cut_of(path) == "0")
+
+
 def test_search_by_words_by_speaker_and_by_time(tmp: Path) -> None:
     now = time.time()
     log = log_of(tmp)
@@ -131,26 +170,28 @@ async def test_the_agent_logs_a_rooms_lines_with_the_windows_numbers(tmp: Path) 
     check("in runtime/log beside memory.json", agent.chat_log.folder == tmp / "log")
 
 
-async def test_the_last_line_of_a_turn_is_written_without_a_later_line(tmp: Path) -> None:
+async def test_the_last_line_of_a_turn_is_written_without_a_later_line(tmp: Path, monkeypatch) -> None:
     """A reply follows its question within the write interval; a stop right
     after it used to lose the reply and leave the question looking unanswered."""
     import asyncio
     from persona_agent import agent as agent_mod
     agent = make_agent(tmp)
-    interval, agent_mod._RECENT_FLUSH_S = agent_mod._RECENT_FLUSH_S, 0.2
-    try:
-        agent._append_buffer(ROOM, "Ann", "hello", "7")
-        agent._maybe_flush_recent()
-        agent._append_buffer(ROOM, "Luna", "hi Ann", "")
-        agent._maybe_flush_recent()
-        check("held back by the interval", len(agent.chat_log.read(ROOM)) == 1)
-        await asyncio.sleep(0.6)
-        check("and written when it has passed, with no further line",
-              [r["text"] for r in agent.chat_log.read(ROOM)] == ["hello", "hi Ann"])
-        recent = agent.memory_file.with_name("recent.json").read_text(encoding="utf-8")
-        check("in the recent messages too", "hi Ann" in recent)
-    finally:
-        agent_mod._RECENT_FLUSH_S = interval
+    clock, timers = [100.0], []
+    monkeypatch.setattr(agent_mod, "_loop_time", lambda: clock[0])
+    monkeypatch.setattr(asyncio.get_running_loop(), "call_later", lambda *timer: timers.append(timer) or timers)
+    agent._append_buffer(ROOM, "Ann", "hello", "7")
+    agent._maybe_flush_recent()
+    agent._append_buffer(ROOM, "Luna", "hi Ann", "")
+    agent._maybe_flush_recent()
+    check("held back by the interval", len(agent.chat_log.read(ROOM)) == 1)
+    [(delay, fire)] = timers
+    check("for that interval", delay == agent_mod._RECENT_FLUSH_S)
+    clock[0] += delay
+    fire()
+    check("and written when it has passed, with no further line",
+          [r["text"] for r in agent.chat_log.read(ROOM)] == ["hello", "hi Ann"])
+    recent = agent.memory_file.with_name("recent.json").read_text(encoding="utf-8")
+    check("in the recent messages too", "hi Ann" in recent)
 
 
 async def test_numbers_stay_ahead_of_the_log_when_the_window_file_is_lost(tmp: Path) -> None:
@@ -367,11 +408,9 @@ async def test_a_note_removed_in_an_earlier_page_chat_can_be_restored_from_the_n
     nid = agent.memories[old][0]["id"]
     check("the note reaches the new chat", [w for w, _ in agent._notes_from_rooms(new)] == [old])
     check("removed where it lives", agent._forget_item(old, "note", nid))
-    shown = dashboard.conversation_payload(agent, new)["removed"]
-    check("and listed as restorable in the new chat",
+    shown = dashboard.memory_overview(agent)["removed"]
+    check("and listed as restorable",
           [r["text"] for r in shown] == ["I have a cat called Dumpling"], repr(shown))
-    check("a stranger's chat does not list it",
-          dashboard.conversation_payload(agent, "private:telegram:9")["removed"] == [])
     check("restored", agent._restore(shown[0]["tid"]) == "ok")
     check("back where it was", [it["text"] for it in agent.memories[old]] == [
         "I have a cat called Dumpling"])

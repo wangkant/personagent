@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from .storage import atomic_write_text, load_rebuildable_json
+from .storage import load_rebuildable_json, shorten
 from .storage import num as _num
 
 FORMAT = 1
@@ -17,6 +17,8 @@ MAX_CONVS = 256
 LINES_MAX = 60
 SPILL_MAX = 240
 DM_MAX = 60
+#: What a private chat longer than DM_MAX is cut down to: its last lines are always held.
+DM_KEPT = 40
 DM_SPILL_MAX = 120
 UNANSWERED_MAX = 3
 
@@ -25,8 +27,33 @@ CAPS = {"lines": LINES_MAX, "spill": SPILL_MAX, "dm": DM_MAX,
         "dm_spill": DM_SPILL_MAX, "unanswered": UNANSWERED_MAX}
 
 #: Times kept per chat beside its lines (see clean_entry).
-MARKS = ("reply", "opener", "proactive")
+MARKS = ("heard", "reply", "opener", "proactive")
 
+
+class Waiting(str):
+    """A private message not answered yet, when (`at`) and by whom (`name`);
+    `mid` tells a resend of it, `kept` one that waited on disk, and `seq` is
+    its line in the chat's log once the character let it pass."""
+    mid, kept, seq, at, name = "", False, 0, 0.0, ""
+
+    @classmethod
+    def said(cls, text: str, mid: str, seq: int = 0, at: float = 0.0, name: str = "") -> "Waiting":
+        line = cls(text)
+        line.mid, line.seq, line.at, line.name = mid, seq, at, name
+        return line
+
+    @classmethod
+    def restored(cls, row) -> "Waiting":
+        row = row if isinstance(row, dict) else {"text": row}
+        line = cls.said(row["text"], str(row.get("mid") or ""), _num(row.get("seq"), int),
+                        _num(row.get("at")) or time.time(), str(row.get("name") or ""))
+        line.kept = bool(line.mid)
+        return line
+
+    @staticmethod
+    def row(said: str) -> dict:
+        return {"text": str(said), **{key: getattr(said, key) for key in ("mid", "seq", "at", "name")
+                                      if getattr(said, key, "")}}
 
 
 def clean_entry(entry: dict) -> tuple[dict, int]:
@@ -36,7 +63,7 @@ def clean_entry(entry: dict) -> tuple[dict, int]:
                  "folded_upto": _num(entry.get("folded_upto"), int),
                  "last_at": _num(entry.get("last_at"))}
     marks = entry.get("marks")
-    # When it last spoke, opened, or tried to open there: a restart must not
+    # When somebody last wrote, and it last spoke, opened, or tried to open there: a restart must not
     # make it speak first again where it was just ignored.
     out["marks"] = {k: _num(v) for k, v in marks.items()
                     if k in MARKS and _num(v) > 0} if isinstance(marks, dict) else {}
@@ -45,7 +72,7 @@ def clean_entry(entry: dict) -> tuple[dict, int]:
         rows = entry.get(key)
         rows = list(rows) if isinstance(rows, list) else []
         if key == "unanswered":
-            rows = [str(r) for r in rows if isinstance(r, str)]
+            rows = [r for r in rows if isinstance(r, str) or isinstance(r, dict) and isinstance(r.get("text"), str)]
         else:
             rows = [r for r in rows if isinstance(r, dict)]
         if len(rows) > cap:
@@ -104,7 +131,7 @@ class RecentStore:
         return dropped
 
     def write(self) -> None:
-        atomic_write_text(self.path, json.dumps(
+        shorten(self.path, json.dumps(
             {"format": FORMAT, "convs": self.convs}, ensure_ascii=False,
             separators=(",", ":")), fsync=False)
 

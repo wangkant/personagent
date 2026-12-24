@@ -33,6 +33,7 @@ MAX_ICON = 8 * 1024 * 1024
 MAX_PIXELS = 40_000_000
 MAX_SIDE = 12_000
 PICTURE_SIDE = 1024
+CARD_GROUND = "#E6ECFC"
 MAX_GREETINGS = 100
 MAX_EXAMPLES = 200
 MAX_EXAMPLE_TEXT = 2000
@@ -71,12 +72,13 @@ LABELS = {
 _CHAR = re.compile(r"\{\{\s*char\s*\}\}|<bot>", re.I)
 _USER = re.compile(r"\{\{\s*user\s*\}\}|<user>", re.I)
 _EMPTY_MACRO = re.compile(r"\{\{\s*(?:original|trim|noop)\s*\}\}", re.I)
-_LEFT_MACRO = re.compile(r"\{\{\s*([^{}\n]{1,40}?)\s*\}\}")
-_START = re.compile(r"^\s*<start>\s*$", re.I | re.M)
+_LEFT_MACRO = re.compile(r"\{\{([^{}\n]{1,60})\}\}")
+# Only the spaces of one line: across lines a long gap would take minutes.
+_START = re.compile(r"^[^\S\n]*<start>[^\S\n]*$", re.I | re.M)
 _SPEAKER = re.compile(r"^\s*(\{\{\s*char\s*\}\}|\{\{\s*user\s*\}\}|<bot>|<user>)\s*:\s?(.*)$", re.I)
 # Tags of the prompt's own blocks: card text may not close or open one.
 _BLOCK_TAG = re.compile(r"</?\s*(persona|lorebook|examples|tools)\s*>", re.I)
-_DECORATOR = re.compile(r"^\s*@@.*$\n?", re.M)
+_DECORATOR = re.compile(r"^[^\S\n]*@@.*$\n?", re.M)
 
 
 class CardError(ValueError):
@@ -306,7 +308,8 @@ def picture(raw: bytes) -> tuple[bytes | None, str]:
     from PIL import Image
 
     try:
-        with Image.open(io.BytesIO(raw)) as image:
+        # Pillow hands an EPS to Ghostscript, whatever the file is called.
+        with Image.open(io.BytesIO(raw), formats=("PNG", "JPEG", "WEBP", "GIF")) as image:
             width, height = image.size
             if width * height > MAX_PIXELS or max(width, height) > MAX_SIDE:
                 return None, "picture_too_big"
@@ -355,7 +358,7 @@ def resolve(text: str, name: str, user: str) -> str:
 
 
 def left_macros(*texts: str) -> list[str]:
-    return sorted({m.strip() for t in texts for m in _LEFT_MACRO.findall(t)})[:20]
+    return sorted({m.strip() for t in texts for m in _LEFT_MACRO.findall(t)} - {""})[:20]
 
 
 def user_word(lang: str, admin_name: str = "") -> str:
@@ -658,14 +661,15 @@ def _book(path: Path | None, name: str, admin: str, *, v3: bool) -> dict | None:
     raw = data.get("entries", []) if isinstance(data, dict) else data
     entries = []
     for i, item in enumerate(raw):
-        if not isinstance(item, dict) or not item.get("keywords") or not item.get("content"):
+        if not isinstance(item, dict) or not (item.get("keywords") or item.get("always")) or not item.get("content"):
             continue
-        keys = item["keywords"] if isinstance(item["keywords"], list) else [item["keywords"]]
+        keys = item.get("keywords") or []
+        keys = keys if isinstance(keys, list) else [keys]
         entry = {"keys": [str(k) for k in keys], "content": _hide(str(item["content"]), admin),
                  "extensions": {}, "enabled": True, "insertion_order": int(item.get("priority", 100)),
                  "case_sensitive": False, "name": str(item.get("name") or ""),
                  "comment": str(item.get("name") or ""), "priority": int(item.get("priority", 100)),
-                 "id": i, "selective": False, "secondary_keys": [], "constant": False}
+                 "id": i, "selective": False, "secondary_keys": [], "constant": item.get("always") is True}
         if v3:
             entry["use_regex"] = False
         entries.append(entry)
@@ -705,17 +709,20 @@ def as_v3(card: dict, home: Path, values: dict) -> dict:
     return {"spec": "chara_card_v3", "spec_version": "3.0", "data": data}
 
 
-def _portrait_frame(path: Path):
+def _figure_card(key: str):
+    """The character standing on a plain square."""
     from PIL import Image
 
-    with Image.open(path) as sheet:
-        side = sheet.height
-        # Four square frames side by side; the first is the face at rest.
-        return sheet.crop((0, 0, side, side)).convert("RGBA")
+    with Image.open(sw.FIGURES / key / "rest.webp") as picture:
+        figure = picture.convert("RGBA")
+    side = max(figure.size) * 11 // 10
+    card = Image.new("RGBA", (side, side), CARD_GROUND)
+    card.alpha_composite(figure, ((side - figure.width) // 2, side - figure.height - (side - figure.height) // 2))
+    return card
 
 
 def card_image(home: Path, values: dict, name: str):
-    """The custom picture, else the chosen portrait, else a plain square."""
+    """The custom picture, else the character's figure, else a plain square."""
     from PIL import Image
 
     avatar = (values.get("PERSONA_AVATAR") or "").strip()
@@ -726,10 +733,11 @@ def card_image(home: Path, values: dict, name: str):
                 image.seek(0)
                 return image.convert("RGBA")
         persona = home / "persona.txt"
-        origin = sw.shipped_persona(persona.read_text(encoding="utf-8")) if persona.is_file() else None
-        for key in (avatar, origin[0] if origin else ""):
-            if key and sw.portrait(key):
-                return _portrait_frame(sw.portrait(key))
+        text = persona.read_text(encoding="utf-8") if persona.is_file() else ""
+        origin = sw.shipped_persona(text)
+        for key in (avatar, origin[0] if origin else sw.earlier_character(text, name)):
+            if sw.has_figure(key):
+                return _figure_card(key)
     except (OSError, ValueError):
         pass
     shade = hashlib.sha256(name.encode("utf-8")).digest()

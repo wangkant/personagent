@@ -27,33 +27,23 @@ COMMANDS = {
     "page": ("persona_agent.pageaccess", "main",
              "Set the password that lets other devices sign in to the page"),
     "init": ("persona_agent.setup_wizard", "main",
-             "Set up a home: model, key, character, language"),
+             "Set up personagent: model, key, character, language"),
     "character": ("persona_agent.character", "main",
                   "Import a character card, save the character as one, or draft a persona"),
     "chat": ("persona_agent.chat", "run",
              "Talk to the character in this terminal"),
-    "demo": ("persona_agent.demo", "main",
-             "Watch it stay quiet and learn from a correction"),
     "run": ("persona_agent.cli", "_run_server",
             "Start the service the connectors talk to"),
     "connect": ("persona_agent.setup_wizard", "connect_main",
-                "Connect a chat platform, AstrBot, a coding assistant or other software (api)"),
-    "tools": ("persona_agent.mcp_tools", "main",
-              "Give the character tools from MCP servers: list, add, remove, check, call"),
-    "mcp": ("persona_agent.coding", "mcp_main",
-            "Serve the character over MCP (run by coding assistants, not by hand)"),
-    "hook": ("persona_agent.coding", "hook_main",
-             "React when a coding agent finishes a turn (run by coding assistants, not by hand)"),
+                "Connect a chat platform or AstrBot"),
     "doctor": ("persona_agent.doctor", "main",
                "Check the setup and every upstream service"),
     "learned": ("persona_agent.ledger_admin", "main",
-                "Review, promote or roll back what it learned"),
+                "Show what it learned, and stop using it or bring it back"),
     "memory": ("persona_agent.memory_admin", "main",
                "Look at what it remembers, forget an item or bring one back"),
     "access": ("persona_agent.approvals", "main",
                "Approve or decline new chats on the platforms that ask for approval"),
-    "eval": ("persona_agent.evals", "main",
-             "Measure speaking, persona, learning and memory on labelled cases"),
 }
 
 
@@ -87,14 +77,12 @@ def _missing_home() -> str:
     found = home.find_home()
     if found.is_dir():
         return ""
-    return langs.term(f"There is no personagent home at {found}. "
+    return langs.term(f"There is no personagent folder at {found}. "
                       f"Run `{command('init', found)}` to set one up there.")
 
 
 def _refusal_status(command: str) -> int:
     """What `command` exits with when .env or persona.txt cannot be read."""
-    if command == "hook":
-        return 1  # a Stop hook's 2 would keep the coding agent from stopping
     if command == "up":
         from persona_agent.services import SERVICE_ENV
 
@@ -141,7 +129,7 @@ def _parser() -> argparse.ArgumentParser:
                     "and judges for itself when to speak."), 78),
         # Raw, so the command list keeps one line per command.
         epilog=_usage() + "\n\n" + textwrap.fill(langs.term(
-            "Run `personagent` to open local setup and chat. On a machine without a display, "
+            "Run `personagent` to open the page. On a machine without a display, "
             "use `personagent up` (the service and its platforms) or `personagent run` (the service alone). "
             "Messages follow AGENT_LANG, else the system language."), 78)
         + "\n" + textwrap.fill(langs.term("`personagent <command> --help` lists a command's options."), 78)
@@ -216,6 +204,11 @@ def main(argv: list[str] | None = None) -> int:
     argparse._ = langs.term
     p = _parser()
     words = _plain_words(list(sys.argv[1:] if argv is None else argv))
+    asked = _take_home(words)[1][:1]
+    if asked in (["mcp"], ["hook"]):
+        from persona_agent import coding
+
+        return coding.mcp_main() if asked == ["mcp"] else coding.hook_main()
     unknown = _unknown_leading_option(words)
     if unknown:
         p.error(argparse._("unrecognized arguments: %s") % unknown)
@@ -229,6 +222,10 @@ def main(argv: list[str] | None = None) -> int:
     chosen = later_home or args.home
     if chosen:
         os.environ["AGENT_HOME"] = os.path.abspath(os.path.expanduser(chosen))
+    if not {"-h", "--help"} & set(rest):
+        from persona_agent import home
+
+        home.undo_cut_restore(home.find_home())
     if args.command in READ_A_HOME and not {"-h", "--help"} & set(rest):
         missing = _missing_home()
         if missing:
@@ -240,7 +237,6 @@ def main(argv: list[str] | None = None) -> int:
         # Several commands read .env line by line, without `home.load_env`.
         problem = home.env_problem(home.find_home())
         if problem:
-            # Never stdout: `mcp` speaks its protocol there.
             print(problem, file=sys.stderr)
             return _refusal_status(args.command)
     module_name, func_name, _help = COMMANDS[args.command]

@@ -127,7 +127,17 @@ class Turns:
                             proactive: bool = False) -> bool:
         # One OneBot-shaped payload (/v1/onebot, the catch-up sweep or
         # handle_event); `proactive` text is the caller's cue (see _handle_dm).
-        return await self._handle_inner(payload, proactive=proactive)
+        mid = str(payload.get("message_id"))
+        known, cut = mid in self._seen_msg_ids, False
+        try:
+            return await self._handle_inner(payload, proactive=proactive)
+        except asyncio.CancelledError:
+            # Cut off by the stop: a resend gets its answer.
+            cut = True
+            raise
+        finally:
+            if not known and not cut and mid in self._unanswered_ids:
+                self._msg_answered(mid)
 
     # ---- a conversation's line ---------------------------------------------
 
@@ -326,15 +336,16 @@ class Turns:
         return await item.waiter, item.carried
 
     async def _say_memory_answer(self, group_id: str, answer: str,
-                                 at_uid: str, *, background: bool = False) -> bool:
+                                 at_uid: str, *, background: bool = False, handle: str = "") -> bool:
         """Send a memory command's answer to a group and put it on record.
-        `background`: no request of the conversation is open to carry it."""
+        `background`: no request of the conversation is open to carry it;
+        `handle`: the command's own topic."""
         async with self.send_locks[group_id]:
             if background:
                 send_result = await self._send_background(
                     group_id,
                     lambda: self._send_group(group_id, answer, at_uid),
-                    reason="follow_up")
+                    reason="follow_up", handle=handle)
             else:
                 send_result = await self._send_group(group_id, answer, at_uid)
         if not send_result.success:
@@ -361,9 +372,12 @@ class Turns:
             return {"handled": False, "owned": True, "replies": []}
         payload = synthesize_onebot_payload(
             event, self._self_mention_id(), self.connector_qq_platforms)
-        # A group's own name, where the platform gives one, for the waiting list.
+        # A group's own name and address, where the platform gives them.
         if isinstance(event.get("conversation_name"), str):
-            payload["_conversation_name"] = event["conversation_name"][:128]
+            payload["_conversation_name"] = approvals.clean_text(event["conversation_name"], 127)
+        if isinstance(event.get("thread_name"), str):
+            payload["_thread_name"] = approvals.clean_text(event["thread_name"], 127)
+        payload["_conversation_link"] = event.get("conversation_link")
         # When it was said, in OneBot's field, for the window and for a backlog.
         if message_time({"time": event.get("sent_at")}) is not None:
             payload["time"] = message_time({"time": event.get("sent_at")})
@@ -383,6 +397,7 @@ class Turns:
             bot_id=self._self_mention_id(),
             prefiltered=event_prefiltered(event),
             text_only=TEXT_ONLY in connector["capabilities"],
+            reply_handle=connector["reply_handle"],
         )
         tok = current_sink.set(sink)
         # An argument, not a payload flag: /v1/onebot accepts arbitrary JSON.
@@ -414,8 +429,13 @@ class Turns:
                 prefiltered=sink.prefiltered)
         # `owned`, not `handled`, tells a connector to suppress its own model:
         # silence is often the persona's answer.
-        return {"handled": bool(handled), "owned": sink.owned,
-                "replies": sink.items}
+        answer = {"handled": bool(handled), "owned": sink.owned,
+                  "replies": sink.items}
+        if sink.quiet and sink_platform == access.PAGE_PLATFORM and not sink.items:
+            # The page shows its owner that it said nothing, and why, which it reads in the record.
+            answer["quiet"] = sink.quiet
+            self._maybe_flush_recent(only=route_key)
+        return answer
 
     def _mark_held(self) -> None:
         """A held or declined chat: claimed, yet no route is kept for it."""
@@ -522,10 +542,26 @@ class Turns:
         return False
 
     def _paused_groups(self) -> frozenset[str]:
-        """ACCESS_PAUSED_GROUPS, canonical."""
+        """ACCESS_PAUSED_GROUPS, canonical, as .env says it now."""
         return access.parse_ids(
-            getattr(self.settings, "access_paused_groups", ()),
+            self._live("ACCESS_PAUSED_GROUPS", getattr(self.settings, "access_paused_groups", ())),
             native_platforms=self.connector_qq_platforms)
+
+    def _heard_in(self, conv: str, payload: dict) -> None:
+        """A message let in: what its chat is called, where it is, and when it was."""
+        if channels.platform_of(conv) == access.PAGE_PLATFORM:
+            return
+        # A thread stands beside its group, and beside the group's other threads.
+        named = {} if channels.is_dm(conv) else {
+            "name": " › ".join(filter(None, map(payload.get, ("_conversation_name", "_thread_name")))),
+            "link": payload.get("_conversation_link"), "parent": str(payload.get("_parent_id") or "")}
+        now = time.time()
+        self.places.heard(conv, min(message_time(payload) or now, now), **named)
+
+    def _muted(self, group_id: str, parent: str = "") -> bool:
+        """Whether the admin muted this group, or the one it is a thread of."""
+        parent = parent or self.places.data.get(group_id, {}).get("parent", "")
+        return bool(self._paused_groups() & {group_id, parent})
 
     def _only_when_called(self) -> bool:
         """CHAT_ONLY_WHEN_CALLED: in groups, nothing unprompted."""
@@ -687,6 +723,8 @@ class Turns:
                 return False
             is_admin = access.is_admin(user_id, admins)
             self._claim_connector_turn()
+            if not proactive:
+                self._heard_in(channels.dm_routing_key(user_id), payload)
             if mid is not None:
                 self._remember_msg_id(mid)
             # Connector-chosen keys go through the LRU cap.
@@ -701,24 +739,28 @@ class Turns:
         if not group_id:
             return False
         groups = self._group_allowlist()
-        if trusted and group_id in self._approved("declined") and group_id not in groups:
-            return self._silent_for_decline(group_id)
-        approved = trusted and group_id in self._approved("group")
-        if access.awaits_group_approval(group_id, platform, groups | ({group_id} if approved else set()),
+        # Only a connector may name the channel a thread is in: it lets the thread in.
+        parent = str(payload.get("_parent_id") or "") if via_connector else ""
+        door = access.door(group_id, parent, groups, self._approved("group"), self._approved("declined"))
+        if trusted and door in self._approved("declined") and door not in groups:
+            return self._silent_for_decline(door)
+        approved = trusted and door in self._approved("group")
+        if access.awaits_group_approval(door, platform, groups | ({door} if approved else set()),
                                         waiting_on, via_connector=via_connector, user_id=user_id):
-            return await self._hold_for_approval("group", group_id, user_id, platform, payload)
+            return await self._hold_for_approval("group", door, user_id, platform, payload)
         refusal = "" if approved else access.group_refusal(
-            group_id, groups,
+            door, groups,
             via_connector=via_connector, prefiltered=prefiltered,
             user_id=user_id)
         if refusal:
             self._log_refusal(group_id, refusal)
             return False
         self._claim_connector_turn()
-        if group_id in self._paused_groups():
+        if self._muted(group_id, parent):
             # Claimed first, so a connector's own bot stays quiet too; nothing is kept.
             self._log_refusal(group_id, "listed in ACCESS_PAUSED_GROUPS")
             return False
+        self._heard_in(group_id, payload)
         if mid is not None:
             self._remember_msg_id(mid)
         # A group turn would buffer the cue as the sender's line; claimed and dropped.
@@ -757,7 +799,7 @@ class Turns:
             is_noise = len(text.strip()) < 4 and not addressed
 
             is_admin_msg = access.is_admin(user_id, self._admins())
-            is_command = addressed and self._is_memory_command(ctrl_text)
+            is_command = addressed and self._is_memory_command(text)
 
             # A directed reaction to a recent reply is adjudicated off the hot
             # path. A memory command is not one and must not consume the
@@ -795,7 +837,8 @@ class Turns:
             line = _truncate_framed(text, BUFFERED_LINE_CHARS)
             if len(text) > BUFFERED_LINE_CHARS:
                 line += "…"
-            self._append_buffer(group_id, nickname, line, user_id, at=sent_at)
+            self._append_buffer(group_id, nickname, line, user_id, at=sent_at,
+                                mid="" if mid is None else str(mid))
             if mid is not None:
                 self._index_msg(mid, f"{nickname}: {text[:200]}")
             self.last_activity_at[group_id] = time.time()
@@ -803,6 +846,7 @@ class Turns:
             self._maybe_consolidate(group_id, "lines")
             if stale and not is_command:
                 # Context only: it neither counts toward a turn nor calls one.
+                self._decided(group_id, "", False, "came late", ctrl_text, sender=nickname)
                 return 0, None
             if not is_noise:
                 self.counters[group_id] += 1
@@ -811,7 +855,7 @@ class Turns:
             # happens outside the lock.
             if addressed:
                 answer = self._handle_memory_command(
-                    group_id, ctrl_text, user_id, nickname)
+                    group_id, text, user_id, nickname)
                 if answer is not None:
                     return 0, answer
                 now = time.time()
@@ -827,6 +871,7 @@ class Turns:
                     "callers": (callers + [(nickname, user_id, ctrl_text[:200])]
                                 )[-_MAX_CALLERS:],
                 }
+            self._awaits(group_id, self.window_seq[group_id])
             self._msg_seq[group_id] += 1
             return self._msg_seq[group_id], None
 
@@ -836,9 +881,11 @@ class Turns:
                  and time.time() - sent_at > STALE_MESSAGE_S
                  and self._in_startup_backlog(payload))
 
+        handle = getattr(current_sink.get(), "reply_handle", "")
+
         async def say(outcome: tuple, *, background: bool = False) -> bool:
             return await self._say_memory_answer(
-                group_id, outcome[1], caller, background=background)
+                group_id, outcome[1], caller, background=background, handle=handle)
 
         if place is None:
             absorbed, carried = await self._group_intake(
@@ -851,6 +898,7 @@ class Turns:
             # drop, or a command that is answered once the turn is over.
             return False
         my_seq, mem_reply = absorbed
+        gen = self._memory_gen(group_id)
 
         if mem_reply is not None:
             try:
@@ -904,7 +952,7 @@ class Turns:
 
         # Phase 2: only the latest message of the burst reaches the model.
         async with self.locks[group_id]:
-            if self._msg_seq.get(group_id, 0) != my_seq:
+            if self._msg_seq.get(group_id, 0) != my_seq or self._forgotten(group_id, gen, caller):
                 logger.debug("[Agent] debounce drop (group=%s seq=%d latest=%d)",
                              group_id, my_seq, self._msg_seq.get(group_id, 0))
                 return False
@@ -928,8 +976,7 @@ class Turns:
                 # A "lol" in the window takes no turn and no gate call.
                 mode, why = "", "below the trigger count"
             if not mode:
-                decision_log.record(group_id, mode, False, why, ctrl_text,
-                                    sender=nickname)
+                self._decided(group_id, mode, False, why, ctrl_text, sender=nickname)
                 return False
             caller_override = None
             sender_name = nickname  # before a sticky call swaps in its caller
@@ -954,31 +1001,30 @@ class Turns:
             together = list(by_uid.values()) if len(by_uid) > 1 else []
 
             def note_together(why: str) -> None:
-                # The others who called see the same outcome in Activity.
+                # The others who called see the same outcome on the page.
                 for caller_nick, caller_uid, said in together:
                     if caller_uid != caller:
-                        decision_log.record(group_id, mode, False, why, said,
-                                            sender=caller_nick)
+                        self._decided(group_id, mode, False, why, said,
+                                      sender=caller_nick, seq=0)
 
             skip = pacing_skip(mode, first_appearance=never_replied,
                                sleep_hour=TextProcessing._is_sleep_hour())
             if skip == SLEEP_WINDOW:
                 logger.info("[Agent] PASS via sleep window (mode=%s, hour=%d, group=%s)",
                             mode, time.localtime().tm_hour, group_id)
-                decision_log.record(group_id, mode, False, skip, ctrl_text,
-                                    sender=sender_name)
+                self._decided(group_id, mode, False, skip, ctrl_text, sender=sender_name)
                 note_together(skip)
                 return False
             if skip:
                 logger.info("[Agent] PASS via spontaneous skip (mode=judge, group=%s)", group_id)
-                decision_log.record(group_id, mode, False, skip, ctrl_text,
-                                    sender=sender_name)
+                self._decided(group_id, mode, False, skip, ctrl_text, sender=sender_name)
                 note_together(skip)
                 return False
 
             # The reply reserves its place before the model is asked: what
             # arrives from here on is held behind it.
             gate = self._begin_turn(group_id)
+            gen = self._memory_gen(group_id)
 
         asked = mode in ("called", access.ADMIN_MODE)
         log_ctx = f"mode={mode}, group={group_id}"
@@ -1011,8 +1057,9 @@ class Turns:
                 final, _intent, auto_mem = await self._within_turn_budget(draft())
             except Exception as e:
                 logger.warning("[Agent] LLM call failed (mode=%s): %s", mode, e)
-                decision_log.record(group_id, mode, False, "model failed",
-                                    ctrl_text, sender=sender_name)
+                if self._forgotten(group_id, gen, user_id):
+                    return False
+                self._decided(group_id, mode, False, "model failed", ctrl_text, sender=sender_name)
                 note_together("model failed")
                 # Sent from a background task under the send lock, like a reply.
                 if mode in ("called", access.ADMIN_MODE) and self._excuse_begin(group_id):
@@ -1044,18 +1091,17 @@ class Turns:
                     self._spawn(_send_fallback())
                 return False
 
-            # A PASS commits nothing, neither core note nor auto-memory: both
-            # describe a reply that was never sent.
+            if self._forgotten(group_id, gen, user_id):
+                return False
+            # A PASS commits nothing: auto-memory describes a reply that was never sent.
             # Blocked is not a PASS: no follow-up reset.
             if final.verdict == BLOCKED:
-                decision_log.record(group_id, mode, False, "blocked", ctrl_text,
-                                    sender=sender_name)
+                self._decided(group_id, mode, False, "blocked", ctrl_text, sender=sender_name)
                 note_together("blocked")
                 return False
             if final.verdict == PASS:
                 logger.info("[Agent] PASS (mode=%s, group=%s)", mode, group_id)
-                decision_log.record(group_id, mode, False, "passed", ctrl_text,
-                                    sender=sender_name)
+                self._decided(group_id, mode, False, "passed", ctrl_text, sender=sender_name)
                 note_together("passed")
                 if mode == "followup":
                     self._followup_pass(group_id, user_id)
@@ -1064,28 +1110,34 @@ class Turns:
             if not at_uid and asked:
                 at_uid = user_id
             # Snapshot now: after the send the buffer has moved on.
-            eval_ctx = [f"{m['name']}: {m['text']}" for m in list(self.buffers[group_id])[-5:]]
+            reply_ctx = [f"{m['name']}: {m['text']}" for m in list(self.buffers[group_id])[-5:]]
 
             async with self.send_locks[group_id]:
                 send_result = await self._send_group(group_id, reply, at_uid)
             if not send_result.success and not send_result.partial:
                 logger.warning("[Agent] reply delivery failed (mode=%s, group=%s)",
                                mode, group_id)
-                decision_log.record(group_id, mode, False, "delivery failed",
-                                    ctrl_text, sender=sender_name)
+                self._decided(group_id, mode, False, "delivery failed", ctrl_text, sender=sender_name)
                 note_together("delivery failed")
                 return False
 
-            # A partial send is committed as delivered; core note, auto-memory
-            # and self-eval describe the whole answer and are withheld.
+            # A partial send is committed as delivered; auto-memory
+            # describes the whole answer and is withheld.
             committed = reply if send_result.success else send_result.delivered
+            if self._forgotten(group_id, gen):
+                committed = ""
             async with self.locks[group_id]:
                 self._spoke_in(group_id)
                 if committed:
                     self._append_buffer(group_id, self.persona_name, committed)
                     self._index_own(send_result.message_ids, committed)
-                if send_result.success:
-                    self._commit_core_memory(group_id, final.core_note)
+                # Here, before what was held comes in: the newest line is the reply.
+                kept = self._memory_gen(group_id) == gen
+                self._decided(group_id, mode, True, why, committed, answered=ctrl_text if kept else "",
+                              sender=sender_name if kept else "", seq=None if committed else 0)
+                if kept:
+                    note_together("answered together")
+                if send_result.success and kept:
                     if auto_mem:
                         self._save_auto_memory(group_id, auto_mem)
                     self._mark_used(group_id, committed)
@@ -1098,14 +1150,11 @@ class Turns:
             turn_callers.pop(group_id, None)
             self._end_turn(group_id, gate)
         logger.info("[Agent] reply (mode=%s, group=%s): %s", mode, group_id, reply[:60])
-        decision_log.record(group_id, mode, True, why, committed,
-                            answered=ctrl_text, sender=sender_name)
-        note_together("answered together")
 
         # Reactions are judged against what was actually delivered.
-        if self.react_learn_enabled and committed:
+        if self.react_learn_enabled and committed and kept:
             self.pending_reactions.record(
-                group_id, reply=committed, ctx_lines=eval_ctx, mode=mode,
+                group_id, reply=committed, ctx_lines=reply_ctx, mode=mode,
                 intent=_intent,
                 target_uid=self._reaction_recipient(group_id, mode, at_uid, user_id),
                 target_name=nickname, mids=send_result.message_ids,
@@ -1114,12 +1163,5 @@ class Turns:
 
         if self.on_reply and committed:
             await self.on_reply(group_id, committed)
-
-        # Self-eval only for a complete reply.
-        if self.eval_enabled and send_result.success:
-            self._spawn(self._evaluate_reply(
-                group_id, mode, text, reply, send_result.sticker_files,
-                _intent, eval_ctx,
-            ))
 
         return send_result.success

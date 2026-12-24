@@ -15,7 +15,7 @@ from typing import Callable, Optional
 
 from .storage import append_jsonl, atomic_write_text, read_validated_jsonl
 
-KINDS = ("note", "episode", "thread", "core")
+KINDS = ("note", "episode", "thread", "core", "self")
 REASONS = ("replaced", "merged", "ended", "evicted", "rolled_up", "rewritten",
            "forgotten_page", "unreadable")
 #: How long a removal stays restorable, by who removed it.

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Callable
+from typing import Awaitable, Callable
 
 from . import connections as conn
 from . import direct
@@ -25,9 +25,26 @@ NAMED_REFUSALS = {"token_rejected", "app_rejected", "bot_in_use", "message_conte
                   "need_verifycode", "verify_code_blocked", "binded_redirect", "token_missing",
                   "login_denied", "invalid_intents", "invalid_shard", "sharding_required",
                   "invalid_api_version", "sign_in_expired", "login_rejected", "login_unsupported",
-                  "token_short_lived", "sign_in_missing", "invite_declined",
+                  "token_short_lived", "sign_in_missing", "invite_declined", "permission_missing",
+                  "channel_refused", "room_encrypted",
                   # Still retried, with a cause the page names (direct.base.Status "retrying").
                   "unreachable", "access_denied", "session_paused"}
+
+
+# The field a refusal is about, where the code alone tells it.
+_ABOUT = {"homeserver_invalid": "matrix_homeserver", "owner_invalid": "matrix_owner", "login_rejected": "matrix_password",
+          "login_unsupported": "matrix_password", "nick_invalid": "irc_nick", "nick_in_use": "irc_nick",
+          "password_rejected": "irc_password", "sasl_required": "irc_password", "channel_not_found": "twitch_channels",
+          "not_zulip_site": "zulip_site", "not_a_bot": "zulip_email", "wrong_bot_type": "zulip_email"}
+_KEY_REFUSED = {"token_rejected", "app_rejected", "token_rights_missing", "token_short_lived"}   # the last secret
+
+
+def refused_field(spec: conn.Platform, error: str) -> str:
+    """The field the refusal `error` is about; "" where it is none, or not known."""
+    about = _ABOUT.get(error, "")
+    kind = "key" if error in _KEY_REFUSED else "url" if error == "insecure_address" else ""
+    named = [f.key for f in spec.fields if f.key == about or kind == ("key" if f.secret else f.kind)]
+    return named[-1] if named else "twitch_client_id" if error == "app_rejected" and spec.kind == "twitch" else ""
 
 
 # How long a direct platform may take to accept a new session.
@@ -59,6 +76,27 @@ def stored(home: Path) -> list[str]:
     return [p.kind for p in conn.PLATFORMS if p.kind in saved]
 
 
+def saved_values(home: Path, spec: conn.Platform) -> dict:
+    """What is saved for one platform, to set it up again: each secret by its name alone."""
+    saved = direct_base.load_credentials(home).get(spec.kind, {})
+    return {"values": {f.key: saved[f.key] for f in spec.fields if not f.secret and saved.get(f.key)},
+            "secrets": [f.key for f in spec.fields if f.secret and saved.get(f.key)]}
+
+
+def with_saved_secrets(home: Path, spec: conn.Platform, values: dict) -> dict:
+    """`values` with the saved secrets where none was typed; for the address
+    they were saved for, and for no other."""
+    saved = direct_base.load_credentials(home).get(spec.kind, {})
+    secret = {f.key for f in spec.fields if f.secret}
+    if (not isinstance(values, dict) or any(values.get(key) for key in secret)
+            or any(conn.clean_field(f, values.get(f.key)) != saved.get(f.key)
+                   for f in spec.fields if f.kind in ("url", "port") or f.key == "irc_server")):
+        return values
+    # null takes one away, as in the settings.
+    return {**{key: saved[key] for key in secret if saved.get(key) and values.get(key, "") is not None},
+            **{key: value for key, value in values.items() if key not in secret}}
+
+
 def check(home: Path, spec: conn.Platform, values: dict, *, session: bool = False,
           window: float = DIRECT_WINDOW) -> dict:
     """Ask the platform whether it accepts `values`; nothing is saved here.
@@ -83,6 +121,9 @@ def check(home: Path, spec: conn.Platform, values: dict, *, session: bool = Fals
     try:
         kept = asyncio.run(ask())
     except direct_base.Refused as exc:
+        saved = direct_base.load_credentials(home).get(spec.kind, {})
+        if str(exc) == "nick_in_use" and all(saved.get(k) == values.get(k) for k in ("irc_server", "irc_nick")):
+            return dict(values)     # its own connection, open until the change is saved; the next one is checked
         raise RuntimeError(str(exc) if str(exc) in NAMED_REFUSALS else "platform_rejected") from None
     except UnicodeEncodeError:
         # Pasted with other words around it: no header can carry it.
@@ -123,14 +164,16 @@ async def _session(platform, state: dict, window: float) -> None:
     except asyncio.TimeoutError:
         pass            # still connecting: kept, as the page keeps it
     finally:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        while not task.done():      # before Python 3.12 a wait_for that has just ended swallows a cancel
+            task.cancel()
+            await asyncio.wait({task}, timeout=1)
 
 
-def sign_in(spec: conn.Platform, values: dict, show: Callable[[str], None],
-            should_stop: Callable[[], bool] = lambda: False) -> dict:
-    """Run a platform's QR or link login, handing what it shows to `show`;
-    the values to store."""
+def sign_in(spec: conn.Platform, values: dict, show: Callable[[str, float], None],
+            should_stop: Callable[[], bool] = lambda: False,
+            ask: Callable[[bool], Awaitable[str]] | None = None) -> dict:
+    """Run a platform's QR or link login, handing what it shows to `show` and
+    asking `ask` for digits shown on the phone; the values to store."""
     import httpx
 
     flow = direct.sign_in_for(spec.kind)
@@ -138,22 +181,26 @@ def sign_in(spec: conn.Platform, values: dict, show: Callable[[str], None],
         raise RuntimeError("platform_rejected")
     scan, failed = flow
 
-    def shown(content: str) -> None:
+    def shown(content: str, lasts: float) -> None:
         # A screen that cannot draw the code is not a network failure.
         try:
-            show(content)
+            show(content, lasts)
         except Exception as exc:
             raise _NotShown() from exc
 
     async def login() -> dict:
         async with httpx.AsyncClient() as client:
-            task = asyncio.create_task(scan(client, shown, values))
-            while not task.done():
-                if should_stop():
-                    task.cancel()
-                    raise RuntimeError("cancelled")
-                await asyncio.sleep(0.3)
-            return task.result()
+            task = asyncio.create_task(scan(client, shown, values, ask))
+            try:
+                while not task.done():
+                    if should_stop():
+                        task.cancel()
+                        raise RuntimeError("cancelled")
+                    await asyncio.sleep(0.3)
+                return task.result()
+            finally:
+                if task.done() and not task.cancelled():
+                    task.exception()    # read, or asyncio prints a Ctrl+C at a prompt as a fault
     try:
         return asyncio.run(login())
     except _NotShown:
@@ -185,6 +232,24 @@ def astrbot_disconnect(home: Path, spec: conn.Platform) -> None:
     conn.remove_entry(data, spec.kind)
     connect_plugin(home)
     sw.write_astrbot_config(data, conn.scope(sw.read_astrbot_config(data), spec.kind, allow=False))
+
+
+def astrbot_entry(home: Path, spec: conn.Platform) -> tuple[dict, dict] | None:
+    """What `astrbot_put_back` needs to undo the next change to this platform."""
+    from . import setup_wizard as sw
+
+    data = AstrBotInstallation(home).root / "data"
+    item = conn.saved_entry(data, spec.kind)
+    return (item, sw.read_astrbot_config(data)) if item else None
+
+
+def astrbot_put_back(home: Path, before: tuple[dict, dict]) -> None:
+    from . import setup_wizard as sw
+
+    data = AstrBotInstallation(home).root / "data"
+    conn.save_entry(data, before[0])
+    sw.write_astrbot_config(data, before[1])
+    connect_plugin(home)
 
 
 def release_from_astrbot(home: Path, spec: conn.Platform) -> bool:

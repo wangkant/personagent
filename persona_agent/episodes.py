@@ -15,6 +15,8 @@ from .storage import num as _num
 
 THREAD_MAX_CHARS = 400
 EPISODE_MAX_CHARS = 240
+#: How long a person's own wording may be, by kind of memory.
+WORDING_MAX = {"note": 200, "self": 200, "episode": EPISODE_MAX_CHARS, "thread": THREAD_MAX_CHARS, "core": 400}
 
 
 class EpisodeStore:

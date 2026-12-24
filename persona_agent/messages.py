@@ -7,6 +7,7 @@ import re
 import time
 from typing import Optional
 
+from . import channels
 from . import recent as recent_mod
 from .addressing import mentions_name
 from .connector import (CONNECTOR_BOT_ID, current_sink)
@@ -21,6 +22,9 @@ logger = logging.getLogger("agent")
 
 #: How much of a quoted message the model reads.
 QUOTE_CHARS = 200
+#: What somebody says after a pause this long is a line of its own: a line has
+#: one time, and a longer one is no news on the page.
+_LINE_PAUSE_S = 120.0
 
 
 def message_time(payload: dict) -> Optional[float]:
@@ -74,6 +78,8 @@ class MessageParsing:
                     parts.append("")  # this segment's descriptors, below
                     msg_urls.extend(urls)
             elif t == "at":
+                if d.get("implied"):
+                    continue
                 qq = _clean_prompt_source(d.get("qq", ""))
                 at_slots.add(len(parts))
                 if qq == self._self_mention_id():
@@ -243,31 +249,39 @@ class MessageParsing:
         return seqs[conv]
 
     def _append_buffer(self, group_id: str, name: str, text: str, user_id: str = "",
-                       at: Optional[float] = None) -> None:
+                       at: Optional[float] = None, mid: str = "") -> None:
         """One line of a room: `at` is when it was said (the platform's time),
-        else now. A line pushed out unconsolidated waits in the spill."""
+        else now; `mid` tells the message when it is handed over again after a
+        restart cut its turn off. A line pushed out unconsolidated waits in the spill."""
         wake = getattr(self, "_wake", None)
         if wake is not None:
             wake(group_id)
         buf = self.buffers[group_id]
         now = time.time()
         at = now if at is None else min(float(at), now)
+        if user_id and not channels.is_dm(group_id):
+            self._met(group_id, user_id, name, at)
+        if mid and any(mid in row.get("mids", ()) for row in buf):
+            return
         folded = getattr(self, "folded_upto", {}).get(group_id, 0)
         # Merge on name and user_id: nicknames collide. A consolidated line
         # takes no more words, or they would never be read.
         if (buf and buf[-1].get("name") == name
                 and buf[-1].get("user_id", "") == user_id
                 and len(buf[-1].get("text", "")) < 300
+                and at - (buf[-1].get("t1") or buf[-1].get("t") or 0.0) < _LINE_PAUSE_S
                 and int(buf[-1].get("seq") or 0) > folded):
             buf[-1]["text"] = buf[-1]["text"] + " " + text
             buf[-1]["t1"] = at
+            if mid:
+                buf[-1]["mids"] = [*buf[-1].get("mids", ()), mid]
         else:
             if buf.maxlen is not None and len(buf) >= buf.maxlen:
                 oldest = buf[0]
                 if int(oldest.get("seq") or 0) > folded:
                     self._spill_rows(group_id, [oldest])
             buf.append({"name": name, "text": text, "user_id": user_id,
-                        "t": at, "seq": self._next_seq(group_id)})
+                        "t": at, "seq": self._next_seq(group_id), **({"mids": [mid]} if mid else {})})
         dirty = getattr(self, "_recent_dirty", None)
         if isinstance(dirty, set):
             dirty.add(group_id)

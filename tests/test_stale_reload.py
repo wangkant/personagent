@@ -53,8 +53,6 @@ def test_a_pool_is_reread_only_when_a_file_changes(tmp: Path) -> None:
     check("examples: a changed file is read once more, its rows tagged",
           len(reads) == 2 and len(a._examples_cache) == 2
           and all("_rt" in r for r in a._examples_cache), repr(reads))
-    check("examples: the replies already pooled are remembered",
-          a._auto_examples_seen == {"sup"}, repr(a._auto_examples_seen))
 
     a._examples_mtime = 0.0
     a._reload_examples_if_stale()
@@ -89,7 +87,6 @@ def test_an_examples_read_error_keeps_the_pool_and_tries_again(
     said = [r.getMessage() for r in caplog.records]
     check("examples: a read error keeps the pool and its stamp, with a warning",
           {r["reply"] for r in a._examples_cache} == {"sup", "  "}
-          and a._auto_examples_seen == {"sup"}
           and a._examples_mtime == stamp
           and len(said) == 1 and "examples.jsonl reload failed" in said[0],
           repr(said))
@@ -97,7 +94,6 @@ def test_an_examples_read_error_keeps_the_pool_and_tries_again(
     a._reload_examples_if_stale()
     check("examples: and the next turn tries again",
           {r["reply"] for r in a._examples_cache} == {"sup", "hello"}
-          and a._auto_examples_seen == {"sup", "hello"}
           and a._examples_mtime != stamp)
 
 
@@ -238,31 +234,30 @@ def test_the_owner_profile_is_parsed_once_per_change(
 
     monkeypatch.setattr(prompt_mod.json, "loads", counting)
 
-    block = a._admin_sticker_pattern_block()
-    check("profile: without the file, the moderate default",
-          "haven't analyzed Kay's chat style yet" in block and not parses, block)
+    block = a._sticker_habit()
+    check("profile: without the file, no rate",
+          block == "" and not parses, block)
 
     profile.write_text(json.dumps(
         {"total_msgs": 100, "msgs_with_image": 25, "sticker_only_msgs": 5}),
         encoding="utf-8")
-    blocks = {a._admin_sticker_pattern_block() for _ in range(3)}
+    blocks = {a._sticker_habit() for _ in range(3)}
     block = blocks.pop()
     check("profile: the measured rate, parsed once for three prompts",
           not blocks and len(parses) == 1
-          and "1 sticker every 4 messages (25%)" in block
-          and "20% are sticker-only" in block and "Kay's actual style" in block,
+          and "Kay sends one about every 4 messages" in block,
           repr((len(parses), block)))
 
     profile.write_text(json.dumps(
         {"total_msgs": 1000, "msgs_with_image": 100, "sticker_only_msgs": 50}),
         encoding="utf-8")
-    block = a._admin_sticker_pattern_block()
+    block = a._sticker_habit()
     check("profile: a rewritten file is parsed again",
-          len(parses) == 2 and "1 sticker every 10 messages (10%)" in block, block)
+          len(parses) == 2 and "every 10 messages" in block, block)
 
     profile.write_text(json.dumps({"total_msgs": 5}), encoding="utf-8")
     check("profile: too few messages to measure says nothing",
-          a._admin_sticker_pattern_block() == "" and len(parses) == 3)
+          a._sticker_habit() == "" and len(parses) == 3)
 
     other = tmp / "elsewhere" / "owner_profile.json"
     other.parent.mkdir()
@@ -271,18 +266,18 @@ def test_the_owner_profile_is_parsed_once_per_change(
         encoding="utf-8")
     a.owner_profile_file = other
     check("profile: a repointed path is not answered from the old file",
-          "1 sticker every 2 messages (50%)" in a._admin_sticker_pattern_block())
+          "every 2 messages" in a._sticker_habit())
     a.owner_profile_file = profile
 
     profile.unlink()
     check("profile: a removed file is the default again",
-          "haven't analyzed" in a._admin_sticker_pattern_block())
+          a._sticker_habit() == "")
 
 
 def test_a_damaged_owner_profile_gives_the_default_and_one_warning(
         tmp: Path, caplog) -> None:
     """A hand-edited or cut-off profile must not fail every reply: the prompt
-    falls back to the moderate default, and the log says so once per file
+    names no rate, and the log says so once per file
     version, not on every build."""
     a = isolated_agent(tmp)
     a.admin_name = "Kay"
@@ -291,7 +286,7 @@ def test_a_damaged_owner_profile_gives_the_default_and_one_warning(
                        "sticker_only_msgs": 5})
     profile.write_text(good, encoding="utf-8")
     check("damaged profile: starts from a good one",
-          "every 4 messages" in a._admin_sticker_pattern_block())
+          "every 4 messages" in a._sticker_habit())
 
     for label, text in (("cut off", '{"total_msgs": 1'),
                         ("empty", ""),
@@ -300,18 +295,18 @@ def test_a_damaged_owner_profile_gives_the_default_and_one_warning(
         profile.write_text(text, encoding="utf-8")
         caplog.clear()
         with caplog.at_level(logging.WARNING, logger="agent"):
-            blocks = [a._admin_sticker_pattern_block() for _ in range(3)]
+            blocks = [a._sticker_habit() for _ in range(3)]
             group = a._build_group_prompt("g1", "called", "hi")
         warnings = [r for r in caplog.records if "owner_profile" in r.getMessage()]
-        check(f"damaged profile, {label}: the moderate default every time",
-              all("moderate frequency" in b for b in blocks), repr(blocks))
+        check(f"damaged profile, {label}: no rate every time",
+              blocks == ["", "", ""], repr(blocks))
         check(f"damaged profile, {label}: a group prompt is still built",
               isinstance(group.system, str), repr(group))
         check(f"damaged profile, {label}: exactly one warning",
               len(warnings) == 1, repr([r.getMessage() for r in warnings]))
     profile.write_text(good, encoding="utf-8")
     check("damaged profile: a repaired file is read again",
-          "every 4 messages" in a._admin_sticker_pattern_block())
+          "every 4 messages" in a._sticker_habit())
 
 
 # ---------------------------------------------------------------------------

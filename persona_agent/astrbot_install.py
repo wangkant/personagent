@@ -152,16 +152,34 @@ def install_astrbot(home: Path, *, run: Optional[Callable[..., object]] = None,
     return data
 
 
+# Only the character talks here: AstrBot's own model stays off, and AstrBot does
+# not hold a chat back after 30 messages in a minute. The dashboard stays on
+# loopback should it be turned back on.
+_MANAGED = {
+    "dashboard": {"enable": False, "host": "127.0.0.1"},
+    "provider_settings": {"enable": False},
+    "platform_settings": {"rate_limit": {"count": 0}},
+}
+
+
+def _merge(cfg: dict, wanted: dict) -> None:
+    for key, value in wanted.items():
+        if isinstance(value, dict):
+            _merge(cfg.setdefault(key, {}), value)
+        else:
+            cfg[key] = value
+
+
 def hide_dashboard(data: Path) -> dict:
-    """Turn the managed AstrBot's dashboard off and keep it on loopback should
-    it ever be turned back on. Returns the main config as written."""
+    """Set the managed AstrBot up to carry the character's chats and nothing
+    else. Returns the main config as written."""
     from .storage import atomic_write_text
 
     path = data / "cmd_config.json"
-    cfg = json.loads(path.read_text(encoding="utf-8-sig"))  # AstrBot writes a BOM
-    dashboard = cfg.setdefault("dashboard", {})
-    if dashboard.get("enable") is not False or dashboard.get("host") != "127.0.0.1":
-        dashboard.update({"enable": False, "host": "127.0.0.1"})
+    before = path.read_text(encoding="utf-8-sig")  # AstrBot writes a BOM
+    cfg = json.loads(before)
+    _merge(cfg, _MANAGED)
+    if cfg != json.loads(before):
         atomic_write_text(path, json.dumps(cfg, ensure_ascii=False, indent=4) + "\n")
     # Installs before 1.1 printed a dashboard password on their first start.
     (data.parent / ".initial-dashboard-login").unlink(missing_ok=True)

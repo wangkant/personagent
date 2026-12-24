@@ -3,8 +3,8 @@
 ROOT is the deployment folder (home.find_home(): AGENT_HOME, a checkout, or
 ~/personagent), never the package directory. It holds .env, persona.txt and
 stickers; mutable state goes under ``runtime_dir()``. Read-only seed data comes from
-``seed_file()``: ``<ROOT>/data/...`` when present (a user's override, and how
-a checkout reads its tracked data), else the copy shipped in the package.
+``resolve_seed_lang_file()``: ``<ROOT>/data/...`` when present (a user's override, and
+how a checkout reads its tracked data), else the copy shipped in the package.
 """
 from __future__ import annotations
 
@@ -17,14 +17,6 @@ from pathlib import Path
 from .home import find_home, resource
 
 ROOT = find_home()
-
-
-def seed_file(*parts: str) -> Path:
-    """A read-only file under data/: the home's own copy first, else the shipped one."""
-    own = ROOT.joinpath("data", *parts)
-    if own.exists():
-        return own
-    return resource("data", *parts)
 
 
 def resolve_seed_lang_file(stem: str, ext: str, lang: str, root: Path | None = None) -> Path:

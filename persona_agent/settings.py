@@ -10,9 +10,8 @@
   (``LLM_API_KEY``, ``PERSONA_NAME``, ``ADMIN_IDS``, ...). This is the bot
   process.
 
-Both share the defaults ``.env.example`` documents, and every read goes
-through :mod:`persona_agent.config_env`: a bad value means the default and a
-warning.
+Both share the same defaults, and every read goes through
+:mod:`persona_agent.config_env`: a bad value means the default and a warning.
 """
 from __future__ import annotations
 
@@ -25,9 +24,6 @@ from .config_env import (DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL, env_bool,
                          env_float, env_int, env_str, vision_endpoint_from_env)
 
 logger = logging.getLogger("agent")
-
-#: The shortest EVOLVE_INTERVAL_HOURS the loop runs at; 0 runs it back to back.
-MIN_EVOLVE_INTERVAL_HOURS = 0.1
 
 _warned_langs: set[str] = set()
 
@@ -57,6 +53,10 @@ def normalize_lang(value: object) -> str:
 def content_lang(value: object) -> str:
     """The language of the prompts, bundled data and ledgers AGENT_LANG reads."""
     return langs.content(normalize_lang(value))
+
+
+def _only_me(env) -> bool:
+    return env_str("PROACTIVE_ENABLED", "", strip=True, env=env).lower() == "me"
 
 
 @dataclass
@@ -181,11 +181,6 @@ class AgentSettings:
     connector_outbox_enabled: bool = _env(
         lambda env: env_bool("CONNECTOR_OUTBOX_ENABLED", True, env=env))
 
-    # ---- self-evaluation --------------------------------------------------
-    eval_enabled: bool = False
-    eval_model: str = ""
-    eval_file: str = "eval.jsonl"
-
     # ---- vision, search, stickers -----------------------------------------
     vision_model: str = ""
     vision_api_key: str = ""
@@ -215,12 +210,12 @@ class AgentSettings:
     llm_rate_limit_cooldown_s: int = 20
 
     # ---- the proactive loop -----------------------------------------------
-    #: Occasionally speak first. Off by default and heavily gated: chats seen
-    #: before, outside sleep hours, after a quiet stretch, with cooldowns, a
-    #: low per-tick probability and a model told to PASS. DMs go to the admin
-    #: and the DM allowlist only.
+    #: Occasionally speak first: "me" only in the admin's private chats and on
+    #: the page, true in every approved chat. Off by default; the shipped .env
+    #: of a new home says "me".
     proactive_enabled: bool = _env(
-        lambda env: env_bool("PROACTIVE_ENABLED", False, env=env))
+        lambda env: _only_me(env) or env_bool("PROACTIVE_ENABLED", False, env=env))
+    proactive_only_me: bool = _env(lambda env: _only_me(env))
     proactive_interval_s: int = _env(  # tick: 25 min
         lambda env: env_int("PROACTIVE_INTERVAL_S", 1500, minimum=1, env=env))
     proactive_min_silence_s: int = _env(  # group quiet >= 45 min
@@ -244,22 +239,6 @@ class AgentSettings:
     proactive_platforms: tuple[str, ...] = _env(
         lambda env: access.split_ids(
             env_str("PROACTIVE_PLATFORMS", "", strip=True, env=env)))
-
-    # ---- the self-evolution loop ------------------------------------------
-    #: Opt-in loop turning low-score eval entries into BAD/OK candidates, which
-    #: still need corroborating evidence or a human promotion.
-    evolve_auto_enabled: bool = _env(
-        lambda env: env_bool("EVOLVE_AUTO_ENABLED", False, env=env))
-    evolve_interval_hours: float = _env(
-        lambda env: env_float("EVOLVE_INTERVAL_HOURS", 6.0, minimum=0.0, env=env))
-    #: 3, not 2: on the evaluator's scale (learning.py) 3 is "drifting into
-    #: assistant register", the failure the loop exists to correct.
-    evolve_threshold: int = _env(
-        lambda env: env_int("EVOLVE_THRESHOLD", 3, env=env))
-    evolve_batch: int = _env(  # diagnoses per tick
-        lambda env: env_int("EVOLVE_BATCH", 5, minimum=1, env=env))
-    evolve_model: str = _env(
-        lambda env: env_str("EVOLVE_MODEL", "", strip=True, env=env))
 
     # ---- reaction learning ------------------------------------------------
     #: The primary learning signal: a sent reply waits (bounded, TTL) for a
@@ -286,7 +265,7 @@ class AgentSettings:
                               env=env))
 
     # ---- retrieval --------------------------------------------------------
-    #: Caps on the promoted-candidate views (0 = none); the ``data/`` seeds are
+    #: Caps on the promoted-candidate views (0 = none); the ``data/`` files are
     #: not counted. Unbounded, every reply scans longer and older entries dilute.
     promote_max_examples: int = _env(
         lambda env: env_int("PROMOTE_MAX_EXAMPLES", 500, minimum=0, env=env))
@@ -327,19 +306,11 @@ class AgentSettings:
         if not self.agent_lang:
             self.agent_lang = self.lang or env_str("AGENT_LANG", "")
         self.agent_lang = normalize_lang(self.agent_lang)
-        if self.evolve_interval_hours < MIN_EVOLVE_INTERVAL_HOURS:
-            logger.warning(
-                "EVOLVE_INTERVAL_HOURS=%s would run the evolve loop back to "
-                "back; using %s", self.evolve_interval_hours,
-                MIN_EVOLVE_INTERVAL_HOURS)
-            self.evolve_interval_hours = MIN_EVOLVE_INTERVAL_HOURS
         # Empty-model fallbacks, in dependency order: a blank model name 400s.
         self.llm_fallback_model = self.llm_fallback_model or self.model
         self.llm_judge_model = (
             self.llm_judge_model or self.llm_fallback_model or self.model)
         self.llm_dm_model = self.llm_dm_model or self.model
-        self.eval_model = self.eval_model or self.llm_fallback_model or self.model
-        self.evolve_model = self.evolve_model or self.eval_model
         self.react_model = self.react_model or self.llm_judge_model
         self.promote_judge_model = self.promote_judge_model or self.react_model
         # Canonical ids: "qq:1" and a native "aiocqhttp:1" both read as "1".
@@ -366,11 +337,6 @@ class AgentSettings:
         return access.parse_ids(
             self.access_dm_users,
             native_platforms=self.connector_qq_platforms)
-
-    @property
-    def evolve_interval(self) -> int:
-        """``EVOLVE_INTERVAL_HOURS`` as the seconds the loop actually sleeps."""
-        return int(self.evolve_interval_hours * 3600)
 
     @classmethod
     def from_env(cls, env=None, **overrides) -> "AgentSettings":
@@ -447,10 +413,6 @@ class AgentSettings:
             llm_rate_limit_cooldown_s=env_int(
                 "LLM_RATE_LIMIT_COOLDOWN_S", declared["llm_rate_limit_cooldown_s"],
                 minimum=1, maximum=86_400, env=env),
-            eval_enabled=env_bool(
-                "EVAL_ENABLED", declared["eval_enabled"], env=env),
-            eval_model=_str("EVAL_MODEL"),
-            eval_file=_str("EVAL_FILE", declared["eval_file"]),
             vision_model=_str("VISION_MODEL"),
             vision_api_key=vision_key,
             vision_base_url=vision_base,

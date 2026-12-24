@@ -98,6 +98,21 @@ def _no_update_check(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_character_behind_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A page under test starts no character of its own once a key is saved."""
+    from persona_agent import welcome
+    from persona_agent.panels.settings import Settings
+
+    monkeypatch.setattr(Settings, "_begin", lambda self: None)
+    real = welcome.keep_running
+
+    async def keep_running(workspace):
+        if not isinstance(workspace, welcome.Workspace):
+            await real(workspace)
+    monkeypatch.setattr(welcome, "keep_running", keep_running)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_coding_agents(tmp_path_factory: pytest.TempPathFactory,
                            monkeypatch: pytest.MonkeyPatch) -> None:
     """No test reads or writes the developer's own Claude Code, Codex or DSH settings."""

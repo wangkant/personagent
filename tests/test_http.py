@@ -383,8 +383,8 @@ def test_connector_envelope_rejects_replay_and_stale_requests() -> None:
               repr((first_full, second_full)))
 
 
-def test_every_setting_the_code_reads_is_in_the_template() -> None:
-    """`.env.example` must list every key the code reads, or preflight reports
+def test_every_setting_the_code_reads_is_known_to_preflight() -> None:
+    """`preflight.SETTINGS` must list every key the code reads, or preflight reports
     a real setting as a typo.
 
     Scanned rather than listed, so the two cannot drift: `os.getenv`,
@@ -432,20 +432,14 @@ def test_every_setting_the_code_reads_is_in_the_template() -> None:
     check("template scan found the settings at all", len(read) > 20, str(len(read)))
     # access.identity_from_env reads its names in a loop, out of reach of the
     # scan; they are settings all the same.
-    from persona_agent import access
+    from persona_agent import access, preflight
     for name in access.IDENTITY_SETTINGS:
         read.setdefault(name, "access.py")
 
-    template = (root / ".env.example").read_text(encoding="utf-8")
-    documented = {
-        line.split("=", 1)[0].strip()
-        for line in template.splitlines()
-        if "=" in line and not line.lstrip().startswith("#")
-    }
     missing = sorted(
         f"{key} ({where})" for key, where in read.items()
-        if key not in documented)
-    check("every setting the code reads is documented in .env.example",
+        if key not in preflight.SETTINGS)
+    check("every setting the code reads is known to preflight",
           not missing,
           "; ".join(missing))
 
@@ -468,11 +462,10 @@ def test_preflight_reports_the_right_deployments(monkeypatch) -> None:
           not levels(env={"LLM_API_KEY": "sk-x"}))
     check("preflight: settings the offline tools read are not typos",
           not levels(env={"LLM_API_KEY": "sk-x", "BENCH_JUDGE_MODEL": "b"}))
-    check("preflight: settings of removed tools warn, never refuse",
+    check("preflight: settings of removed tools are named, never refused",
           levels(env={"LLM_API_KEY": "sk-x", "REVIEWER_MODEL": "r",
                       "ANTHROPIC_API_KEY": "y", "BENCH_EVAL_DELAY_S": "1"})
-          == {("WARN", "REVIEWER_MODEL"), ("WARN", "ANTHROPIC_API_KEY"),
-              ("WARN", "BENCH_EVAL_DELAY_S")})
+          == {("INFO", "ANTHROPIC_API_KEY, BENCH_EVAL_DELAY_S, REVIEWER_MODEL")})
     check("dropped: an empty line an earlier template wrote is not worth a warning",
           levels(env={"LLM_API_KEY": "sk-x", "REVIEWER_MODEL": "", "ANTHROPIC_API_KEY": "",
                       "ANTHROPIC_BASE_URL": "", "BENCH_EVAL_DELAY_S": ""}) == set())
@@ -514,19 +507,11 @@ def test_preflight_reports_the_right_deployments(monkeypatch) -> None:
         home = Path(d)
         (home / ".env").write_text("LLM_API_KEY=x\nPERSONA_NAME=Mira\n",
                                    encoding="utf-8")
-        # A home with its own `.env` and no template, as `personagent init`
-        # and the multi-persona layout make: checked against the shipped one.
         found = levels(root=home)
-        check("preflight: a home without a template is checked against the shipped one",
-              not found, repr(found))
+        check("preflight: a home's own .env is read", not found, repr(found))
         (home / ".env").write_text("LLM_API_KEY=x\nPERSONA_NAM=Mira\n", encoding="utf-8")
         check("preflight: ...which still names a misspelling",
               ("ERROR", "PERSONA_NAM") in levels(root=home), repr(levels(root=home)))
-        with monkeypatch.context() as m:
-            m.setattr(preflight, "resource", lambda *parts: home / "missing")
-            found = levels(root=home)
-        check("preflight: with no template anywhere it warns once, it does not accuse",
-              found == {("WARN", ".env.example")}, repr(found))
 
         # A .env exactly as a fresh template copy, key and name filled in:
         # nothing to report, whatever platform it will serve.
@@ -541,17 +526,10 @@ def test_preflight_reports_the_right_deployments(monkeypatch) -> None:
         # A BOM on `.env`: whether dotenv keeps it differs by platform, so only
         # assert the deployment is never silently broken: the key arrives, or
         # the BOM is named.
-        (home / ".env.example").write_text("LLM_API_KEY=\n",
-                                           encoding="utf-8")
         (home / ".env").write_bytes(b"\xef\xbb\xbfLLM_API_KEY=x\n")
         with_bom = levels(root=home)
         check("preflight: a BOM on .env is either harmless or named as one",
               not with_bom or ("ERROR", ".env") in with_bom, repr(with_bom))
-        # ...while a BOM on the TEMPLATE must not accuse a real key.
-        (home / ".env.example").write_bytes(b"\xef\xbb\xbfLLM_API_KEY=\n")
-        (home / ".env").write_text("LLM_API_KEY=x\n", encoding="utf-8")
-        check("preflight: a BOM on the template accuses nobody",
-              not levels(root=home), repr(levels(root=home)))
 
 
 def test_preflight_names_what_a_retired_setting_became(
@@ -579,17 +557,10 @@ def test_preflight_names_what_a_retired_setting_became(
           sorted((f.level, f.key) for f in every)
           == sorted(("WARN", old) for old in preflight.RENAMED), repr(every))
 
-    template = (Path(__file__).resolve().parents[1] / ".env.example").read_text(
-        encoding="utf-8")
-    keys = {line.split("=", 1)[0].strip() for line in template.splitlines()
-            if "=" in line and not line.lstrip().startswith("#")}
-    check("retired: every new name is a setting the template lists",
-          set(preflight.RENAMED.values()) <= keys,
-          repr(set(preflight.RENAMED.values()) - keys))
-    check("retired: no old name is still in the template",
-          not keys & preflight.RENAMED.keys(), repr(keys & preflight.RENAMED.keys()))
+    check("retired: every new name is a setting, and no old one is",
+          set(preflight.RENAMED.values()) <= preflight.SETTINGS
+          and not preflight.SETTINGS & (preflight.RENAMED.keys() | preflight.DROPPED))
 
-    (tmp_path / ".env.example").write_text(template, encoding="utf-8")
     (tmp_path / ".env").write_text("LLM_API_KEY=x\nBOT_NAME=Mira\n",
                                    encoding="utf-8")
     monkeypatch.setenv("REACT_TTL_SEC", "60")
@@ -720,8 +691,7 @@ def test_preflight_names_a_language_or_time_zone_it_cannot_use() -> None:
 
 
 def test_the_health_probes_follow_the_fallback_to_its_endpoint(monkeypatch) -> None:
-    """The tools and eval probes ask the endpoint the agent sends that model
-    to, or they report an outage that is not happening."""
+    """The probes ask the endpoint the agent sends that model to, or they report an outage that is not happening."""
     from persona_agent import health
 
     posted: list = []
@@ -736,26 +706,23 @@ def test_the_health_probes_follow_the_fallback_to_its_endpoint(monkeypatch) -> N
         monkeypatch.delenv(name, raising=False)
     for name, value in (("LLM_API_KEY", "sk-primary"), ("LLM_MODEL", "main"),
                         ("LLM_BASE_URL", "https://primary.example"),
-                        ("LLM_FALLBACK_MODEL", "cheap"), ("EVAL_MODEL", "cheap")):
+                        ("LLM_FALLBACK_MODEL", "cheap")):
         monkeypatch.setenv(name, value)
 
-    monkeypatch.setenv("EVAL_ENABLED", "true")
     monkeypatch.delenv("LLM_JUDGE_MODEL", raising=False)
     health.check_search_decision()
-    health.check_eval()
     primary = ("https://primary.example/v1/chat/completions", "Bearer sk-primary", "cheap")
     check("health: unset, the fallback is probed on the primary's endpoint",
-          posted == [primary, primary], repr(posted))
+          posted == [primary], repr(posted))
 
     monkeypatch.setenv("LLM_FALLBACK_BASE_URL", "https://fallback.example/v1")
     monkeypatch.setenv("LLM_FALLBACK_API_KEY", "sk-fallback")
     posted.clear()
     health.check_search_decision()
-    health.check_eval()
     fallback = ("https://fallback.example/v1/chat/completions", "Bearer sk-fallback",
                 "cheap")
-    check("health: set, both probes follow the fallback model to its endpoint",
-          posted == [fallback, fallback], repr(posted))
+    check("health: set, the probe follows the fallback model to its endpoint",
+          posted == [fallback], repr(posted))
 
     # LLM_DM_MODEL is routed by name like every other: the fallback's name
     # sends DMs to the fallback's endpoint, so that is where it is probed.
@@ -774,8 +741,8 @@ def test_the_health_probes_follow_the_fallback_to_its_endpoint(monkeypatch) -> N
 
 def _model_env(monkeypatch, **env) -> None:
     for name in ("LLM_FALLBACK_BASE_URL", "LLM_FALLBACK_API_KEY", "LLM_DM_MODEL",
-                 "LLM_JUDGE_MODEL", "LLM_FALLBACK_MODEL", "REACT_MODEL", "EVAL_MODEL",
-                 "EVAL_ENABLED", "REACT_LEARN_ENABLED", "VISION_API_KEY", "VISION_BASE_URL"):
+                 "LLM_JUDGE_MODEL", "LLM_FALLBACK_MODEL", "REACT_MODEL",
+                 "REACT_LEARN_ENABLED", "VISION_API_KEY", "VISION_BASE_URL"):
         monkeypatch.delenv(name, raising=False)
     for name, value in {"LLM_API_KEY": "sk-primary", "LLM_MODEL": "main",
                         "LLM_BASE_URL": "https://primary.example", **env}.items():
@@ -798,7 +765,7 @@ def test_each_model_row_probes_the_model_the_agent_sends_that_work_to(monkeypatc
 
     monkeypatch.setattr(health, "_post_json", fake_post)
     _model_env(monkeypatch, LLM_FALLBACK_MODEL="cheap", LLM_JUDGE_MODEL="judge",
-               REACT_MODEL="react", EVAL_ENABLED="true")
+               REACT_MODEL="react")
     names = {name: fn for name, fn, _critical in health.CHECKS}
     critical = {name: c for name, _fn, c in health.CHECKS}
     check("health: the rows are named for the work", {
@@ -807,13 +774,13 @@ def test_each_model_row_probes_the_model_the_agent_sends_that_work_to(monkeypatc
           critical["Group replies"] and not critical["Web search decision"]
           and not critical["Reaction judge"])
     probed = {}
-    for name in ("Group replies", "Web search decision", "Reaction judge", "Eval"):
+    for name in ("Group replies", "Web search decision", "Reaction judge"):
         sent.clear()
         ok, detail = names[name]()
         probed[name] = (ok, [p["model"] for p in sent])
     check("health: each name is probed where the agent sends it", probed == {
         "Group replies": (True, ["main"]), "Web search decision": (True, ["judge"]),
-        "Reaction judge": (True, ["react"]), "Eval": (True, ["cheap"])}, repr(probed))
+        "Reaction judge": (True, ["react"])}, repr(probed))
     sent.clear()
     names["Web search decision"]()
     check("health: the search probe forces the search tool",
@@ -837,8 +804,6 @@ def test_each_model_row_probes_the_model_the_agent_sends_that_work_to(monkeypatc
     sent.clear()
     check("health: learning from reactions off probes nothing",
           health.check_reaction_judge()[0] is None and not sent)
-    monkeypatch.setenv("EVAL_ENABLED", "false")
-    check("health: self-review off probes nothing", health.check_eval()[0] is None and not sent)
 
 
 def test_a_misnamed_reaction_model_turns_its_row_red(monkeypatch) -> None:

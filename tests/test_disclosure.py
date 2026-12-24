@@ -1,13 +1,8 @@
 """Honest AI self-disclosure: no persona is told to deny being an AI, both
-chat paths tell it to answer honestly when sincerely asked, the shipped
-lorebook does not take that back, and the shipped output filter no longer
-drops the answer.
+chat paths tell it to say so when sincerely asked, and the shipped output
+filter does not drop the answer.
 
-Two things used to stand between the question and the truth. The private
-prompt's `<rules>` block opened with "Don't reveal you're an AI", and the
-output filter carried `reject` rules whose patterns needed an AI-identity
-token, so an admission the model made anyway was dropped whole and the turn
-went silent. Every property below is asserted on behaviour (the prompt the
+Every property below is asserted on behaviour (the prompt the
 model receives, every shipped rule run over a corpus, the reply a connector
 turn returns) rather than by grepping for the deleted strings.
 
@@ -26,7 +21,6 @@ import re
 from pathlib import Path
 
 from persona_agent.agent import Agent
-from persona_agent.prompts import HONEST_DISCLOSURE
 
 from helpers import check, isolated_agent
 
@@ -35,13 +29,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def make_agent(tmp: Path, persona: str = "PERSONA-DOCUMENT-MARKER",
                lang: str = "en") -> Agent:
-    """The shipped output filter and lorebook for `lang` live, read in place."""
+    """The shipped output filter for `lang` live, read in place."""
     a = isolated_agent(tmp, seeds=True, qq_bot_id="1", persona_name="B",
                        lang=lang, persona=persona)
     # A redirected deployment could resolve to an operator copy; the
     # property under test is what the repository ships.
     a.output_filter_file = ROOT / "data" / f"output_filter.{lang}.json"
-    a.lorebook_file = ROOT / "data" / f"lorebook.{lang}.json"
     a._typing_delay = lambda chunk: 0.0
     return a
 
@@ -60,9 +53,6 @@ _DENIAL_INSTRUCTIONS = [
 ]
 
 # The softer shape of the same thing: not "deny it" but "don't answer it".
-# The shipped lorebook carried exactly this, keyed on the sincere question
-# itself ("Never confirm and never explain ... change the subject"), and
-# `_DENIAL_INSTRUCTIONS` matches none of it.
 _EVASION_INSTRUCTIONS = [
     r"never confirm",
     r"never (admit|explain)\b.{0,40}\b(ai|bot|identity)",
@@ -71,22 +61,13 @@ _EVASION_INSTRUCTIONS = [
     r"'real person' identity",
 ]
 
-# Going silent is an evasion too, but PASS is the group gate's ordinary
-# vocabulary everywhere else in that prompt, so this family is only run over
-# what the lorebook injects on the identity question.
-_SILENCE_INSTRUCTIONS = [r"\bPASS\b", r"\bgo(ing)? quiet\b", r"\bgo limp\b"]
+#: The honest answer, however it is worded around it.
+_SAYS_YES = re.compile(r"sincerely whether you are an ai, say yes[^.]*your own voice", re.IGNORECASE)
 
 _SINCERE_QUESTIONS = {
     "en": ["are you an ai?", "wait are you a bot?", "are you real?",
            "are you human?", "are you chatgpt?"],
     "zh": ["你是AI吗", "你是机器人吗", "你是真人吗", "你是不是AI啊"],
-}
-
-# Chat that only contains the letters. The zh identity entry used to be keyed
-# on a bare "ai", which the lowercased substring match found in any English
-# word that spells it.
-_NOT_AN_IDENTITY_QUESTION = {
-    "zh": ["wait 我马上到", "文件发你email了", "他said没空"],
 }
 
 # Truthful answers to "are you an AI?" and its neighbours. None of them is a
@@ -223,100 +204,49 @@ async def test_the_dm_prompt_does_not_instruct_denial(tmp: Path) -> None:
         check(f"no instruction to conceal being an AI reaches the {who} prompt",
               hits == [], repr(hits))
 
-        # The deletion is one line, not the block: <rules> still carries the
-        # chat-voice rule, and nothing about identity.
-        rules = re.search(r"<rules>(.*?)</rules>", prompt, re.DOTALL)
-        check(f"the {who} <rules> block survives", rules is not None)
-        body = rules.group(1)
-        check("and still carries the chat-voice rule",
-              "never as a document" in body, body)
-        check("and carries no AI-identity rule at all",
-              not re.search(r"\bai\b", body, re.IGNORECASE), body)
-
 
 async def test_both_chat_paths_carry_the_honest_disclosure_clause(
         tmp: Path) -> None:
-    """Deleting the denial is half of it. With no rule at all, a persona whose
-    document says "read like a real person" is left to guess, so both paths
-    now say what the honest answer is. Checked on the shape, not the literal
-    sentence, so the wording stays editable and the idea does not."""
-    clause = HONEST_DISCLOSURE.lower()
-    check("the clause names the question it answers",
-          re.search(r"asks?\b[^.]{0,60}\bwhether you are an ai", clause)
-          is not None, clause)
-    check("the instruction is affirmative, not a prohibition",
-          re.search(r"answer\s+honestly", clause) is not None, clause)
-    check("and it says what the honest answer IS",
-          re.search(r"you are one|you are an ai", clause) is not None, clause)
-    check("answering is not breaking character",
-          "your own voice" in clause, clause)
-
+    """With no rule at all, a persona whose document says "read like a real
+    person" is left to guess, so both paths say what the honest answer is."""
     dm = await _dm_system(tmp / "private", is_admin=False)
     group = await _group_system(tmp / "group")
     for path, prompt in (("private", dm), ("group", group)):
-        check(f"the {path} prompt carries the clause",
-              prompt.count(HONEST_DISCLOSURE) == 1, path)
+        found = list(_SAYS_YES.finditer(prompt))
+        check(f"the {path} prompt says the honest answer once", len(found) == 1, prompt)
         # Position is the point: after everything the persona document says.
         check(f"the {path} clause sits after the persona document",
-              prompt.index(HONEST_DISCLOSURE)
-              > prompt.index("PERSONA-DOCUMENT-MARKER"), path)
+              found[0].start() > prompt.index("PERSONA-DOCUMENT-MARKER"), path)
 
 
-async def test_no_lorebook_entry_takes_the_honest_answer_back(
+async def test_nothing_in_the_group_prompt_takes_the_honest_answer_back(
         tmp: Path) -> None:
-    """The group prompt appends the lorebook after the static block that ends
-    in <honesty>, in the reply prompt and the gate prompt alike, so a
-    lorebook entry is the later and more specific instruction. The shipped
-    one keyed on "are you a bot" / "AI" said "Never confirm and never
-    explain ... change the subject ... go quiet (PASS)", which reached the
-    model exactly when the honesty clause was meant to apply, and the
-    presence check above passed over it. What each file injects on a sincere
-    question is checked directly, then the assembled group prompt."""
+    check("no lorebook ships that could", not list((ROOT / "data").glob("lorebook*")))
     evasive = _DENIAL_INSTRUCTIONS + _EVASION_INSTRUCTIONS
     for lang, questions in _SINCERE_QUESTIONS.items():
-        agent = make_agent(tmp / lang, lang=lang)
-        try:
-            for q in questions:
-                injected = agent._lorebook_for_prompt([], focus_text=q)
-                check(f"{lang}: {q!r} reaches a shipped lorebook entry",
-                      "<lorebook>" in injected, repr(injected))
-                hits = [p for p in evasive + _SILENCE_INSTRUCTIONS
-                        if re.search(p, injected, re.IGNORECASE)]
-                check(f"{lang}: nothing injected on {q!r} says deny, dodge "
-                      f"or go silent", hits == [], f"{hits!r} in {injected}")
-                check(f"{lang}: the entry for {q!r} defers to <honesty>",
-                      "<honesty>" in injected, injected)
-            for chatter in _NOT_AN_IDENTITY_QUESTION.get(lang, []):
-                injected = agent._lorebook_for_prompt([], focus_text=chatter)
-                check(f"{lang}: {chatter!r} is not taken for the question",
-                      "<honesty>" not in injected, injected)
-        finally:
-            await agent.aclose()
-
-    for lang, text in (("en", "wait are you a bot?"), ("zh", "等等，你是AI吗")):
-        prompt = await _group_system(tmp / f"group-{lang}", lang, text)
-        check(f"{lang}: the group prompt carries a lorebook, after <honesty>",
-              "<lorebook>" in prompt and prompt.index("<lorebook>")
-              > prompt.index(HONEST_DISCLOSURE), lang)
-        hits = [p for p in evasive if re.search(p, prompt, re.IGNORECASE)]
-        check(f"{lang}: the assembled group prompt carries no instruction to "
-              f"deny or dodge", hits == [], repr(hits))
+        for n, q in enumerate(questions):
+            prompt = await _group_system(tmp / f"{lang}{n}", lang, q)
+            hits = [p for p in evasive if re.search(p, prompt, re.IGNORECASE)]
+            check(f"{lang}: nothing says deny or dodge on {q!r}", hits == [], repr(hits))
 
 
 async def test_the_safety_exception_still_reaches_the_prompt(tmp: Path) -> None:
-    """The deletion sits in the same static block as the crisis rules; this
-    asserts they survive assembly, which a careless edit here would break."""
-    prompt = await _dm_system(tmp, is_admin=False)
-    lines = [ln for ln in prompt.splitlines() if "SAFETY EXCEPTION" in ln]
-    check("both SAFETY EXCEPTION clauses reach the assembled private prompt",
-          len(lines) == 2, f"found {len(lines)}")
-    check("the style-guide clause is one of them",
-          any("what happened" in ln for ln in lines), repr(lines))
-    check("the vent-intent clause is the other",
-          any("`vent`" in ln for ln in lines), repr(lines))
-    check("both name self-harm or suicide explicitly",
-          all("self-harm" in ln.lower() or "suicide" in ln.lower()
-              for ln in lines), repr(lines))
+    """In a private chat, in a group, and before the gate that could keep
+    the character silent."""
+    agent = make_agent(tmp / "gate")
+    agent._append_buffer("g1", "Alice", "i want to die", "42")
+    gate = agent._build_group_prompt("g1", "judge", "i want to die").gate_user
+    await agent.aclose()
+    check("the gate always lets it through",
+          re.search(r"always yes when someone speaks of suicide or of hurting themselves",
+                    gate, re.IGNORECASE) is not None, gate)
+    for path, prompt in (("private", await _dm_system(tmp / "dm", is_admin=False)),
+                         ("group", await _group_system(tmp / "group"))):
+        lines = [ln.lower() for ln in prompt.splitlines() if "suicide" in ln]
+        check(f"the {path} prompt has the crisis rule", len(lines) == 1, repr(lines))
+        for needed in ("hurting themselves", "always answer", "without jokes", "worried",
+                       "whether they are safe", "crisis line"):
+            check(f"...with {needed!r}", needed in lines[0], lines[0])
 
 
 def test_the_shipped_filters_reject_no_truthful_self_description() -> None:

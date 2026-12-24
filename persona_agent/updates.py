@@ -23,6 +23,7 @@ CHECK_EVERY_S = 24 * 3600
 # Where the installers keep data of their own: the system's folders, not personagent settings.
 LOCAL_DATA = "LOCALAPPDATA"
 XDG_DATA = "XDG_DATA_HOME"
+UV_DIR = "PERSONAGENT_UV_DIR"
 RETRY_AFTER_S = 3600
 # Generous: through some proxies PyPI's TLS handshake alone takes seconds.
 TIMEOUT_S = 15.0
@@ -244,9 +245,9 @@ def _uv() -> str:
         return str(kept)
     if shutil.which("uv"):
         return "uv"
-    from .mcp_client import find_program
-
-    return find_program("uv") or "uv"
+    # Where the installers put it.
+    folders = [os.environ.get(UV_DIR), Path.home() / ".local" / "bin", Path.home() / ".cargo" / "bin"]
+    return next(filter(None, (shutil.which("uv", path=str(f)) for f in folders if f)), "uv")
 
 
 def notice(home: Path, latest: str | None = None, *, always: bool = False) -> dict | None:

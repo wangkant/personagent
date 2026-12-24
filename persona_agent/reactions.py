@@ -16,7 +16,7 @@ from collections import deque
 from pathlib import Path
 
 from . import langs
-from .storage import atomic_write_text, load_rebuildable_json
+from .storage import atomic_write_text, load_rebuildable_json, save_state_text
 from .textproc import _fence_user_data, _truncate_framed, strip_json_fences
 
 logger = logging.getLogger("agent")
@@ -209,11 +209,9 @@ class PendingReplies:
             },
         }
         # No fsync: this runs on the event loop for every message.
-        atomic_write_text(
+        save_state_text(
             self.state_file,
-            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-            fsync=False,
-        )
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
 
     def conversations(self) -> set[str]:
         """Every conversation with a reply still awaiting a reaction."""
@@ -597,6 +595,11 @@ class TeacherStats:
         rec["name"] = name
         rec["ts"] = time.time()
         self._save()
+
+    def forget_name(self, uid: str) -> None:
+        """The record stays, without the name."""
+        if self._d.get(str(uid), {}).pop("name", ""):
+            self._save()
 
     @staticmethod
     def _is_forgiven(rec: dict) -> bool:

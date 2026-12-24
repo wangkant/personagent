@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from persona_agent import evals as be
+import behavior_eval as be
 
 from helpers import check
 
@@ -93,7 +93,7 @@ def test_the_command_runs_the_memory_suite_with_no_key(tmp: Path) -> None:
            if not k.startswith(("LLM_", "BENCH_", "AGENT_", "PERSONA_"))}
     env.update(AGENT_HOME=str(home), AGENT_LANG="en", PYTHONIOENCODING="utf-8")
     done = subprocess.run(
-        [sys.executable, "-m", "persona_agent", "eval", "--suite", "memory",
+        [sys.executable, be.__file__, "--suite", "memory",
          "--limit", "4", "--out", str(out)],
         capture_output=True, text=True, encoding="utf-8", env=env, timeout=600,
         cwd=str(tmp))

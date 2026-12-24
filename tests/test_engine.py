@@ -135,8 +135,8 @@ async def test_a_synthesized_mention_is_followed_by_a_space(tmp: Path) -> None:
          "conversation_id": "-1", "sender_id": "5", "bot_id": "999",
          "addressed": True, "segments": [{"type": "text", "text": "thanks"}]},
         agent._self_mention_id())
-    check("reply-to-bot reads as '@Luna thanks'",
-          await agent._extract_text(payload) == "@Luna thanks",
+    check("a reply to the bot reads as it was written",
+          await agent._extract_text(payload) == "thanks",
           repr(await agent._extract_text(payload)))
     qq = {"message": [{"type": "at", "data": {"qq": agent._self_mention_id()}},
                       {"type": "text", "data": {"text": " thanks"}},

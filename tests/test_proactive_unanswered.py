@@ -85,7 +85,9 @@ async def test_no_second_dm_opener_until_they_write(tmp: Path) -> None:
     await agent.handle_onebot(_dm("it went fine", "h1"))
     agent.proactive_dm_min_silence_s = -1
     _ready_to_open(agent)
-    check("their message opens the way again",
+    check("but one a day at most", await agent._maybe_proactive_dms() is False)
+    agent._openers()["dm:" + UID] -= 86400
+    check("their message opens the way again, the day after",
           await agent._maybe_proactive_dms() is True and len(sent) == 3,
           repr(sent))
 
@@ -103,7 +105,7 @@ async def test_a_reply_with_the_last_word_does_not_block_openers(
 
 
 async def test_an_opener_is_on_record_and_can_be_reacted_to(tmp: Path) -> None:
-    """An opener left no row in Activity, and an @ to it taught nothing."""
+    """An opener left no row in the decision log, and an @ to it taught nothing."""
     LOG.clear()
     agent, sent, _calls = _opening_agent(tmp)
     agent.react_learn_enabled = True

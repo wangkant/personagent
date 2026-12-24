@@ -743,7 +743,7 @@ def test_paths_never_touch_real_runtime_state(tmp: Path) -> None:
         "feedback view": a.promoted_feedback_file,
         "examples": a.examples_file, "feedback": a.feedback_file,
         "teacher stats": a.teacher_stats.path,
-        "audit": a.candidates_file, "eval": a.eval_file,
+        "audit": a.candidates_file,
         "memory": a.memory_file, "core memory": a.core_memory_file,
         "seen ids": a._seen_msg_file, "handles": a.connector_handles.path,
         "owner profile": a.owner_profile_file,
@@ -944,9 +944,9 @@ def test_moving_on_is_not_acceptance() -> None:
 
 
 def test_an_unwitnessed_proposal_does_not_veto_a_real_correction() -> None:
-    """The evolution loop could block the user it exists to serve.
+    """A proposal of the character's own could block the person it exists to serve.
 
-    `_evolve_tick` proposes `X -> Y` off a single self-review. Such a
+    Versions up to 1.6 proposed `X -> Y` off a single self-review. Such a
     candidate can never clear `min_strong` — a pair is auto-promotable only
     when its `better` was authored by a strong event, i.e. a user's correction
     or the bot's accepted retry, and an LLM-authored rewrite matches one only
@@ -1496,41 +1496,6 @@ def test_active_rivals_are_live_rewrites_that_would_meet_in_one_prompt() -> None
           promotion.active_rivals(dict(new, type=candidates.TYPE_EXAMPLE), rows) == [])
 
 
-async def test_the_operator_cannot_leave_two_live_rewrites(
-        tmp: Path, monkeypatch, capsys) -> None:
-    from persona_agent import ledger_admin
-
-    a = make_agent(tmp)
-    await react(a, CORRECTION, text="no, look at the logs")
-    await react(a, dict(CORRECTION, better="logs first, then restart if clean"),
-                text="actually phrase it like this")
-    by_better = {c["better"]: c["candidate_id"] for c in a.candidate_ledger.all()}
-    first = by_better["check the logs first"]
-    second = by_better["logs first, then restart if clean"]
-    monkeypatch.setattr(ledger_admin, "_paths", lambda lang: {
-        "evidence": a.evidence_file, "ledger": a.candidate_ledger_file,
-        "examples_view": a.promoted_examples_file,
-        "feedback_view": a.promoted_feedback_file})
-
-    def run(*argv: str) -> tuple[int, str]:
-        code = ledger_admin.main(list(argv), prog="personagent learned")
-        return code, capsys.readouterr().out
-
-    check("cli: the first rewrite is promoted", run("promote", first[:8])[0] == 0)
-    code, out = run("promote", second[:8])
-    check("cli: a second live rewrite is refused", code == 1, out)
-    check("cli: and the refusal names the command that replaces it",
-          f"learned supersede {first[:12]} {second[:12]}" in out, out)
-    ledger = candidates.CandidateLedger(a.candidate_ledger_file)
-    check("cli: nothing changed", ledger.get(second)["state"] == "proposed"
-          and [r["better"] for r in view_pairs(a)] == ["check the logs first"],
-          str(view_pairs(a)))
-    check("cli: supersede replaces it",
-          run("supersede", first[:8], second[:8])[0] == 0
-          and [r["better"] for r in view_pairs(a)]
-          == ["logs first, then restart if clean"], str(view_pairs(a)))
-
-
 def _ledger_pair(i: int) -> dict:
     scope = dict(lang="en", platform="qq", conv_id="g1", persona="B",
                  persona_hash="h", persona_version="v1")
@@ -1588,8 +1553,7 @@ def test_the_character_keeps_observing_on_record(tmp: Path) -> None:
           str(loaded.health_metadata()))
 
 
-def test_a_person_can_bring_back_only_what_the_character_discarded(
-        tmp: Path, monkeypatch, capsys) -> None:
+def test_a_person_can_bring_back_only_what_the_character_discarded(tmp: Path) -> None:
     tmp.mkdir(parents=True, exist_ok=True)
     path = tmp / "ledger.jsonl"
     ledger = candidates.CandidateLedger(path)
@@ -1622,17 +1586,6 @@ def test_a_person_can_bring_back_only_what_the_character_discarded(
           and not ledger.promote(theirs, ts=stamp(NOW), actor="auto")
           and candidates.STATE_REJECTED
           not in candidates._ALLOWED_FROM[candidates.STATE_PROMOTED])
-
-    from persona_agent import ledger_admin
-    monkeypatch.setattr(ledger_admin, "_paths", lambda lang: {
-        "evidence": tmp / "evidence.jsonl", "ledger": path,
-        "examples_view": tmp / "promoted.examples.jsonl",
-        "feedback_view": tmp / "promoted.feedback.jsonl"})
-    code = ledger_admin.main(["promote", mine[:8]], prog="personagent learned")
-    capsys.readouterr()
-    check("restore: the terminal's promote does not revive a discard either",
-          code == 1 and candidates.CandidateLedger(path).get(mine)["state"]
-          == candidates.STATE_REJECTED)
 
     check("restore: a person brings back the character's discard",
           ledger.restore(mine, ts=stamp(NOW), actor="dashboard", reason="local page"))

@@ -279,20 +279,6 @@ def check_learning_decisions():
     return _say_ok(model)
 
 
-def check_evolve():
-    """EVOLVE_MODEL (blank = the eval model), only while that loop is on."""
-    from .config_env import env_bool
-
-    if not env_bool("EVOLVE_AUTO_ENABLED", False):
-        return None, "turned off"
-    model = (os.getenv("EVOLVE_MODEL", "").strip() or os.getenv("EVAL_MODEL", "").strip()
-             or os.getenv("LLM_FALLBACK_MODEL", "").strip() or _main_model())
-    first = _probed().get(model)
-    if first:
-        return None, Same(model, first)
-    return _say_ok(model)
-
-
 def _setting_for(url: str) -> str:
     """The .env setting whose address `url` is on, or ''."""
     from .config_env import env_str
@@ -387,47 +373,6 @@ def check_vision():
     return True, f"{model} -> {txt[:20]!r}"
 
 
-def eval_endpoint(model: str, *, vision_key: str, vision_base: str,
-                  api_key: str, base_url: str) -> tuple[str, str]:
-    """(url, bearer key) for the self-eval model.
-
-    A Moonshot/Kimi-family model with vision credentials goes through the
-    vision endpoint (its base already carries the version path); everything else
-    uses the `base_url` given under /v1, matching the main call path."""
-    em = (model or "").lower()
-    if ("moonshot" in em or "kimi" in em) and vision_key and vision_base:
-        return f"{vision_base}/chat/completions", vision_key
-    return chat_completions_url(base_url), api_key
-
-
-def check_eval():
-    """Self-eval model, resolved and routed as the agent does."""
-    from .config_env import env_bool
-
-    if not env_bool("EVAL_ENABLED", False):
-        return None, "turned off"
-    model = (os.getenv("EVAL_MODEL", "").strip()
-             or os.getenv("LLM_FALLBACK_MODEL", "").strip() or _main_model())
-    if not model:
-        return None, "not configured"
-    base, key = _llm_endpoint(model)
-    vision_key, vision_base = vision_endpoint_from_env()
-    url, key = eval_endpoint(
-        model,
-        vision_key=vision_key,
-        vision_base=vision_base,
-        api_key=key,
-        base_url=base,
-    )
-    if not key or url.startswith("/"):  # empty base URL
-        return None, "not configured"
-    payload = {"model": model, "max_tokens": 16, "messages": [{"role": "user", "content": "reply with: ok"}]}
-    _no_hidden_reasoning(payload, url)
-    r = _post_json(url, payload, {"Authorization": f"Bearer {key}"})
-    txt = (r["choices"][0]["message"].get("content") or "").strip()
-    return True, f"{model} -> {txt[:20]!r}"
-
-
 def check_embeddings():
     """Optional embedding endpoint; retrieval ranks without it when it is down."""
     model = os.getenv("EMBEDDING_MODEL", "").strip()
@@ -448,7 +393,7 @@ def check_tavily():
     when no key is set."""
     key = os.getenv("TAVILY_API_KEY", "")
     if not key:
-        return None, "not configured (web search falls back to DuckDuckGo)"
+        return None, "not configured (web search uses DuckDuckGo and other search engines)"
     r = _post_json("https://api.tavily.com/search",
                    {"api_key": key, "query": "ping", "max_results": 1, "search_depth": "basic"}, {})
     return True, f"{len(r.get('results', []))} result(s)"
@@ -505,7 +450,7 @@ def check_data_files():
 
     lang = content_lang(os.getenv("AGENT_LANG", ""))
     parts, broken, own = [], [], False
-    for kind, label in (("lorebook", "lorebook"), ("filters", "word filters"),
+    for kind, label in (("lorebook", "background notes"), ("filters", "word filters"),
                         ("examples", "example dialogues")):
         found = data_file_status(ROOT, lang, kind)
         name = os.path.basename(found["path"])
@@ -516,7 +461,7 @@ def check_data_files():
                 state = (f"{name} could not be read (JSON error at line {found['error']['line']}, "
                          f"column {found['error']['column']})")
         elif not found["own"]:
-            state = "built-in"
+            state = "built-in" if found["count"] else "none"
         else:
             state = f"{found['count']} entries from {name}"
             if found["skipped"]:
@@ -533,8 +478,8 @@ def check_data_files():
 #: A stable key per row for scripts; the name is display text.
 IDS = {"Custom data files": "data", "Ledger sizes": "ledger", "DM chat": "llm.dm", "Group replies": "llm.group",
        "Web search decision": "llm.search_decision", "Reaction judge": "llm.reaction_judge",
-       "Learning decisions": "llm.learning_decisions", "Reviewing its own replies": "llm.evolve",
-       "Vision": "vision", "Eval": "llm.eval", "Embeddings": "embeddings",
+       "Learning decisions": "llm.learning_decisions",
+       "Vision": "vision", "Embeddings": "embeddings",
        "Web search (Tavily)": "tavily", "OneBot bridge": "onebot"}
 
 # (name, probe, is_critical)
@@ -546,9 +491,7 @@ CHECKS = [
     ("Web search decision",     check_search_decision,    False),
     ("Reaction judge",          check_reaction_judge,     False),
     ("Learning decisions",      check_learning_decisions, False),
-    ("Reviewing its own replies", check_evolve,           False),
     ("Vision",                 check_vision,             False),
-    ("Eval",                    check_eval,               False),
     ("Embeddings",              check_embeddings,         False),
     ("Web search (Tavily)",     check_tavily,             False),
     ("OneBot bridge",           check_onebot,             True),

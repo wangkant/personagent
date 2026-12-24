@@ -1,4 +1,5 @@
-"""Recent speak decisions per conversation, in memory for the dashboard."""
+"""Recent speak decisions per conversation, in memory for `personagent chat`;
+what is kept of them on disk is beside each chat's log (chatlog.py)."""
 from __future__ import annotations
 
 import contextvars
@@ -16,31 +17,30 @@ _PER_PERSON = frozenset({"model failed", "blocked", "delivery failed",
                          "answered together"})
 
 
-# What the turn under way looked up (a web search, a tool by name); a list
-# shared by reference, so a task the turn starts adds to the same one.
-_LOOKUPS: contextvars.ContextVar = contextvars.ContextVar("turn_lookups", default=None)
+# The web searches of the turn under way; a list shared by reference, so a
+# task the turn starts adds to the same one.
+_SEARCHES: contextvars.ContextVar = contextvars.ContextVar("turn_searches", default=None)
 
 
 def start_turn() -> list:
-    lookups: list = []
-    _LOOKUPS.set(lookups)
-    return lookups
+    searches: list = []
+    _SEARCHES.set(searches)
+    return searches
 
 
-def note_lookup(kind: str, name: str = "") -> None:
-    lookups = _LOOKUPS.get()
-    if lookups is not None:
-        lookups.append({"kind": kind, "name": name})
+def note_search(query: str) -> None:
+    searches = _SEARCHES.get()
+    if searches is not None:
+        searches.append(query)
 
 
-def _take_lookup() -> dict:
-    """The turn's last lookup, once: the next turn starts with none."""
-    lookups = _LOOKUPS.get()
-    if not lookups:
-        return {}
-    last = lookups[-1]
-    lookups.clear()
-    return {"kind": _clip(last.get("kind"), 16), "name": _clip(last.get("name"), 120)}
+def _searched() -> bool:
+    """Whether the turn searched, told once: the next turn starts with none."""
+    searches = _SEARCHES.get()
+    found = bool(searches)
+    if found:
+        searches.clear()
+    return found
 
 
 def _clip(text, limit: int) -> str:
@@ -59,7 +59,7 @@ class DecisionLog:
 
     def record(self, conv_id: str, mode: str, spoke: bool, reason: str,
                excerpt: str = "", *, answered: str = "", sender: str = "",
-               now: float | None = None) -> None:
+               now: float | None = None) -> bool:
         key = str(conv_id or "")
         row = {"ts": time.time() if now is None else float(now),
                "mode": _clip(mode, 16), "spoke": bool(spoke),
@@ -68,9 +68,7 @@ class DecisionLog:
                "answered": _clip(answered, EXCERPT_CHARS) if spoke else "",
                "sender": _clip(sender, NAME_CHARS), "count": 1}
         if spoke:
-            lookup = _take_lookup()
-            if lookup:
-                row["lookup"] = lookup
+            row["searched"] = _searched()
         with self._lock:
             rows = self._rows.pop(key, None)
             if rows is None:
@@ -91,6 +89,7 @@ class DecisionLog:
             self._rows[key] = rows
             while len(self._rows) > self.max_conversations:
                 self._rows.popitem(last=False)
+        return bool(row.get("searched"))
 
     def recent(self, conv_id: str) -> list[dict]:
         """Newest first."""
@@ -111,9 +110,14 @@ class DecisionLog:
             rows.extend(kept)
             return cut
 
-    def last_seen(self) -> dict[str, float]:
+    def forget(self, conv_id: str, senders=None) -> None:
+        """A forgotten chat's rows go; with `senders`, only those these people's messages led to."""
         with self._lock:
-            return {key: rows[-1]["ts"] for key, rows in self._rows.items() if rows}
+            rows = self._rows.pop(str(conv_id or ""), None)
+            if rows is None or senders is None:
+                return
+            names = {_clip(name, NAME_CHARS) for name in senders}
+            self._rows[str(conv_id)] = deque((r for r in rows if r["sender"] not in names), rows.maxlen)
 
     def clear(self) -> None:
         with self._lock:
@@ -124,8 +128,9 @@ LOG = DecisionLog()
 
 
 def record(conv_id: str, mode: str, spoke: bool, reason: str,
-           excerpt: str = "", *, answered: str = "", sender: str = "") -> None:
-    """Note a final speak or stay-quiet decision. `answered` is the message a
-    reply answered; `sender` wrote that message, or the one it let pass."""
-    LOG.record(conv_id, mode, spoke, reason, excerpt,
-               answered=answered, sender=sender)
+           excerpt: str = "", *, answered: str = "", sender: str = "") -> bool:
+    """Note a final speak or stay-quiet decision; whether the web was searched
+    for what it said. `answered` is the message a reply answered; `sender`
+    wrote that message, or the one it let pass."""
+    return LOG.record(conv_id, mode, spoke, reason, excerpt,
+                      answered=answered, sender=sender)

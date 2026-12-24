@@ -4,8 +4,8 @@ its own cases in tests/chat_language_cases/<code>.json.
 
 A case file holds the persona's name in that language and:
 - commands: a message and the command it is ("remember" with the "note"
-  kept, "forget" with the note it "deletes", "recall", "learned"), or null
-  for conversation that must stay conversation;
+  kept, "forget" with the note it "deletes" or the one it "keeps", "recall",
+  "learned"), or null for conversation that must stay conversation;
 - first_person: a note and whether it is about the person saving it;
 - detect: a message and the chat language `chatlangs.detect` must name.
 """
@@ -63,31 +63,21 @@ def test_the_lines_a_language_says_pass_the_character_policy(code: str) -> None:
             want = ({"name"} if key in ("about", "from") else {"code"} if key == "approval_dm"
                     else set())
             check(f"{code}/{key}: {line!r} fields", _fields(line) == want)
-            shown = line.format(name="Kay", code="K7M4QD") + "x"
+            shown = line.format(name="Kay", code="K7M4QD")
+            shown += "x" * shown.endswith(" ")
             check(f"{code}/{key}: {line!r} survives the policy", _passes(shown))
     check(f"{code}: failure lines", bool(spec.failure_excuses))
     for line in spec.failure_excuses:
         check(f"{code}: {line!r} survives the policy", _passes(line))
-    if code == "en":
-        check("English builds its own summary", spec.learned_text == {})
-        return
     text = spec.learned_text
     check(f"{code}: every summary template",
           set(text) == set(chatlangs.LEARNED_FIELDS), repr(sorted(text)))
-    sample = {"memories": 3, "examples": 2, "fixes": 1, "voice": 1, "admin": 0,
-              "score": "4.5", "was": "ok", "better": "fine", "who": "Kay",
-              "events": 2, "strong": 1, "steps": "x"}
     for key, fields in chatlangs.LEARNED_FIELDS.items():
         check(f"{code}/{key}: fields {sorted(fields)}",
               _fields(text[key]) == set(fields), text[key])
-    head = text["head"].format(**sample) + text["score"].format(**sample)
-    check(f"{code}: the summary head survives the policy", _passes(head), head)
-    chain = text["why"].format(steps=text["sep"].join(
-        [text["retry"].format(who="Kay"), text["corrected"].format(who="Kay"),
-         text["passed"].format(events=2, strong=1)]))
-    check(f"{code}: the why line survives the policy", _passes(chain), chain)
-    pair = text["pair"].format(was="ok", better="fine")
-    check(f"{code}: the pair line survives the policy", _passes(pair), pair)
+    said = "\n".join([text["pair"].format(was="ok", better="fine"), text["liked"].format(reply="lol"),
+                      text["none"], text["where"]])
+    check(f"{code}: the answer survives the policy", _passes(said), said)
 
 
 @pytest.mark.parametrize("code", sorted(chatlangs.SPECS))
@@ -122,13 +112,15 @@ def test_memory_commands_in_each_language(tmp: Path, code: str) -> None:
             check(f"{code}: noted {text!r}", reply in spec.replies["noted"], repr(reply))
             check(f"{code}: the note of {text!r}", kept == [case["note"]], repr(kept))
         elif kind == "forget":
-            agent.memories[g] = [{"text": case["deletes"], "time": 1.0, "saved_by": "42"},
-                                 {"text": "zzz unrelated 无关 kept", "time": 2.0}]
+            gone, kept = case.get("deletes"), case.get("keeps", "zzz unrelated 无关 kept")
+            agent.memories[g] = [{"text": note, "time": 1.0, "saved_by": "42"}
+                                 for note in (gone, kept) if note]
             reply = agent._handle_memory_command(g, text, "42", "Kay")
-            check(f"{code}: forgotten {text!r}", reply in spec.replies["forgotten"],
-                  repr(reply))
+            check(f"{code}: forgotten {text!r}",
+                  reply in (spec.replies["forgotten"] if gone else
+                            spec.replies["nothing_to_forget"] + spec.replies["forget_what"]), repr(reply))
             left = [it["text"] for it in agent.memories[g]]
-            check(f"{code}: only the named note goes", left == ["zzz unrelated 无关 kept"],
+            check(f"{code}: only the named note goes", left == [kept],
                   repr(left))
         elif kind == "recall":
             agent.memories[g] = [{"text": "note one", "time": 1.0}]

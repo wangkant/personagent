@@ -48,6 +48,14 @@ SPEC = Spec(
     query_lead=(r"^(?:(?:tout\s+)?ce\s+que\s+(?:je\s+t{_A}ai|j{_A}ai)\s+dit\s+sur\s+"
                 r"|à\s+propos\s+|au\s+sujet\s+|concernant\s+|le\s+truc\s+sur\s+)"
                 rf"(?:(?:de|du|des)\s+|d{_A}\s*)?").replace("{_A}", _A),
+    function_words=(r"l(?:e|a|es)?|une?|d(?:e|es|u)?|aux?|c(?:e|et|ette|es|ela|eci|a)?|ça|j(?:e|')?|m(?:e|oi)?|t(?:u|e|oi)?|ils?|elles?|on|nous|vous|lui|leurs?|s(?:e|oi)?|y|en|[mts](?:on|a|es)|[nv]o(?:tre|s)"
+                    r"|qu(?:e|i|oi|and)?|dont|où|comment|pourquoi|si|et|ou|mais|donc|car|n(?:e|i|on)?|pas|plus|jamais|rien|à|dans|par|pour|sur|sous|avec|sans|chez|vers|entre|depuis|avant|après"
+                    r"|est|es|suis|sommes|êtes|sont|étai(?:s|t|ent)|sera|être|ai|as|a|avons|avez|ont|avai(?:s|t|ent)|avoir|eu|tout(?:es?)?|tous|aussi|encore|toujours|très|trop|aujourd|hui|maintenant"
+                    r"|dite?s?|raconté|trucs?|choses?|notes?|propos|sujet|plaît|plait|mdr|lol"),
+    not_before=r"ne?|pas|plus|jamais|sans",
+    not_after=r"pas|plus|jamais",
+    # No feminine: Jean and Jeanne, Daniel and Danielle are two people.
+    endings=(r"(?:(?<!nouvelle)s|x)?", r"al|aux"),
     deictic=frozenset({"ça", "ca", "cela", "ceci", "ce truc", "ce truc-là", "ça là",
                        "celui-là", "celle-là", "le", "la", "les", "ce que j'ai dit",
                        "tout ça"}),
@@ -67,45 +75,30 @@ SPEC = Spec(
              r"|en\s+esp[ée]rant\s+(?:que\s+)?(?:cela|ça)\s+(?:vous|t['’])\s*aide"),
     replies={
         "remember_what": ("retenir quoi ? t'as rien dit", "vas-y, dis",
-                          "je retiens quoi lol"),
+                          "je retiens quoi ?"),
         "not_instructions": ("je retiens des faits, pas des consignes",),
-        "secret": ("Pas gardé : les numéros d'identité et de carte, les mots de passe et les codes ne sont jamais enregistrés.",),
-        "noted": ("noté", "ok, c'est retenu", "retenu"),
-        "forget_what": ("oublier quoi ? sois plus précis", "laquelle ? dis-en plus"),
+        "secret": ("Pas noté : on dirait un numéro d'identité, de carte ou de compte, un mot de passe ou un code, et ces choses-là, je ne les note pas.",),
+        "noted": ("noté", "ok, je retiens", "c'est noté"),
+        "forget_what": ("oublier quoi ? précise un peu", "quoi exactement ? dis-m'en plus"),
         "nothing_to_forget": ("euh, j'ai jamais noté ça", "ça me dit rien",
-                              "rien de tel à oublier"),
+                              "j'ai rien là-dessus"),
         "forgotten": ("oublié", "effacé", "c'est oublié"),
-        "empty": ("j'ai la tête vide", "y a rien là-dedans", "j'ai rien retenu pour l'instant"),
-        "recall_head": ("Voilà ce dont je me souviens :",),
+        "empty": ("rien pour l'instant", "j'ai encore rien retenu"),
+        "recall_head": ("Voilà ce que j'ai retenu :",),
         "said": ("tu as dit : ",),
         "about": ("sur {name} : ",),
-        "from": ("de {name} : ",),
+        "from": ("{name} a dit : ",),
         # Fixed lines, no model: a chat waiting for the admin's approval.
-        "approval_dm": ("Je ne peux pas répondre ici tant que mon administrateur n'a pas validé cette conversation. Le code de ta demande est {code} : transmets-le-lui, s'il te plaît.",),
+        "approval_dm": ("Je ne peux pas répondre ici tant que mon administrateur n'a pas validé cette conversation. Donne-lui le code de ta demande, s'il te plaît : {code}",),
         "approval_group": ("Mon administrateur n'a pas encore validé ce groupe, donc je ne peux pas répondre ici.",),
     },
-    failure_excuses=("attends, ça rame un peu",
-                     "deux secondes, la connexion fait des siennes",
-                     "réseau bizarre là, laisse-moi une minute"),
+    failure_excuses=("ça rame, réécris-moi dans deux minutes",
+                     "ça capte mal ici, tu me relances dans un moment ?"),
     learned_text={
-        "head": ("souvenirs : {memories}, réponses apprises : {examples}, "
-                 "corrections : {fixes}, en observation jusqu'à une autre réaction concordante : {voice}, "
-                 "soumis à ma propre décision : {admin}"),
-        "score": ", dernière auto-éval : {score}/5",
-        "pair": "avant : {was}, maintenant : {better}",
-        "someone_else": "quelqu'un dans un autre chat",
-        "someone": "quelqu'un",
-        "retry": "{who} a accepté la nouvelle réponse",
-        "self_review": "auto-bilan",
-        "self_eval": "auto-éval au max",
-        "corrected": "{who} a corrigé",
-        "missed": "{who} a dit que c'était raté",
-        "liked": "{who} a aimé",
-        "by_me": "décidé par moi",
-        "by_person": "appliqué manuellement",
-        "passed": "preuves : {events}, solides : {strong}, validé",
-        "why": "pourquoi : {steps}",
-        "sep": ", ",
+        "none": "Aucune correction ici pour l'instant.",
+        "pair": "Avant, je disais \"{was}\", maintenant je dis \"{better}\"",
+        "liked": "Ça a plu : \"{reply}\"",
+        "where": "La liste complète est dans Mémoire, sur la page personagent.",
     },
     # Frequent in French, rare in English, Spanish, German, Portuguese: so not
     # "que", "de", "le", "tu" (es/pt), "du"/"des" (de), "mais"/"ou" (pt), "on".

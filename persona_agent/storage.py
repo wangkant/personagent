@@ -265,17 +265,31 @@ def append_jsonl_rotating(path: str | Path, row: dict, *, max_bytes: int,
 _WINDOWS = os.name == "nt"
 
 
-def replace(source: str | Path, target: str | Path) -> None:
-    """os.replace that waits out a reader. On Windows a file someone has open
-    for an instant cannot be replaced, and the page reads .env on every poll."""
+def past_others(act: Callable[[], _T]) -> _T:
+    """What `act` returns, tried again for a second: on Windows a file someone has
+    open for an instant can neither be replaced nor removed, nor one opened that is
+    being replaced, and the page and the character read each other's files."""
     for attempt in range(20):
         try:
-            os.replace(source, target)
-            return
+            return act()
         except PermissionError:
             if not _WINDOWS or attempt == 19:
                 raise
             time.sleep(0.05)
+
+
+def replace(source: str | Path, target: str | Path) -> None:
+    """os.replace that waits out a reader."""
+    past_others(lambda: os.replace(source, target))
+
+
+def remove(path: str | Path) -> bool:
+    """Unlink that waits out a reader; False when there was no file."""
+    try:
+        past_others(Path(path).unlink)
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def atomic_write_text(path: str | Path, text: str, *,
@@ -311,6 +325,33 @@ def atomic_write_text(path: str | Path, text: str, *,
         except OSError:
             pass
         raise
+
+
+def shorten(path: str | Path, text: str, *, fsync: bool = True) -> None:
+    """`atomic_write_text` for a file that something was taken out of: on a disk
+    without room for a second copy it is written over, so a forget still works."""
+    try:
+        atomic_write_text(path, text, fsync=fsync)
+    except OSError as exc:
+        data = text.encode("utf-8")
+        if exc.errno != errno.ENOSPC or len(data) > Path(path).stat().st_size:
+            raise
+        with open(path, "r+b") as handle:
+            handle.write(data)
+            handle.truncate()
+            handle.flush()
+            os.fsync(handle.fileno())
+
+
+def save_state_text(path: str | Path, text: str, *, fsync: bool = False) -> bool:
+    """`atomic_write_text` for bookkeeping that must not cost an answer: a
+    write the system refuses is logged and False, for the caller to try again."""
+    try:
+        atomic_write_text(path, text, fsync=fsync)
+    except OSError as exc:
+        logger.warning("%s was not saved: %s", Path(path).name, exc)
+        return False
+    return True
 
 
 def load_rebuildable_json(path: str | Path,

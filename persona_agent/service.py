@@ -83,8 +83,8 @@ def _systemd_path(path: Path) -> str:
 
 def _path() -> str:
     """The PATH of the terminal that installs the service. launchd and systemd
-    start with a short one of their own, where the programs a tool needs
-    (uvx, npx) are not found although the terminal finds them."""
+    start with a short one of their own, where programs such as uv and git
+    are not found although the terminal finds them."""
     path = os.environ.get(SEARCH_PATH, "")
     # Nothing a unit line or a plist string cannot carry: no control character,
     # and no folder whose name is not UTF-8, which neither file could be written with.
@@ -246,14 +246,15 @@ def _windows(home: Path, action: str, dry: bool) -> int:
         except (RuntimeError, ValueError) as error:
             print(langs.term(f"Windows could not be asked: {error}"))
             return 1
-        print(langs.term({"on": "Start at sign-in: on, for this home.",
-                          "other": "Start at sign-in: on, but for another copy or home.",
-                          "off": "Start at sign-in: off."}[found]))
+        print(langs.term({"on": "Start with the computer: on, for this personagent folder.",
+                          "other": "Start with the computer: on, but for another copy or another "
+                                   "personagent folder.",
+                          "off": "Start with the computer: off."}[found]))
         return 0 if found == "on" else 3
     source = shortcut.script(home, remove=action == "remove", kinds=shortcut.LOGIN)
     if dry:
-        print(langs.term("On Windows the service is personagent's own start at sign-in: a shortcut in the "
-                         "Startup folder that opens the app behind its notification-area icon. It would run:"))
+        print(langs.term("On Windows, instead of a service, personagent itself starts when you sign in, "
+                         "through a shortcut in the Startup folder. This would run:"))
         print(source)
         return 0
     if action == "install" and langs.under_uvx():
@@ -264,8 +265,8 @@ def _windows(home: Path, action: str, dry: bool) -> int:
     if failed:
         print(langs.term(f"Windows did not allow this change: {failed}"))
         return 1
-    print(langs.term("personagent now starts when you sign in to Windows. On the page, App > Run in the "
-                     "background keeps it running behind its notification-area icon.")
+    print(langs.term("personagent now starts when you sign in to Windows. On the page, Settings > General "
+                     "> Run in the background keeps it running behind its notification-area icon.")
           if action == "install" else langs.term("personagent no longer starts when you sign in to Windows."))
     return 0
 
@@ -274,9 +275,10 @@ def main(argv: list[str] | None = None, prog: str = "personagent service") -> in
     from .cli import COMMANDS
     parser = argparse.ArgumentParser(prog=prog, description=langs.term(COMMANDS["service"][2]), epilog=langs.term(
         "Linux: a systemd user unit, kept running after you log out by `loginctl enable-linger`. macOS: a "
-        "LaunchAgent, which runs while you are logged in. Windows: the app's own start at sign-in. The "
-        "service runs `personagent up` for this home with this installation's Python, starts it again "
-        "after a failure, and writes its output to runtime/desktop/service.log."))
+        "LaunchAgent, which runs while you are logged in. Windows: a shortcut that starts personagent when "
+        "you sign in. The service runs `personagent up` for this personagent folder with this "
+        "installation's Python, starts it again after a failure, and writes its output to "
+        "runtime/desktop/service.log."))
     parser.add_argument("action", choices=("install", "remove", "restart", "status"), help=langs.term("what to do"))
     parser.add_argument("--dry-run", action="store_true",
                         help=langs.term("print the file and the commands instead of running them"))

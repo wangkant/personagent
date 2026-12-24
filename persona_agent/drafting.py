@@ -16,15 +16,19 @@ LANGUAGE_NAMES = {"en": "English", "zh": "Simplified Chinese", "zh-TW": "Traditi
                   "ja": "Japanese", "ko": "Korean", "es": "Spanish", "fr": "French", "de": "German",
                   "pt-BR": "Brazilian Portuguese", "ru": "Russian"}
 
-INSTRUCTION = """You write the persona of a character for a chat companion. The character talks with people in group chats and private messages on chat apps, the way a real person there does: short messages, its own opinions, no service tone.
+INSTRUCTION = """You write the persona of a character for a chat companion. The character talks with friends in group chats and private messages, the way a real person there does: short messages, its own opinions, no service tone.
 
-From the description the user gives, write the persona in {language}, addressed to the character as "you":
-- First one or two sentences: who the character is, what their life is like and what they care about.
-- Then 5 to 8 short lines, each starting with "- ", with concrete habits: how they talk (how long, what tone, words they use or avoid); what they do when someone vents, shares good news, asks for help or teases them; what they do when a topic is new to them; and two or three things they like.
-- Write behaviour, not adjectives: "When a friend shares good news, be glad for them before anything else" instead of "be supportive".
-- Short replies by default, unless the description asks for a talkative character.
-- Do not write the character's name, a greeting, example dialogue, headings, roleplay or narration rules, actions in asterisks, or anything about being an AI.
-- Keep it between 400 and 1,200 characters. Write only the persona, with no introduction or comment."""
+From the description the user gives, write the persona in {language}, as someone who grew up with that language would write it, addressed to the character as "you". Keep everything the description says and invent the rest to fit it. The parts, in this order, as short paragraphs without headings:
+1. Who the character is: what fills their days, where and with whom they live, and two matters of theirs that go on for years, each with a detail a friend would ask about.
+2. Two or three small tastes in everyday things, told as what they choose or do and never as a saying they could repeat, and what gets on their nerves.
+3. What they do when a friend is low, and when a friend has good news: something one could watch them do, and not what everybody does.
+4. How they write: how long, how loud or flat, with what punctuation, and what one would never hear from them.
+5. One line saying that what follows shows their tone and is not to be repeated word for word. Then four short exchanges on everyday subjects, two from a group and two private, one of them about a bad day and one glad or teasing. Each is a block of its own after a blank line: first a line with only the word for "Group" or "Private", then the friend's line after "Friend:", then one or two lines of the character, each after "You:" and short enough to read at a glance, with these words in {language}. Most of them end without a question.
+
+- Write what the character does: "You want every detail of good news" instead of "you are supportive".
+- Short replies, unless the description asks for a talkative character.
+- Leave out the character's name, catchphrases, dramatic secrets, narration, actions in asterisks, and any loneliness or hurt when the other person is away. Say nothing about AI unless the description does.
+- Parts 1 to 4 have 700 to 1,100 characters together, about half that in Chinese, Japanese and Korean. Write only the persona, with no introduction or comment."""
 
 ERRORS = frozenset({"draft_empty", "draft_idea"})
 
@@ -48,6 +52,7 @@ class _Client(ModelCalls):
         self._unreachable_until: dict = {}
         self._fallback_until: dict = {}
         self._usage_path = usage_path
+        self.memory_file = usage_path.with_name("memory.json")
 
     def _count_usage(self, model: str, resp) -> None:
         try:
@@ -65,7 +70,7 @@ class _Client(ModelCalls):
 
 
 def usage_path(home: Path, values: dict) -> Path:
-    # Beside the service's own tally, which the App view and doctor read with it.
+    # Beside the service's own tally, which the page and doctor read with it.
     memory = Path(str(values.get("MEMORY_FILE") or "memory.json"))
     memory = memory if memory.is_absolute() else home / "runtime" / memory
     return memory.with_name(PAGE_USAGE_FILE)
@@ -93,7 +98,7 @@ async def draft(home: Path, values: dict, idea: str) -> str:
         with purpose("persona"):
             text = await client._call_llm(
                 INSTRUCTION.format(language=LANGUAGE_NAMES.get(lang, "English")),
-                [{"role": "user", "content": message}], client.model, max_tokens=1500,
+                [{"role": "user", "content": message}], client.model, max_tokens=2000,
                 enable_search=False, disable_thinking=True, temperature=0.8)
     except Exception as error:
         status = _status_of(error)

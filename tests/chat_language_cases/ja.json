@@ -25,6 +25,11 @@
     {"text": "ノヴァ、忘れて、ベジタリアンのこと", "kind": "forget", "deletes": "ケイはベジタリアン"},
     {"text": "ノヴァ、猫アレルギーのこと忘れて", "kind": "forget", "deletes": "ケイは猫アレルギー"},
     {"text": "ノヴァ、ユミの誕生日のメモ消して", "kind": "forget", "deletes": "ユミの誕生日"},
+    {"text": "ノヴァ、ケイの犬のこと忘れて", "kind": "forget", "deletes": "ケイは犬を飼っている"},
+    {"text": "ノヴァ、電話のこと忘れて", "kind": "forget", "keeps": "電車は7時40分発"},
+    {"text": "ノヴァ、朝ごはん食べること忘れて", "kind": "forget", "keeps": "朝ごはんは食べない"},
+    {"text": "ノヴァ、ユミのこと忘れて", "kind": "forget", "keeps": "アユミは大阪に住んでる"},
+    {"text": "ノヴァ、りかのこと忘れて😢", "kind": "forget", "deletes": "りかは看護師"},
     {"text": "ノヴァ、何覚えてる？", "kind": "recall"},
     {"text": "ノヴァちゃん、何を覚えてるの", "kind": "recall"},
     {"text": "ノヴァ、何を学んだ？", "kind": "learned"}

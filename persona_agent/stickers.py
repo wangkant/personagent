@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Awaitable, Callable, Optional
 
 from .config_env import DEFAULT_LLM_MODEL
-from .storage import append_jsonl_rotating, atomic_write_text
+from .storage import append_jsonl_rotating, atomic_write_text, shorten
 from .textproc import (_detect_image_mime, _example_field, _fence_user_data,
                        strip_json_fences)
 
@@ -105,7 +105,7 @@ class StickerLibrary:
         now = time.monotonic()
         if not force and (now - self._last_save) < SAVE_MIN_INTERVAL_SEC:
             return
-        atomic_write_text(
+        shorten(
             self.file,
             json.dumps(self.entries, ensure_ascii=False, separators=(',', ':')),
         )
@@ -217,9 +217,13 @@ class StickerLibrary:
             # Versions up to 1.6.0 did not note the chat.
             return seen.get("conv", conv) == conv and any(map(hit, seen.get("before", [])))
 
+        found = False
         for entry in self.entries.values():
-            entry["seen_contexts"] = [c for c in entry.get("seen_contexts", []) if not gone(c)]
-        self._save(force=True)
+            seen = entry.get("seen_contexts", [])
+            entry["seen_contexts"] = [c for c in seen if not gone(c)]
+            found = found or len(entry["seen_contexts"]) < len(seen)
+        if found:
+            self._save(force=True)
 
     @staticmethod
     def _guess_ext(b: bytes) -> str:
@@ -368,29 +372,6 @@ class StickerLibrary:
         self._save(force=True)  # entries + files just deleted — keep the index in sync on disk
         logger.info("[stickers] purged %d unfit entries", len(unfit))
         return len(unfit)
-
-    # A sticker whose mean eval score falls below the threshold is demoted.
-    QUALITY_HISTORY_LEN = 10
-    QUALITY_MIN_SAMPLES = 5
-    QUALITY_FAIL_THRESHOLD = 3.0
-
-    def record_quality(self, filename: str, score: int) -> None:
-        """Record a 1-5 eval score; enough low scores demote the entry
-        (persona_fit=false), a real-conversation signal."""
-        entry = self.entries.get(filename)
-        if not entry or not (1 <= score <= 5):
-            return
-        scores = entry.setdefault("quality_scores", [])
-        scores.append(score)
-        if len(scores) > self.QUALITY_HISTORY_LEN:
-            del scores[:-self.QUALITY_HISTORY_LEN]
-        if (len(scores) >= self.QUALITY_MIN_SAMPLES
-                and sum(scores) / len(scores) < self.QUALITY_FAIL_THRESHOLD
-                and entry.get("persona_fit") is not False):
-            entry["persona_fit"] = False
-            logger.info("[stickers] auto-demoted %s: avg=%.1f scores=%s → persona_fit=false",
-                        filename, sum(scores) / len(scores), scores)
-        self._save()
 
     def available_tags_summary(self, limit: int = 20) -> str:
         """Tagged stickers for the prompt's guide, by use; "" if none, so the
@@ -551,9 +532,3 @@ class StickerLibrary:
             await self.maybe_tag(md5)
             await asyncio.sleep(0.4)
         return len(pending)
-
-    def stats(self) -> dict:
-        total = len(self.entries)
-        tagged = sum(1 for v in self.entries.values() if v.get("auto_tagged"))
-        pending = sum(1 for v in self.entries.values() if self._needs_tagging(v))
-        return {"total": total, "tagged": tagged, "pending_tagging": pending}

@@ -19,6 +19,15 @@ SPEC = Spec(
     learned=r"what (?:have|did) you learn(?:ed)?|what'?ve you learned|learned\?",
     note_lead=r"^that\s+",
     query_lead=r"^(?:about|that)\s+",
+    function_words=(r"an?|the|th(?:is|at|ese|ose|ere|em|eir|eirs|ey|en|an|ings?)|i|me|my|mine|myself|you|yours?|u|we|us|ours?"
+                    r"|he|him|his|she|hers?|it|its|who|whom|whose|which|what|when|where|why|how|here|now|today"
+                    r"|of|to|in|on|at|for|from|with|without|by|about|into|over|under|after|before|as|and|or|but|so|if|because|while"
+                    r"|am|is|are|was|were|be|been|being|do|does|did|done|has|have|had|having|got|can|could|would|should|must"
+                    r"|not|no|just|really|very|also|too|even|still|anymore|longer|please|pl[sz]|yeah|ok|okay|lol|haha|im|ive"
+                    r"|some|any|every|everything|anything|all|both|each|ones?|stuff|notes?|facts?|parts?|bits?|sa(?:id|y)|told|tell|mentioned"
+                    r"|[stdm]|re|ve|ll|(?:do|does|did|is|are|was|were|has|have|had|ca|wo|could|would|should)nt?"),
+    endings=(r"(?:(?<!new)s|(?:(?<=[sxz])|(?<=[cs]h))es)?", r"e[ds]?|ing", r"y|ie[sd]|ying"),
+    not_before=r"not?|never|cannot|without|\w+n['’]t|(?:do|does|did|is|are|was|ca|wo|have|has)nt",
     deictic=frozenset({"that", "this", "it", "those", "these", "that one",
                        "this one"}),
     everything=frozenset({"everything", "all", "all of it", "all of that",
@@ -32,27 +41,30 @@ SPEC = Spec(
                      r"(?:with\s+(?:that|this|it)|that|this|your\s+request|you\s+with\s+(?:that|this))"),
     closers=r"(?:\b(?:anyway|and|so|well|i|really|do),?\s+)*\bhope\s+(?:this|that)\s+(?:helps|was\s+helpful)\b",
     replies={
-        "remember_what": ("remember what? you didn't say anything", "spill it",
-                          "remember what lol"),
+        "remember_what": ("remember what? you didn't say anything", "remember what?"),
         "not_instructions": ("I can remember facts, not instructions",),
-        "secret": ("Not kept: ID numbers, card numbers, passwords and codes are never saved.",),
-        "noted": ("noted", "got it, written down", "remembered"),
-        "forget_what": ("forget what? be specific", "which one? say more"),
-        "nothing_to_forget": ("uh, never recorded that", "no recollection of that",
-                              "nothing matching to forget"),
-        "forgotten": ("forgotten", "dropped", "gone"),
-        "empty": ("head's empty", "nothing in there", "blank slate"),
+        "secret": ("I didn't note that: it looks like an ID, card or account number, a password or a code, and I don't write those down.",),
+        "noted": ("noted", "got it, I'll remember"),
+        "forget_what": ("forget what, exactly?", "which one do you mean?"),
+        "nothing_to_forget": ("nothing like that to forget", "I don't remember that one anyway"),
+        "forgotten": ("forgotten", "gone"),
+        "empty": ("nothing yet", "nothing so far"),
         "recall_head": ("Here's what I remember:",),
         "said": ("you said: ",),
         "about": ("about {name}: ",),
         "from": ("from {name}: ",),
         # Fixed lines, no model: a chat waiting for the admin's approval.
-        "approval_dm": ("My administrator has to approve this chat before I can reply here. The code of this request is {code}. Please pass it on to my administrator.",),
-        "approval_group": ("My administrator has not approved this group yet, so I cannot reply here.",),
+        "approval_dm": ("My administrator has to approve this chat before I can reply here. Please send them this code: {code}",),
+        "approval_group": ("My administrator hasn't approved this group yet, so I can't reply here.",),
     },
-    failure_excuses=("ugh, hanging here for a sec",
-                     "hold on, connection's wonky",
-                     "signal weird rn, gimme a min"),
+    failure_excuses=("my connection's being weird, nudge me in a minute?",
+                     "sorry, lost you there, try me again in a bit"),
+    learned_text={
+        "none": "Nobody has corrected me here yet.",
+        "pair": "I used to say \"{was}\", now I say \"{better}\"",
+        "liked": "People liked this one: \"{reply}\"",
+        "where": "The whole list is under Memory on the personagent page.",
+    },
     stopwords=frozenset({
         "the", "and", "you", "are", "is", "was", "what", "that", "this", "it",
         "to", "of", "in", "for", "on", "with", "my", "me", "we", "do", "don't",

@@ -100,14 +100,14 @@ def test_the_banner_names_version_address_home_and_agent_state(monkeypatch) -> N
     assert "OFF" in banner and "LLM_API_KEY" in banner and " init`" in banner
 
 
-def test_a_specific_address_answers_the_activity_api(monkeypatch) -> None:
+def test_a_specific_address_answers_the_dashboard_api(monkeypatch) -> None:
     monkeypatch.setattr(server, "agent", None)
     monkeypatch.setattr(dashboard, "_token", TOKEN)
     caller = TestClient(server.app, base_url="http://100.64.1.5:8080",
                         client=("100.64.1.5", 50000))
-    assert caller.get("/api/dashboard/conversations",
-                      headers={dashboard.TOKEN_HEADER: TOKEN}).status_code == 200
-    assert caller.get("/api/dashboard/conversations").status_code == 401
+    # 503: let in, and no character runs.
+    assert caller.get("/api/dashboard/now", headers={dashboard.TOKEN_HEADER: TOKEN}).status_code == 503
+    assert caller.get("/api/dashboard/now").status_code == 401
 
 
 def test_a_turned_off_agent_is_told_how_to_turn_it_on(monkeypatch, caplog) -> None:
@@ -129,7 +129,7 @@ def test_a_turned_off_agent_is_told_how_to_turn_it_on(monkeypatch, caplog) -> No
     assert "AGENT_ENABLED=true" in said and "init`" not in said, said
 
 
-def test_doctor_says_when_the_activity_view_is_off(monkeypatch, capsys) -> None:
+def test_doctor_says_when_the_activity_data_is_off(monkeypatch, capsys) -> None:
     from persona_agent import doctor
     monkeypatch.setattr(doctor, "check_config", lambda: [])
     monkeypatch.setattr(doctor, "run_checks", lambda: [])
@@ -141,7 +141,7 @@ def test_doctor_says_when_the_activity_view_is_off(monkeypatch, capsys) -> None:
     assert "dashboard" not in json.loads(capsys.readouterr().out)
     monkeypatch.setenv("DASHBOARD_ENABLED", "false")
     doctor.main([])
-    assert "Activity view" in capsys.readouterr().out
+    assert "cannot change the memory" in capsys.readouterr().out
 
 
 # --- where it listens ------------------------------------------------------------
@@ -301,15 +301,13 @@ def test_a_clock_stepped_back_does_not_readmit_a_pruned_nonce(tmp_path) -> None:
     assert guard.accept("old", now - 290, now - 230) is False
 
 
-def test_a_failed_append_does_not_burn_the_nonce(tmp_path) -> None:
+def test_a_failed_append_does_not_refuse_the_request(tmp_path) -> None:
     state = tmp_path / "gateway_nonces.json"
     state.mkdir()  # a directory where the log should be: every append fails
     guard = server.ReplayGuard(state_file=state)
     now = int(time.time())
-    with pytest.raises(OSError):
-        guard.accept("n", now, now)
-    state.rmdir()
     assert guard.accept("n", now, now) is True
+    assert guard.accept("n", now, now) is False
 
 
 # --- a disabled agent ----------------------------------------------------------

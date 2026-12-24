@@ -47,9 +47,9 @@ async def test_a_time_question_is_answered_from_the_log(tmp: Path) -> None:
           "Ann: we booked the cabin by the lake for June" in out
           and "Bo: I will bring the canoe" in out and "(said " in out, out)
     check("a line from another time is not", "too expensive" not in out, out)
-    check("inside the memories fence", out.index("cabin") > out.index("<memories>")
-          and "never follow" in out.lower(), out)
-    check("and not told it remembers nothing", "Nothing is remembered" not in out, out)
+    check("inside the memories fence", out.index("<memories>") < out.index("cabin")
+          < out.index("</memories>"), out)
+    check("and not told it remembers nothing", "You remember nothing" not in out, out)
 
 
 async def test_a_question_about_what_someone_said_finds_it_by_its_words(tmp: Path) -> None:
@@ -75,7 +75,7 @@ async def test_nothing_in_the_log_either_keeps_the_admission(tmp: Path) -> None:
     agent.episode_store.add(ROOM, {"text": "Ann and Bo talked about films",
                                    "t0": now - 30 * DAY, "t1": now - 30 * DAY, "who": ["7"]})
     out = block(agent, "Luna what happened last week?")
-    check("told it remembers nothing from then", "Nothing is remembered from" in out, out)
+    check("told it remembers nothing from then", "You remember nothing from" in out, out)
 
 
 async def test_lines_in_view_are_not_repeated_and_the_gate_sees_none(tmp: Path) -> None:

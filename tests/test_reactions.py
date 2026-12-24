@@ -471,7 +471,6 @@ def _make_agent(tmp: Path) -> Agent:
     a._examples_mtime = (-1.0, -1.0)
     a._pairs_cache = []
     a._examples_cache = []
-    a._auto_examples_seen = set()
     return a
 
 

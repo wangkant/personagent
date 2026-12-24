@@ -22,6 +22,12 @@
     {"text": "노바 잊어: 고양이", "kind": "forget", "deletes": "민수는 고양이를 좋아해"},
     {"text": "노바야 회의 얘기는 잊어 줘", "kind": "forget", "deletes": "회의는 금요일"},
     {"text": "노바 민수 생일에 대한 거 잊어버려", "kind": "forget", "deletes": "민수 생일이 5월 3일이"},
+    {"text": "노바 고양이는 잊어 줘", "kind": "forget", "deletes": "민수가 고양이를 키워"},
+    {"text": "노바 직업 얘기는 잊어 줘", "kind": "forget", "keeps": "4월에 새 직장에 들어갔어"},
+    {"text": "노바야 나 채식주의자인 거 잊어 줘", "kind": "forget", "keeps": "나 채식주의자 아니야"},
+    {"text": "노바야 민지 잊어 줘", "kind": "forget", "keeps": "민지영이는 부산에 살아"},
+    {"text": "노바야 뽀삐 잊어 줘ㅠㅠ", "kind": "forget", "deletes": "우리 개 이름은 뽀삐야"},
+    {"text": "노바야 나 그 사람 못 잊어", "kind": null},
     {"text": "노바 뭐 기억해?", "kind": "recall"},
     {"text": "노바 너 뭐 배웠어?", "kind": "learned"},
     {"text": "노바 그 메시지 지워 줘", "kind": null}

@@ -9,6 +9,12 @@
     {"text": "小夏 忘了带伞怎么办", "kind": null},
     {"text": "小夏 忘掉 喜欢猫", "kind": "forget", "deletes": "阿杰喜欢猫"},
     {"text": "小夏 忘记 聚餐", "kind": "forget", "deletes": "周六聚餐"},
+    {"text": "小夏 忘掉关于香菜的事", "kind": "forget", "deletes": "阿杰不吃香菜"},
+    {"text": "小夏 忘掉阿杰的猫", "kind": "forget", "deletes": "阿杰养了一只猫"},
+    {"text": "小夏 忘掉火锅的事", "kind": "forget", "keeps": "火车七点四十开"},
+    {"text": "小夏 忘掉我抽烟", "kind": "forget", "keeps": "我已经不抽烟了"},
+    {"text": "小夏 忘掉我的马", "kind": "forget", "keeps": "我跑过马拉松"},
+    {"text": "小夏 忘了关于我们的约定吗", "kind": null},
     {"text": "小夏 忘掉这个", "kind": null},
     {"text": "小夏 你都记得什么", "kind": "recall"},
     {"text": "小夏 你学到了什么", "kind": "learned"}

@@ -20,7 +20,7 @@ _CJK_NUM = {"一": 1, "二": 2, "两": 2, "兩": 2, "三": 3, "四": 4, "五": 5
 _WORD_NUM = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
              "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "deux": 2, "trois": 3,
              "quatre": 4, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "dois": 2,
-             "duas": 2, "três": 3, "два": 2, "две": 2, "три": 3, "четыре": 4,
+             "três": 3, "quatro": 4, "два": 2, "две": 2, "три": 3, "четыре": 4,
              "пять": 5}
 
 #: Weekday words, Monday first.
@@ -96,7 +96,7 @@ _RULES: dict[str, list[tuple[str, str]]] = {
         (r"前天", "day_before"),
         (rf"{_N}天(?:以)?前", "days_ago"),
         (r"前幾天|前些天|幾天前", "few_days"),
-        (r"這週|這周|這星期|這個星期|這禮拜|本週|本周", "this_week"),
+        (r"這週|這周|這個?星期|這個?禮拜|本週|本周", "this_week"),
         (r"上[週周](?![期末一二三四五六日天])|上個?星期(?![一二三四五六日天])"
          r"|上個?禮拜(?![一二三四五六日天])", "last_week"),
         (r"上[週周]末|上個週末", "last_weekend"),
@@ -140,8 +140,8 @@ _RULES: dict[str, list[tuple[str, str]]] = {
         (r"\bayer\b", "yesterday"),
         (r"\banoche\b", "last_night"),
         (r"\b(?:anteayer|antier|antes de ayer)\b", "day_before"),
-        (r"\bhace (\d{1,2}|dos|tres|cuatro|cinco) días\b", "days_ago"),
-        (r"\bhace (?:unos|unos pocos|algunos) días\b", "few_days"),
+        (r"\bhace (?:unos )?(\d{1,2}|dos|tres|cuatro|cinco) d[ií]as\b", "days_ago"),
+        (r"\bhace (?:unos|unos pocos|algunos) d[ií]as\b", "few_days"),
         (r"\besta semana\b", "this_week"),
         (r"\bla semana pasada\b", "last_week"),
         (r"\bel fin de semana pasado\b", "last_weekend"),
@@ -185,8 +185,8 @@ _RULES: dict[str, list[tuple[str, str]]] = {
         (r"\bontem\b(?! à noite| a noite)", "yesterday"),
         (r"\bontem à noite\b|\bontem a noite\b", "last_night"),
         (r"\banteontem\b", "day_before"),
-        (r"\bhá (\d{1,2}|dois|duas|três) dias\b|\b(\d{1,2}) dias atrás\b", "days_ago"),
-        (r"\bhá (?:alguns|uns) dias\b|\balguns dias atrás\b", "few_days"),
+        (r"\b(?:h[áa]|faz) (?:uns )?(\d{1,2}|dois|tr[êe]s|quatro|cinco) dias\b|\b(\d{1,2}|dois|tr[êe]s|quatro|cinco) dias atr[áa]s\b", "days_ago"),
+        (r"\b(?:h[áa]|faz) (?:alguns|uns) dias\b|\b(?:alguns|uns) dias atr[áa]s\b", "few_days"),
         (r"\b(?:esta|essa) semana\b", "this_week"),
         (r"\bsemana passada\b", "last_week"),
         (r"\bfim de semana passado\b", "last_weekend"),

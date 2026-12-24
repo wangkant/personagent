@@ -1,7 +1,17 @@
 """Which OpenAI-compatible endpoint a call goes to, and its URL spelling."""
+import hashlib
 import ipaddress
+import json
 import re
+import time
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
+
+from .storage import atomic_write_text
+
+# Under the runtime folder: when each address last took a key for a model, by their hash.
+CHECKS_FILE = Path("desktop", "model_checks.json")
+CHECK_HOLDS_S = 24 * 3600
 
 
 def endpoint_for(model: str, *, primary_model: str, fallback_model: str,
@@ -108,6 +118,33 @@ _REFUSAL_RE = re.compile(
     r"|unknown (?:parameter|field|name|argument|key|property)"
     r"|extra (?:inputs?|fields?|properties)|extra_forbidden|not permitted"
     r"|cannot find field|only the default|max_completion_tokens")
+
+
+def _check_id(url: str, key: str, model: str) -> str:
+    return hashlib.sha256("\n".join((url, key, model)).encode("utf-8")).hexdigest()
+
+
+def _checks(runtime: Path) -> dict:
+    """The checks that still hold."""
+    try:
+        saved = json.loads((runtime / CHECKS_FILE).read_text(encoding="utf-8"))
+        return {name: at for name, at in saved.items() if 0 <= time.time() - at < CHECK_HOLDS_S}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+def check_holds(runtime: Path, url: str, key: str, model: str) -> bool:
+    """Whether `url` took this key for this model within the last day."""
+    return _check_id(url, key, model) in _checks(runtime)
+
+
+def note_check(runtime: Path, url: str, key: str, model: str, passed: bool) -> None:
+    checks, name = _checks(runtime), _check_id(url, key, model)
+    if passed:
+        checks[name] = time.time()
+    elif checks.pop(name, None) is None:
+        return
+    atomic_write_text(runtime / CHECKS_FILE, json.dumps(checks), fsync=False)
 
 
 def _refuses_field(text: str, field: str) -> bool:

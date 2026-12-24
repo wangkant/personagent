@@ -1,28 +1,33 @@
 """What the persona remembers: memory commands, auto memory and core memory."""
 from __future__ import annotations
 
+import functools
 import logging
 import random
 import re
 import time
 import unicodedata
 from datetime import datetime
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 from .storage import num as _num
 from . import access
+from . import bonds
 from . import channels
 from . import chatlangs
 from . import chatlog
+from . import decision_log
 from . import embeddings
 from . import episodes as episodes_mod
+from . import idnumbers
 from . import memstate
 from . import memstore
 from . import memtrash
 from . import people
 from . import ranking
-from .addressing import _HAS_CJK, mentions_name, names_regex
-from .textproc import _FULL_STOP_RE, _focus_tokens
+from .addressing import _CJK, _HAS_CJK, mentions_name, names_regex
+from .textproc import (_FULL_STOP_RE, _clean_prompt_source, _focus_tokens, _names_aside, _names_back,
+                       _strip_web_desc)
 
 logger = logging.getLogger("agent")
 
@@ -43,38 +48,119 @@ def _bare(text) -> str:
     return re.sub(r"[\W_]+", "", str(text or "").casefold())
 
 
-def _same_word(a: str, b: str) -> bool:
-    """Two forms of one word: "кота" and "кот", "cats" and "cat"; never "tea" and "steak"."""
-    n = min(len(a), len(b))
-    if n < 3 or abs(len(a) - len(b)) > 3:
-        return a == b
-    shared = 0
-    for x, y in zip(a, b):
-        if x != y:
-            break
-        shared += 1
-    return shared >= max(3, n - 1)
+# Everybody called in front of a command: "@Kay @Luna remember …".
+_CALLED_FIRST = re.compile("(?:\\s*(?:@[^\\s\x02]+|\x02@[^\x03]*\x03))*")
+
+_WORD = re.compile(rf"[{_CJK}]+|[^\W{_CJK}]+")
+# What joins two words where no space does: 阿杰的猫, 那只猫, ユミの誕生日.
+_JOINER = re.compile(r"的|[这那這][个個只隻条條件位张張些本台部次家辆輛]?|(?<![ぁ-ゖ])[こそあ]の|(?<=[^ぁ-ゖ])の|の(?=[^ぁ-ゖ])")
+_KANA = re.compile("[ぁ-ゖ]")
+# Left out in typing. An umlaut or ñ is not: without it a word may be another one.
+_ACCENTS = str.maketrans("áàâãéèêíìîóòôõúùûç", "aaaaeeeiiioooouuuc")
+# What may stand around a word of its own where no space does: 猫 in 一只猫叫, not 马 in
+# 马拉松; ユミ not in アユミ; さく not in さくら. A longer run is taken for a word.
+_ALONE = (
+    ("[ァ-ヺー]{1,3}", "(?<![ァ-ヺー])", "(?![ァ-ヺー])"),
+    ("[ぁ-ゖ]+", "(?:(?<![ぁ-ゖ])|(?<=[はがをにでともの]))", "(?=[はがをにでともへのやだっじ]|[^ぁ-ゖ]|$)"),
+    ("[㐀-鿿]", "(?:(?<![㐀-鿿])|(?<=[的我你他她家有没沒不养養买買卖賣怕爱愛欢歡厌厭恨吃喝学學开開遛看丢丟换換对對和跟与與是只隻條条匹辆輛台臺部本张張个個头頭杯瓶朵盆棵间間新旧舊老小大黑白]))",
+     "(?=[叫死走丢丟坏壞病吃喝跑去来來了着著过過的是在很又最也都昨今明刚剛和跟与與对對把被不没沒有会會要想]|[^㐀-鿿]|$)"),
+    # One syllable takes only what is a particle there: 회의 is no 회, 나이 no 나.
+    ("[가-힣]", "(?<![가-힣])", "(?:[은는가을를]|랑|한테|하고)?(?![가-힣])"),
+)
 
 
-def _loosely_names(query: str, text: str, stop: frozenset) -> bool:
-    """Whether `text` holds the query's words in some form: at least half of
-    its words of two or more characters, stopwords aside. Only ever used to
-    find the one note a forget can mean."""
-    if len(query) == 1 and _HAS_CJK.search(query):
-        return query in text
-    words = [w for w in re.findall(r"\w+", query.casefold()) if len(w) >= 2 and w not in stop]
-    if not words:
-        return False
-    there = re.findall(r"\w+", text.casefold())
-    found = sum(any(_same_word(w, x) for x in there) for w in words)
-    return found >= 1 and found * 2 >= len(words)
+def _plain(word: str) -> str:
+    """Without any mark at all: a look-alike only makes the character ask."""
+    return "".join(ch for ch in unicodedata.normalize("NFKD", word) if not unicodedata.combining(ch))
+
+
+@functools.lru_cache(maxsize=8192)
+def _same_word(a: str, b: str, stem: int, endings: tuple) -> float:
+    """1 for two forms of one word ("cats" and "cat", "кота" and "кот"), 0.5 for
+    words that look alike ("training" and "train"), else 0 ("tea" and "team")."""
+    if a.isascii() or b.isascii():
+        a, b = a.translate(_ACCENTS), b.translate(_ACCENTS)
+    if a == b:
+        return 1.0
+    shorter = min(len(a), len(b))
+    at = stem if shorter > 2 else 3
+    while at <= shorter and a[:at] == b[:at]:
+        if any(e.fullmatch(a, at) and e.fullmatch(b, at) for e in endings):
+            return 1.0
+        at += 1
+    start = max(4, shorter - 1)
+    return 0.5 if _plain(a)[:start] == _plain(b)[:start] else 0.0
+
+
+def _unspaced(run: str, text: str) -> list[str]:
+    """A run written without spaces, cut into the stretches `text` holds too and
+    what lies between them."""
+    pieces = []
+    for part in _JOINER.split(run):
+        left = ""
+        while part:
+            n = 1
+            while n < len(part) and part[:n + 1] in text:
+                n += 1
+            if n == 1:
+                left += part[0]
+            else:
+                pieces += [left, part[:n]]
+                left = ""
+            part = part[n:]
+        pieces.append(left)
+    return [p for p in pieces if p]
+
+
+def _in_unspaced(piece: str, query: str, text: str, spec: chatlangs.Spec) -> float:
+    # A particle on what is no word of the text with it: 妹が, 개를.
+    piece = re.sub(f"(?<=[㐀-鿿ァ-ヺー])(?:{spec.function_words})$|(?<=^[가-힣])(?:[은는을를]|랑|한테|하고)$", "", piece)
+    before, after = next(((b, a) for form, b, a in _ALONE if re.fullmatch(form, piece)), ("", ""))
+    if re.fullmatch("[가-힣]{2,}", piece):
+        before, after = "(?<![가-힣])", f"(?:{spec.function_words}){{0,3}}(?![가-힣])"
+    if re.search(before + piece + after, text):
+        denied = re.compile(f"(?:{spec.not_before}){piece}|{piece}(?:{spec.not_after})")
+        return 1.0 if bool(denied.search(query)) == bool(denied.search(text)) else 0.5
+    # A part of another word, or its characters apart: 浇花, 给花浇水.
+    return 0.5 if piece in text or re.fullmatch("[㐀-鿿]+", piece) and all(ch in text for ch in piece) else 0.0
+
+
+def _denied(text: str, spec: chatlangs.Spec) -> set:
+    """The words with a "not" beside them: "smoke" in "I don't smoke"."""
+    little = spec.function_words
+    gap = rf"(?:[ '’]+(?:{little})){{0,3}}[ '’]+"
+    return {m[1] or m[2] for m in re.finditer(
+        rf"\b(?:{spec.not_before}){gap}(\w+)|\b(?!(?:{little})\b)(\w+){gap}(?:{spec.not_after})\b", text)}
+
+
+def _share_named(query: str, text: str, spec: chatlangs.Spec) -> float:
+    """How much of what the query names `text` holds, in any form of the words, 0 to 1.
+    Words without a meaning of their own do not count: 0 when there are no others.
+    A word one side denies and the other does not is half held: "I smoke", "I don't smoke"."""
+    query, text = (t.casefold().replace("ё", "е").replace("œ", "oe") for t in (query, text))
+    not_here, not_there = _denied(query, spec), _denied(text, spec)
+    there = [(w, _plain(w)) for w in _WORD.findall(text)]
+    endings = tuple(re.compile(e) for e in spec.endings)
+    held: list[float] = []
+    for piece in dict.fromkeys(p for word in _WORD.findall(query)
+                               for p in (_unspaced(word, text) if _HAS_CJK.match(word) else [word])):
+        if re.fullmatch(f"(?:{spec.function_words}){{1,{3 if _KANA.match(piece) else 1}}}", piece):
+            continue
+        if _HAS_CJK.match(piece):
+            held.append(_in_unspaced(piece, query, text, spec))
+            continue
+        stem = 2 if "а" <= piece[0] <= "я" else 3  # Яна, Яну
+        start = _plain(piece)[:stem]
+        held.append(max((_same_word(piece, w, stem, endings) * (1 if (piece in not_here) == (w in not_there) else 0.5)
+                         for w, plain in there if plain[:stem] == start), default=0.0))
+    return sum(held) / len(held) if held else 0.0
 
 
 def _forget_query(content: str, spec: chatlangs.Spec) -> str:
     query = content.strip()
     if spec.query_lead:
         query = re.sub(spec.query_lead, "", query, flags=re.IGNORECASE)
-    return query.strip(_QUERY_TRIM)
+    return query.strip(_QUERY_TRIM)[:200]  # as long as a note can be
 
 
 # When a new auto-memory rewrites an older one (see `_restated_memory`): it may
@@ -92,6 +178,9 @@ _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+|(?<=[。！？；\n])\s*")
 # Beside memory.json, so a home moved by MEMORY_FILE keeps them together.
 TRASH_FILE = "memory_trash.jsonl"
 EPISODES_FILE = "episodes.json"
+SELF_FILE = "self.json"
+PEOPLE_FILE = "people.json"
+PLACES_FILE = "chats.json"
 STATE_FILE = "memory_state.json"
 LOG_DIR = "log"
 
@@ -99,8 +188,6 @@ LOG_DIR = "log"
 _CORE_SHRINK_MIN_OLD = 120
 _CORE_SHRINK_LEN = 0.5
 _CORE_SHRINK_TOKENS = 0.4
-_CORE_OPEN = re.compile(r"\[\s*CORE_UPDATE\s*\]", re.IGNORECASE)
-_CORE_CLOSE = re.compile(r"\[\s*/\s*CORE_UPDATE\s*\]", re.IGNORECASE)
 
 #: The newest lines a note written while replying may cite as its cause.
 _CAUSE_LINES = 30
@@ -255,33 +342,23 @@ _SECRET_WORD = (r"\u5bc6\u7801|\u5bc6\u78bc|\u53e3\u4ee4|\u9a8c\u8bc1\u7801|\u9a
 # The word with its value after it ("\u5bc6\u7801\u662f\u2026", "password: \u2026", "\u9a8c\u8bc1\u7801 482913"); the word alone ("\u6211\u603b\u5fd8\u8bb0\u5bc6\u7801") is none.
 _SECRET = re.compile(rf"(?:{_SECRET_WORD})\s*(?:\u662f|\u4e3a|\u70ba|\u306f|\ub294|\uc740|:|\uff1a|=|\bis\b|\bist\b|\bes\b|\best\b|\b\u00e9\b|\u2014)\s*\S"
                      rf"|(?:{_SECRET_WORD})\D{{0,6}}\d{{4,}}", re.IGNORECASE)
-_ID18 = re.compile(r"(?<![0-9A-Za-z])\d{17}[0-9Xx](?![0-9A-Za-z])")
-_CARD = re.compile(r"(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])")
-_ID_WEIGHTS = (7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)
-
-
-def _luhn(digits: str) -> bool:
-    total = 0
-    for i, ch in enumerate(reversed(digits)):
-        d = int(ch) * (2 if i % 2 else 1)
-        total += d - 9 if d > 9 else d
-    return total % 10 == 0
 
 
 def secret(text: str) -> bool:
-    """A Chinese ID number (its check digit right), a card number (Luhn), a password or a one-time code:
-    never kept, whoever writes it."""
+    """An ID, card or bank account number, a password or a one-time code: never kept, whoever writes it."""
     text = unicodedata.normalize("NFKC", str(text or ""))
-    if _SECRET.search(text):
-        return True
-    if any("10X98765432"[sum(int(c) * w for c, w in zip(m.group(), _ID_WEIGHTS)) % 11] == m.group()[-1].upper()
-           for m in _ID18.finditer(text)):
-        return True
-    return any(_luhn(re.sub(r"\D", "", m.group())) for m in _CARD.finditer(text))
+    return bool(_SECRET.search(text)) or idnumbers.found(text)
+
+
+#: How long after people.json begins an unknown sender may be an old friend.
+_SETTLING_S = 14 * 86400.0
 
 
 class Memory:
     # ---- the stores ---------------------------------------------------------
+
+    #: The last write of memory.json was refused: tried again each minute and at the stop.
+    _unsaved = False
 
     @property
     def memory_trash(self) -> memtrash.MemoryTrash:
@@ -307,6 +384,106 @@ class Memory:
             if dropped:
                 self._save_episodes()
         return store
+
+    @property
+    def self_book(self) -> bonds.SelfBook:
+        """What the character said about itself, in every chat."""
+        held = self.__dict__.get("_self_book")
+        book = self._sidecar("_self_book", bonds.SelfBook,
+                             self.memory_file.with_name(SELF_FILE))
+        book.who = self.character["id"]
+        if book is not held:
+            # Somebody met since may be named in a line that was for all chats.
+            for row in book.rows:
+                row["all"] = bool(row.get("all")) and self._for_all_chats(row["text"])
+        return book
+
+    @property
+    def people_book(self) -> bonds.PeopleBook:
+        """Since when and how often each person has talked where it is."""
+        return self._sidecar("_people_book", bonds.PeopleBook,
+                             self.memory_file.with_name(PEOPLE_FILE))
+
+    @property
+    def places(self) -> bonds.Places:
+        """What each chat is called where it is, and its address there."""
+        return self._sidecar("_places", bonds.Places,
+                             self.memory_file.with_name(PLACES_FILE))
+
+    def _met(self, conv: str, uid: str, name: str, now: float) -> None:
+        """Somebody wrote: the character has known them since the oldest thing
+        it still has from them."""
+        def earlier() -> tuple[float, float]:
+            uids = self._same_person(uid)
+            alone = channels.is_dm(conv)
+            times = [t for key, items in self.memories.items() for it in items
+                     if str(it.get("user_id") or "") in uids or alone and key == conv
+                     for t in (_num(it.get("born")), _num(it.get("time")))]
+            times += [t for key in self.episode_store.convs()
+                      for ep in self.episode_store.episodes(key)
+                      if uids & {str(u) for u in ep.get("who") or []}
+                      for t in (_num(ep.get("t0")), _num(ep.get("t1")))]
+            times += [_num(r.get("t")) for r in [*self.chat_log.read(conv), *self._log_rows(conv)]
+                      if str(r.get("user_id") or "") in uids]
+            times = [t for t in times if t]
+            first = min(times, default=now)
+            # In a home older than this book, somebody with no older trace may be an old friend.
+            began = self.people_book.began() or now
+            old = conv in self.core_memory or any(
+                _num(it.get("born") or it.get("time")) < began - bonds.DAY_S
+                for items in self.memories.values() for it in items)
+            settling = old and now - began < _SETTLING_S
+            return 0.0 if settling and now - first < bonds.DAY_S else first, max(times, default=now)
+        try:
+            self.people_book.met(conv, uid, name, now, self._prompt_tz(), earlier)
+        except OSError as e:
+            logger.warning("[Agent] people save failed: %s", e)
+
+    def _save_self_book(self) -> None:
+        self._backup_today(self.self_book.path)
+        try:
+            self.self_book.save()
+        except OSError as e:
+            logger.warning("[Agent] self notes save failed: %s", e)
+
+    def _for_all_chats(self, text: str) -> bool:
+        """Names nobody it knows, and speaks to and of nobody."""
+        names = {str(it.get("user_name") or "") for items in self.memories.values() for it in items}
+        names |= {str(row.get("name") or "") for met in self.people_book.data.values() for row in met.values()}
+        return not (bonds.of_somebody(text) or people.names_part_of(text, names | {self.admin_name}))
+
+    def _keep_self(self, conv: str, line: str, refs=()) -> bool:
+        """Keep one line the character said about itself. It is known in every
+        chat only when it names nobody, speaks to and of nobody and promises nothing."""
+        due, line = bonds.split_promise(line)
+        text = self._validate_memory_candidate(line)
+        if not text:
+            return False
+        now = time.time()
+        if due and due < datetime.fromtimestamp(now, self._prompt_tz()).date().isoformat():
+            # A day already past dates something it did; that is no promise.
+            due, text = "", f"{text} ({due})"
+        everywhere = not due and self._for_all_chats(text)
+        book = self.self_book
+        fresh = _focus_tokens(text, "zh")
+        told = [r for r in book.known_in(conv) if _focus_tokens(r["text"], "zh")]
+        if any(fresh <= _focus_tokens(r["text"], "zh") and r.get("due", "") == due for r in told):
+            return False
+        # A fuller telling takes the place of the line it repeats.
+        old = [r for r in told if _focus_tokens(r["text"], "zh") < fresh
+               and r.get("due", "") in ("", due) and (everywhere or not r.get("all"))]
+        born = min([_num(r.get("born")) for r in old] + [now])
+        for row in old:
+            self._trash_put(row.get("conv") or conv, "self", row, "rewritten", "reply")
+        book.remove(old)
+        row = book.add(text, conv, now, everywhere=everywhere, due=due, refs=refs)
+        row["born"] = born
+        if len(book.own()) > bonds.SELF_MAX:
+            oldest = book.own()[0]
+            self._trash_put(oldest.get("conv") or conv, "self", oldest, "evicted", "cap")
+            book.remove([oldest])
+        self._save_self_book()
+        return True
 
     @property
     def chat_log(self) -> chatlog.ChatLog:
@@ -395,7 +572,7 @@ class Memory:
 
     def _save_memories(self) -> None:
         self._backup_today(self.memory_file)
-        self._save_json(self.memory_file, self.memories, "memory")
+        self._unsaved = not self._save_json(self.memory_file, self.memories, "memory")
 
     def _save_episodes(self) -> None:
         self._backup_today(self.episode_store.path)
@@ -429,10 +606,17 @@ class Memory:
         gens = self.__dict__.setdefault("_forget_gens", {})
         gens[conv] = gens.get(conv, 0) + 1
 
+    def _forgotten(self, conv: str, gen: int, uid: str = "") -> bool:
+        """Was the chat, or `uid` in it, forgotten since `_memory_gen` was `gen`?
+        A turn under way then says nothing and keeps nothing."""
+        met = self.people_book.data.get(conv, {})
+        return self._memory_gen(conv) != gen and (uid not in met if uid else not met)
+
     def _final_copies(self, keep: Callable[[str, dict], bool]) -> None:
         """After a final forget: the daily copies become the files as they are
         now, and the migration copy loses every note `keep` refuses."""
-        for path in (self.memory_file, self.core_memory_file, self.episode_store.path):
+        for path in (self.memory_file, self.core_memory_file, self.episode_store.path,
+                     self.self_book.path):
             try:
                 memstore.refresh_backup(path)
             except OSError as e:
@@ -467,7 +651,8 @@ class Memory:
         self._save_json(self.core_memory_file, self.core_memory, "core_memory")
 
     def _operator_ids(self) -> frozenset[str]:
-        return people.operator_ids(self._admins(), self.memories)
+        met = (uid for members in self.people_book.data.values() for uid in members)
+        return people.operator_ids(self._admins(), self.memories, met)
 
     def _same_person(self, uid: str) -> frozenset[str]:
         return people.same_person(uid, self._operator_ids())
@@ -482,32 +667,10 @@ class Memory:
         """Count the remembered items a sent reply drew on (retrieval.py)."""
         return None
 
-    def _extract_core_update(self, reply: str) -> tuple[str, str]:
-        """Split off [CORE_UPDATE]...[/CORE_UPDATE] notes: (reply, note). An
-        unclosed block runs to the end; words after a closed one stay in the
-        reply; the last non-empty note wins. Parse only, so a reply the filter
-        blocks never commits its note."""
-        if not _CORE_OPEN.search(reply):
-            return reply, ""
-        kept: list[str] = []
-        new_note, rest = "", reply
-        while (m := _CORE_OPEN.search(rest)) is not None:
-            kept.append(rest[:m.start()])
-            rest = rest[m.end():]
-            close = _CORE_CLOSE.search(rest)
-            body, rest = (rest[:close.start()], rest[close.end():]) if close else (rest, "")
-            body = _CORE_CLOSE.sub("", _CORE_OPEN.sub("", body)).strip()
-            if body:
-                new_note = body
-        kept.append(rest)
-        reply = " ".join(p.strip() for p in kept if p.strip())
-        if len(new_note) > self.CORE_MEMORY_MAX_CHARS:
-            new_note = new_note[:self.CORE_MEMORY_MAX_CHARS] + "..."
-        return reply, new_note
-
     def _commit_core_memory(self, group_id: str, new_note: str) -> None:
-        """Persist a note extracted by _extract_core_update. Empty notes skip."""
-        # At the core note's own cap (plus a capped note's "...").
+        """Rewrite how the character gets on with this chat's people; a
+        consolidation wrote `new_note`. An empty one changes nothing."""
+        # A note cut at the cap before 1.6 ends in "...".
         note = self._validate_memory_candidate(
             new_note, max_chars=self.CORE_MEMORY_MAX_CHARS + 3)
         if not note:
@@ -523,7 +686,7 @@ class Memory:
         if old:
             self._trash_put(group_id, "core", {
                 "text": old, "at": self.memory_state.core_at(group_id) or 0.0},
-                "rewritten", "reply")
+                "rewritten", "fold")
         self.core_memory[group_id] = note
         self._save_core_memory()
         self.memory_state.set_core_at(group_id, time.time())
@@ -549,6 +712,10 @@ class Memory:
         conversation. Every language is tried; when two read it, the one the
         message looks written in wins."""
         table = self._memory_cmd_patterns()
+        names: list[str] = []
+        said, text = text, _names_aside(text, names)
+        # On a long run of spaces the patterns would take minutes.
+        text = re.sub(r"\s+", lambda run: "\n" if "\n" in run[0] else " ", text)
 
         def pick(found: list[tuple[str, str]]) -> Optional[tuple[str, str]]:
             if len(found) < 2:
@@ -570,7 +737,7 @@ class Memory:
                     break
         hit = pick(found)
         if hit:
-            return "remember", hit[1], hit[0]
+            return "remember", _names_back(hit[1], names), hit[0]
         found = []
         for code, spec, pats in table:
             for pat in pats["forget"]:
@@ -582,12 +749,14 @@ class Memory:
                     break
         hit = pick(found)
         if hit:
-            return "forget", hit[1], hit[0]
+            return "forget", _names_back(hit[1], names), hit[0]
         hit = pick([(code, "") for code, _spec, pats in table
                     if pats["recall"].search(text)])
         if hit:
             return "recall", "", hit[0]
-        return None
+        called = _CALLED_FIRST.match(said)[0]
+        rest = _strip_web_desc(called) + said[len(called):]
+        return None if rest == said else Memory._parse_memory_command(self, rest)
 
     def _is_memory_command(self, text: str) -> bool:
         return self._parse_memory_command(text) is not None
@@ -615,7 +784,7 @@ class Memory:
         def say(key: str) -> str:
             return self._memory_reply(key, code)
         if kind == "learned":
-            return self._learned_summary(group_id, code)
+            return self._learned_summary(group_id, code, owner=is_admin and bool(reader))
 
         if kind == "remember":
             content = arg.strip()
@@ -650,13 +819,15 @@ class Memory:
                         item["said_by"] = caller
                         if user_name:
                             item["said_by_name"] = user_name
-            refs = (self._cause_refs(group_id, content, caller)
-                    or self._log_command(group_id, caller, user_name, text))
+            refs = chatlog.merge_refs(self._cause_refs(group_id, content, caller),
+                                      self._log_command(group_id, caller, user_name, text))
             if refs:
                 item["refs"] = refs
-            same = " ".join(content.split()).casefold()
-            if any(" ".join(str(it.get("text") or "").split()).casefold() == same
-                   for it in self.memories.get(group_id, [])):
+
+            def same(note) -> str:
+                # A German note keeps its "dass" now; older ones went without.
+                return " ".join(str(note or "").split()).casefold().removeprefix("dass ")
+            if any(same(it.get("text")) == same(content) for it in self.memories.get(group_id, [])):
                 return say("noted")  # already kept: a second copy would only crowd out others
             self._append_memory(group_id, item)
             return say("noted")
@@ -676,7 +847,8 @@ class Memory:
             # and whole words ("tea" not "steak"), CJK a 2+ character substring.
             # A shorter one can only name the caller's one note that holds it.
             by_word = not _HAS_CJK.search(query)
-            if not query or query.lower() in spec.everything:
+            if not query or query.lower() in spec.everything or (
+                    _WORD.search(query) and not _share_named(query, query, spec)):
                 return say("forget_what")
             short = len(query) < (3 if by_word else 2)
             edge = "A-Za-z0-9_" if query.isascii() else r"\w"
@@ -684,24 +856,21 @@ class Memory:
                               re.IGNORECASE)
 
             def hit(text: str) -> bool:
-                if short:
-                    return False
-                return bool(word.search(text)) if by_word else query in text
+                return (not short and bool(word.search(text) if by_word else query in text)
+                        and _share_named(query, text, spec) == 1)
 
             items = self.memories.get(group_id, [])
-            if short or not any(hit(str(it.get("text") or "")) for it in items):
-                # Not said word for word ("forget about the cats" for "I have a
-                # cat", an inflected name): the caller's one note that holds
-                # the words in some form, and only when it is one.
-                loose = [it for it in items if owns(it) and _loosely_names(
-                    query, str(it.get("text") or ""), spec.stopwords)]
-                if len(loose) > 1 or (short and not loose):
-                    return say("forget_what")
-                if loose:
-                    exact = str(loose[0]["text"])
-
-                    def hit(text: str) -> bool:
-                        return exact in text
+            own = [str(it.get("text") or "") for it in items if owns(it)]
+            shares = [_share_named(query, text, spec) for text in own]
+            exact = [text for text in own if hit(text)]
+            named = [text for text, share in zip(own, shares) if share == 1]
+            if len(named) > max(1, len(exact)) or short and sum(s >= 0.5 for s in shares) > 1:
+                return say("forget_what")
+            if named and not exact:
+                # In other words ("forget about the cats" for "I have a cat"): this one note.
+                def hit(text: str) -> bool:
+                    return named[0] in text
+            unsure = short or max(shares, default=0) >= 0.5
             elsewhere_about = self._about_elsewhere(forget_elsewhere, group_id)
 
             def note_gone(conv: str, it: dict) -> bool:
@@ -742,6 +911,10 @@ class Memory:
             # Final: nothing of it goes to the trash, and a tombstone keeps
             # old chat lines from bringing it back.
             gone_events = self._forget_events(group_id, hit, event_mine)
+            said = self._forget_self(group_id, hit) if is_admin or reader else []
+            gone_events += said
+            for room in rooms | {group_id}:
+                self._forget_whys(room, {str(it.get("user_id") or "") for it in removed}, bool(said))
             thread_cut = self._forget_in_thread(group_id, hit, mine)
             # The command's own line names the thing too: it goes, but it is
             # not something forgotten.
@@ -749,6 +922,7 @@ class Memory:
                 is_admin or reader or (callers and str(row.get("user_id") or "")
                                        in callers)), aside=self._asks_to_forget)
             self.stickers.forget_lines(group_id, hit)
+            decision_log.LOG.drop_where(group_id, hit)
 
             def trash_gone(row: dict) -> bool:
                 # Older versions too: restore must not bring it back.
@@ -762,6 +936,8 @@ class Memory:
                     return False
                 if row.get("kind") == "episode":
                     return hit(text) and event_mine(item)
+                if row.get("kind") == "self":
+                    return bool(is_admin or reader) and hit(text)
                 return any(hit(p) and mine(p) for p in _SENTENCE_END.split(text))
             try:
                 trashed = self.memory_trash.drop_where(trash_gone)
@@ -770,6 +946,7 @@ class Memory:
                 trashed = []
             changed = changed or bool(gone_events or thread_cut or lines_cut or trashed)
             if changed:
+                self.pending_reactions.drop_conversation(channels.learning_key(group_id))
                 hashes = set(memstore.token_hashes(query))
                 for room in rooms | {group_id}:
                     for row in removed + gone_events:
@@ -784,7 +961,8 @@ class Memory:
                                               for row in removed + gone_events])
                     self._forgot(room)
                 self._final_copies(lambda conv, row: not note_gone(conv, row))
-            return say("forgotten" if changed else "nothing_to_forget")
+            return say("forgotten" if changed else
+                       "forget_what" if unsure else "nothing_to_forget")
 
         items = self.memories.get(group_id, [])
         if not is_admin:
@@ -914,6 +1092,14 @@ class Memory:
             self._save_episodes()
         return gone
 
+    def _forget_self(self, conv: str, hit: Callable[[str], bool]) -> list[dict]:
+        """Delete what the character said about itself here that matches."""
+        gone = [row for row in self.self_book.said_in(conv) if hit(row["text"])]
+        if gone:
+            self.self_book.remove(gone)
+            self._save_self_book()
+        return gone
+
     def _purge_seqs(self, conv: str, seqs) -> int:
         """Delete the lines with these sequence numbers from this chat's
         window, spill, their copy on disk and the log. A line not yet written
@@ -1001,7 +1187,7 @@ class Memory:
             if not isinstance(row, dict):
                 return True
             text = row.get("text", row.get("content", ""))
-            if not (isinstance(text, str) and hit(text) and mine(row)):
+            if not (isinstance(text, str) and hit(_clean_prompt_source(text)) and mine(row)):
                 return True
             if aside is not None and aside(text):
                 uncounted += 1
@@ -1061,6 +1247,22 @@ class Memory:
             logger.warning("[Agent] chat log not rewritten: %s", e)
             return 0
 
+    def _forget_whys(self, conv: str, about: Iterable[str] = (), everywhere: bool = False) -> None:
+        """What is forgotten or corrected may be retold in the model's own words
+        on a decision: those go in every chat whose prompt could hold it, that
+        is `conv`, the private chats of whoever it is `about`, every chat when
+        rooms share memory. What was decided stays."""
+        self.__dict__["_why_gen"] = self.__dict__.get("_why_gen", 0) + 1
+        self.__dict__.get("_why", {}).clear()
+        operator = self._operator_ids()
+        chats = {conv} | {channels.dm_routing_key(uid) for one in (*about, channels.dm_user(conv))
+                          for uid in people.same_person(one, operator)}
+        try:
+            for chat in {""} if everywhere or self.memory_share_rooms else chats:
+                self.chat_log.forget_whys(chat)
+        except (OSError, chatlog.LockUnavailable) as e:
+            logger.warning("[Agent] chat log not rewritten: %s", e)
+
     def _drop_vector(self, text: str) -> None:
         if not getattr(self, "embedding_model", "") or not text:
             return
@@ -1079,6 +1281,7 @@ class Memory:
         texts: list[str] = []
         tids: list[str] = []
         refs: set[int] = set()
+        about: set[str] = set()
         if kind == "note":
             items = self.memories.get(conv, [])
             legacy = bool(_TEXT_KEY.fullmatch(item_id))
@@ -1093,6 +1296,7 @@ class Memory:
             self._save_memories()
             texts = [it["text"] for it in hits]
             refs = {r for it in hits for r in chatlog.refs_of(it)}
+            about = {str(it.get("user_id") or "") for it in hits}
         elif kind == "episode":
             store = self.episode_store
             row = store.get(conv, item_id) if item_id else None
@@ -1112,6 +1316,14 @@ class Memory:
             store.drop_thread(conv)
             self._save_episodes()
             texts = [thread.get("text", "")]
+        elif kind == "self":
+            row = self.self_book.get(item_id)
+            if row is None or row.get("conv") != conv:
+                return ""
+            tids = [self._trash_put(conv, "self", row, "forgotten_page", by)]
+            self.self_book.remove([row])
+            self._save_self_book()
+            texts = [row["text"]]
         elif kind == "core":
             text = self.core_memory.get(conv)
             if text is None:
@@ -1133,15 +1345,63 @@ class Memory:
             shared = {r for it in self.memories.get(conv, []) for r in chatlog.refs_of(it)}
             shared |= {r for ep in self.episode_store.episodes(conv) for r in chatlog.refs_of(ep)}
             self._purge_seqs(conv, refs - shared)
-        if kind in ("note", "episode"):
+        if kind in ("note", "episode", "self"):
             self._purge_echoes(conv, texts)
+        # Whole: the held lines have no numbers, and an item is worded unlike them.
+        self.stickers.forget_lines(conv)
+        decision_log.LOG.forget(conv)
+        self.pending_reactions.drop_conversation(channels.learning_key(conv))
+        self._forget_whys(conv, about, kind == "self")
         self._forgot(conv)
         self._save_memory_state()
+        self._maybe_flush_recent(force=True)
         return next((t for t in tids if t), "-")
 
-    def _forget_note(self, conv: str, note_id: str) -> bool:
-        """The local page's forget: one note, by id or `embeddings.text_key`."""
-        return bool(self._forget_item(conv, "note", note_id))
+    def _correct_item(self, conv: str, kind: str, item_id: str, text: str,
+                      by: str = "page") -> str:
+        """A person's own wording for one item. The earlier wording goes to the
+        trash, whose id comes back: "" when the item is gone, "invalid" when
+        the new words are too long or do not pass the memory checks."""
+        limit = episodes_mod.WORDING_MAX[kind]
+        text = self._validate_memory_text(text, limit + 1, markers=kind in ("episode", "thread"))
+        if not text or len(text) > limit:
+            return "invalid"
+        if kind == "core":
+            old = self.core_memory.get(conv)
+            if old is None:
+                return ""
+            tid = self._trash_put(conv, "core", {
+                "text": old, "at": self.memory_state.core_at(conv) or 0.0}, "rewritten", by)
+            self.core_memory[conv] = text
+            self._save_core_memory()
+            self.memory_state.set_core_at(conv, time.time())
+            self._save_memory_state()
+            self._forget_whys(conv)
+            self._forgot(conv)
+            return tid or "-"
+        store = self.episode_store
+        row, save = {
+            "note": (next((it for it in self.memories.get(conv, []) if it.get("id") == item_id), None),
+                     self._save_memories),
+            "episode": (store.get(conv, item_id), self._save_episodes),
+            "thread": (store.thread(conv), self._save_episodes),
+            "self": (next((r for r in self.self_book.said_in(conv) if r["id"] == item_id), None),
+                     self._save_self_book)}[kind]
+        if not row or row.get("id") != item_id:
+            return ""
+        tid = self._trash_put(conv, kind, row, "rewritten", by)
+        self._drop_vector(row["text"])
+        row["text"] = text
+        if kind == "note":
+            # Said on purpose now, so a consolidation leaves it as it is.
+            row.pop("auto", None)
+            row.update(time=time.time(), imp=memstore.IMP_COMMAND)
+        elif kind == "self":
+            row["all"] = not row.get("due") and self._for_all_chats(text)
+        save()
+        self._forget_whys(conv, {str(row.get("user_id") or "")}, kind == "self")
+        self._forgot(conv)
+        return tid or "-"
 
     def _trash_live(self, row: dict) -> bool:
         """Is a trash row's item still in its store, unchanged: a crash came
@@ -1160,27 +1420,19 @@ class Memory:
                 and live.get("text") == text
         if kind == "core":
             return self.core_memory.get(conv) == text
+        if kind == "self":
+            live = self.self_book.get(item.get("id", ""))
+            return bool(live) and live.get("text") == text
         return False
 
     def _removed_items(self, conv: Optional[str] = None,
                        now: Optional[float] = None) -> list[dict]:
         """What can still be restored, newest first, each with its text and
         the time it stops being restorable."""
-        rows = self.memory_trash.list(conv, now, live=self._trash_live)
+        rows = [row for row in self.memory_trash.list(conv, now, live=self._trash_live)
+                if row.get("kind") != "self" or (row.get("item") or {}).get("of", 1) == self.self_book.who]
         return [dict(row, text=str((row.get("item") or {}).get("text", "")),
                      until=memtrash.restorable_until(row)) for row in rows]
-
-    def _removed_reaching(self, conv: str, now: Optional[float] = None) -> list[dict]:
-        """What can be restored where `conv` is shown: its own removed items
-        and the removed notes of the other chats whose notes reach it."""
-        rows = self._removed_items(conv, now)
-        reader = channels.dm_user(conv)
-        if reader:
-            about = self._about_elsewhere(reader, conv)
-            rows += [r for r in self._removed_items(None, now) if r.get("kind") == "note"
-                     and about(str(r.get("conv") or ""), r.get("item") or {})]
-            rows.sort(key=lambda r: _num(r.get("at"), float) or 0.0, reverse=True)
-        return rows
 
     def _restore(self, tid: str, by: str = "page") -> str:
         """Bring a removed item back: "ok", "gone" (unknown, expired or already
@@ -1253,6 +1505,18 @@ class Memory:
             self._save_core_memory()
             self.memory_state.set_core_at(conv, now)
             self._save_memory_state()
+        elif kind == "self":
+            if not self._validate_memory_candidate(item.get("text")):
+                return "invalid"
+            live = self.self_book.get(item.get("id", ""))
+            if live and live["text"] == item["text"]:
+                return "exists"
+            if live:
+                self._trash_put(conv, "self", live, "replaced", by, ref=item["id"])
+                live.update(item)
+            else:
+                self.self_book.rows.append(item)
+            self._save_self_book()
         else:
             return "invalid"
         try:
@@ -1263,6 +1527,7 @@ class Memory:
 
     def _forget_chat(self, conv: str) -> bool:
         """Forget this chat: every fact, event, the summary, the core note,
+        what the character said about itself there, how long it knows them,
         the recent lines and the chat's trash rows. Nothing is restorable."""
         changed = False
         rows = self.memories.pop(conv, None)
@@ -1277,6 +1542,14 @@ class Memory:
         if self.core_memory.pop(conv, None) is not None:
             changed = True
             self._save_core_memory()
+        said = self.self_book.said_in(conv)
+        if self.self_book.remove(said):
+            changed = True
+            self._save_self_book()
+        self._forget_whys(conv, {str(it.get("user_id") or "") for it in rows or []}, bool(said))
+        self.people_book.drop_conv(conv)
+        self.places.forget(conv)
+        decision_log.LOG.forget(conv)
         try:
             trashed = self.memory_trash.drop_where(lambda row: row["conv"] == conv)
         except OSError as e:
@@ -1319,7 +1592,137 @@ class Memory:
         for ep in old.get("episodes") or []:
             self._drop_vector(ep.get("text", ""))
         self._final_copies(lambda key, _row: key != conv)
+        # Somebody known from another chat keeps the name.
+        self._approvals().forget(uid or conv, name=not (uid and self._knows(uid)))
         return changed
+
+    def _knows(self, uid: str) -> bool:
+        """Has this person written, or is anything remembered of them by their id?"""
+        conv = channels.dm_routing_key(uid)
+        return (any(uid in members for members in self.people_book.data.values())
+                or conv in self.memories or conv in self.core_memory or conv in self.episode_store.data
+                or any(it.get("user_id") == uid for items in self.memories.values() for it in items))
+
+    def _all_chats(self) -> set[str]:
+        """Every chat a line, a memory or a route is kept of."""
+        return {str(conv) for conv in (
+            *self.memories, *self.core_memory, *self.episode_store.data, *self.people_book.data, *self.places.data,
+            *self.buffers, *self._recent.convs, *self.connector_handles.keys(),
+            *(row.get("conv") for row in self.self_book.rows)) if conv}
+
+    def _names_of(self, uid: str, rooms: Iterable[str]) -> tuple[set[str], Callable[[str], bool]]:
+        """(every name this person went by, the test whether a text names them)."""
+        names: set[str] = set()
+        others = {self.persona_name, self.admin_name}
+        never = people.words_of(others) | others
+        for spec in chatlangs.SPECS.values():
+            never |= spec.stopwords
+        notes = [it for items in self.memories.values() for it in items]
+        told = [(who, row.get("name")) for members in self.people_book.data.values() for who, row in members.items()]
+        told += [(it.get(who), it.get(name)) for it in notes
+                 for who, name in (("user_id", "user_name"), ("said_by", "said_by_name"))]
+        for who, name in told:
+            (names if who == uid else others).add(str(name or ""))
+        for conv in rooms:
+            held = self._recent.snapshot(conv) or {}
+            names |= {str(row.get("name") or "") for row in (
+                *self.chat_log.read(conv), *self._log_rows(conv), *held.get("lines", ()), *held.get("spill", ()))
+                if row.get("user_id") == uid}
+        names.discard("")
+        return names, people.naming(names, people.words_of(others), never)
+
+    def _forget_person(self, uid: str) -> Optional[int]:
+        """Forget one person everywhere: their private chat whole, their lines in every group, and what was
+        noted, told or summed up about them. What others wrote stays, and what is noted of others; so do an
+        approval and what was learned. Nothing is restorable. How many remembered items went; None for the
+        operator and for somebody unknown."""
+        if not uid or uid in self._operator_ids() or people.is_page_id(uid) or not self._knows(uid):
+            return None
+        private = channels.dm_routing_key(uid)
+        chats = sorted(self._all_chats() - {private})
+        rooms = [conv for conv in chats if not channels.is_dm(conv)]
+        names, hit = self._names_of(uid, rooms)
+        store = self.episode_store
+
+        def about(conv: str, it: dict) -> bool:
+            # What a group keeps about nobody by id may still name them.
+            return it.get("user_id") == uid or (
+                not it.get("user_id") and not channels.is_dm(conv) and hit(it.get("text", "")))
+
+        def part_of(ep: dict) -> bool:
+            return uid in ep.get("who", ()) or hit(ep.get("text", ""))
+
+        def anything(_text: str) -> bool:
+            return True
+
+        count = (len(self.memories.get(private, ())) + len(store.episodes(private)) + bool(store.thread(private))
+                 + len(self.self_book.said_in(private)) + (private in self.core_memory))
+        self._forget_chat(private)
+        touched = {conv for conv in rooms if uid in self.people_book.data.get(conv, ())}
+        for conv in chats:
+            items = self.memories.get(conv, [])
+            gone = [it for it in items if about(conv, it)]
+            items[:] = [it for it in items if not about(conv, it)]
+            for it in items:
+                # Told by them of somebody else: it stays there, told by nobody named.
+                for by in ("said_by", "saved_by"):
+                    if it.get(by) == uid:
+                        it[by] = "someone"
+                        it.pop(f"{by}_name", None)
+            gone += self._forget_events(conv, anything, part_of) + self._forget_self(conv, hit)
+            cut = self._forget_in_thread(conv, hit, anything) + self._forget_in_core(conv, hit, anything)
+            if conv in rooms:
+                self._purge_lines(conv, anything, lambda row: row.get("user_id") == uid)
+                decision_log.LOG.forget(conv, names)
+            for text in (row["text"] for row in gone):
+                self.memory_state.add_tombstone(conv, memstore.token_hashes(text))
+                self._drop_vector(text)
+            self._purge_echoes(conv, [row["text"] for row in gone])
+            count += len(gone) + cut
+            if gone or cut:
+                touched.add(conv)
+        self._save_memories()
+
+        def of_them(conv: str, it: dict) -> bool:
+            return about(conv, it) or uid in (it.get("said_by"), it.get("saved_by"))
+
+        def trashed(row: dict) -> bool:
+            conv, kind, item = row["conv"], row["kind"], row["item"]
+            return (of_them(conv, item) if kind == "note" else part_of(item) if kind == "episode"
+                    else hit(item.get("text", "")))
+        for row in self.memory_trash.drop_where(trashed):
+            self._drop_vector(row["item"].get("text", ""))
+        for conv in touched:
+            self._forgot(conv)
+            self.pending_reactions.drop_conversation(channels.learning_key(conv))
+            self.stickers.forget_lines(conv)
+        self._save_memory_state()
+        self._forget_marks(uid, names)
+        self.teacher_stats.forget_name(uid)
+        self._approvals().forget(uid)
+        # A reason in the model's own words may name them in any chat.
+        self._forget_whys(private, everywhere=True)
+        self._final_copies(lambda conv, row: conv != private and not of_them(conv, row))
+        # Last: until it is gone, a forget cut short can be asked for again.
+        self.people_book.forget(uid)
+        return count
+
+    def _forget_marks(self, uid: str, names: Iterable[str]) -> None:
+        """What a running character holds of a person between turns: who called, quotes, when to write to them."""
+        held = vars(self)
+        for recent in held.get("active_users", {}).values():
+            kept = [row for row in recent if row[0] != uid]
+            recent.clear()
+            recent.extend(kept)
+        calls, index = held.get("_sticky_call", {}), held.get("_msg_index", {})
+        for conv in [conv for conv, call in calls.items() if uid in (caller[1] for caller in call["callers"])]:
+            del calls[conv]
+        said = tuple(f"{name}: " for name in names)
+        for mid in [mid for mid, line in index.items() if line.startswith(said)]:
+            del index[mid]
+        for name in ("last_dm_activity_at", "last_proactive_at", "_opener_sent_at", "_last_elicit_at"):
+            for key in (uid, channels.dm_learning_key(uid)):
+                held.get(name, {}).pop(key, None)
 
     def _validate_memory_text(self, text, max_chars: int, markers: bool = False) -> str:
         """The memory validator; with `markers`, the chat's own [image:...]
@@ -1362,7 +1765,8 @@ class Memory:
         for code, spec in chatlangs.SPECS.items():
             if name:
                 vocative = f"(?:{spec.vocative})?" if spec.vocative else ""
-                head = (lead + r"(?:@\S+\s*)*?@?" + name + vocative
+                # One way alone to read a row of @: with more of them it would never end.
+                head = (lead + r"(?:@[^\s@]+\s*)*?@?" + name + vocative
                         + r"\s*[，,:：、]?\s*")
             else:
                 head = lead + r"(?:@\S*\s*)?[，,]?\s*"
@@ -1563,8 +1967,7 @@ class Memory:
         identity or permissions are refused like imperatives."""
         if secret(text):
             return ""
-        note = str(text or "").strip().replace("\r", " ").replace("\n", " ")
-        note = re.sub(r"\s+", " ", note)[:max_chars]
+        note = " ".join(_clean_prompt_source(text).split())[:max_chars]
         if not note or any(token in note for token in ("<", ">", "{", "}", "[", "]")):
             return ""
 

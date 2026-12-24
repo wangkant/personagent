@@ -100,7 +100,7 @@ class ConnectorSink:
 
     def __init__(self, platform: str = "", native: bool = False,
                  bot_id: str = "", prefiltered: bool = True,
-                 text_only: bool = False) -> None:
+                 text_only: bool = False, reply_handle: str = "") -> None:
         # For re-prefixing outbound mentions (message_to_reply_item).
         self.platform = platform
         self.native = native
@@ -109,11 +109,15 @@ class ConnectorSink:
         self.prefiltered = prefiltered
         # The conversation shows only text (capability TEXT_ONLY): no stickers.
         self.text_only = text_only
+        # Where this event is answered: its own topic or thread of the chat.
+        self.reply_handle = reply_handle
         self.items: list[dict] = []
         self.closed = False
         # Set once the turn clears admission, so a silence is not handed to
         # the connector's own model.
         self.owned = False
+        # Why a private turn said nothing (dm.py).
+        self.quiet = ""
 
     def add(self, message) -> bool:
         if self.closed:
@@ -306,9 +310,9 @@ def synthesize_onebot_payload(
                         data["quote_name"] = name[:64]
             message.append({"type": "reply", "data": data})
     # Addressed without a mention (a Telegram reply to the bot): prepend a
-    # synthetic at so _is_at_me fires.
+    # synthetic at so _is_at_me fires; nobody wrote it, so no text shows it.
     if event.get("addressed") and not has_self_mention:
-        message.insert(0, {"type": "at", "data": {"qq": self_mention_id}})
+        message.insert(0, {"type": "at", "data": {"qq": self_mention_id, "implied": True}})
 
     payload: dict = {
         "post_type": "message",
@@ -323,6 +327,8 @@ def synthesize_onebot_payload(
     if message_type == "group":
         payload["group_id"] = _ns(
             platform, native, event.get("conversation_id", ""))
+        if event.get("parent_id") not in (None, ""):
+            payload["_parent_id"] = _ns(platform, native, event["parent_id"])
     mid = event.get("message_id")
     if mid is not None and mid != "":
         # Per-conversation dedupe key (see _ns_mid); a DM's is its sender.

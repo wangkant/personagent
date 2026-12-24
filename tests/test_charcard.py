@@ -241,8 +241,9 @@ def test_the_lorebook_goes_through_the_world_info_import():
         {"keys": [], "content": "always", "constant": True, "enabled": True},
     ]})).encode())
     entries, skipped, partly = charcard.lorebook(card)
-    assert entries == [{"name": "oven", "keywords": ["oven"], "content": "The oven is old.", "priority": 7}]
-    assert skipped == {"regex": 1, "disabled": 1, "always_on": 1} and partly == {"decorators": 1}
+    assert entries == [{"name": "oven", "keywords": ["oven"], "content": "The oven is old.", "priority": 7},
+                       {"name": "always", "keywords": [], "content": "always", "priority": 100, "always": True}]
+    assert skipped == {"regex": 1, "disabled": 1} and partly == {"decorators": 1}
 
 
 # ---- applying, backups, export and the round trip
@@ -293,7 +294,8 @@ def test_export_then_import_is_the_same_character(home, kind):
     sw.write_env(home / ".env", {"ADMIN_NAME": "Kim"})
     raw = v2(nickname="Lu", description="{{char}} bakes for {{user}}.",
              character_book={"entries": [{"keys": ["oven", "stove"], "content": "Old oven, {{user}} fixed it.",
-                                          "enabled": True, "insertion_order": 9, "comment": "oven"}]})
+                                          "enabled": True, "insertion_order": 9, "comment": "oven"},
+                                         {"keys": [], "content": "The sea is near.", "constant": True}]})
     first = charcard.read(png({"chara": raw}))
     text = charcard.compose(first, name="Luna", lang="en", admin_name="Kim")
     charcard.apply(home, first, charcard.PARTS, name="Luna", persona=text, values=values(home))
@@ -398,10 +400,20 @@ def test_the_page_saves_a_card_in_a_known_folder_only(page):
 
 
 def test_the_persona_box_takes_a_long_imported_persona(page, home):
-    text = "人" * welcome.PERSONA_LIMIT
-    response = page.post("/api/persona", headers=HEADERS, json={"text": text})
+    text = "人" * charcard.PERSONA_LIMIT
+    response = page.post("/api/settings", headers=HEADERS, json={"character": {"persona": text}})
     assert response.status_code == 200
-    assert page.get("/api/catalog", headers=HEADERS).json()["personaLimit"] == welcome.PERSONA_LIMIT
+    assert page.get("/api/catalog", headers=HEADERS).json()["personaLimit"] == charcard.PERSONA_LIMIT
+
+
+def test_a_card_can_be_downloaded_by_another_device(page):
+    for kind, media in (("png", "image/png"), ("json", "application/json")):
+        assert page.get(f"/api/cards/file?format={kind}").status_code == 403
+        response = page.get(f"/api/cards/file?format={kind}", headers=HEADERS)
+        assert response.headers["content-type"] == media
+        assert response.headers["content-disposition"] == f"attachment; filename*=UTF-8''Mira.card.{kind}"
+        assert charcard.read(response.content).name == "Mira"
+    assert page.get("/api/cards/file?format=exe", headers=HEADERS).json()["error"] == "card_invalid_place"
 
 
 # ---- the draft

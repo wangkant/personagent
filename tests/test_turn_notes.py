@@ -1,4 +1,4 @@
-"""Group turns: Activity rows for callers answered together when the turn
+"""Group turns: decision log rows for callers answered together when the turn
 fails, and the backlog rule against a connector whose clock runs behind."""
 from __future__ import annotations
 

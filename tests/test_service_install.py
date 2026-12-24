@@ -112,7 +112,7 @@ def test_the_plist_keeps_up_running_and_logs_with_the_rest(home):
 
 
 def test_the_service_keeps_the_path_of_the_terminal_that_installs_it(home, monkeypatch):
-    """launchd and systemd start with a short PATH of their own, where a tool's uvx or npx is not found."""
+    """launchd and systemd start with a short PATH of their own, where uv or git is not found."""
     monkeypatch.setenv("PATH", '/opt/homebrew/bin:/home/a b/.nvm/100%/bin:/q"uote\\d:$HOME/bin')
     kept = [line for line in service.unit(home).splitlines() if line.startswith('Environment="PATH=')]
     check("one unit line: % doubled, \\ and \" escaped, $ as it is", kept == [

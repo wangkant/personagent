@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 
 from persona_agent.agent import Agent
-from persona_agent.endpoints import adapt_rejected_payload
+from persona_agent.endpoints import CHECKS_FILE, adapt_rejected_payload
 from persona_agent.textproc import TextProcessing
 
 from helpers import check, isolated_agent
@@ -596,14 +596,14 @@ async def test_json_mode_blank_falls_back_to_plain_text(tmp: Path) -> None:
           and payloads[0].get("response_format") == {"type": "json_object"}
           and "response_format" not in payloads[1],
           repr([sorted(p) for p in payloads]))
-    reply, _r, _i, _m = TextProcessing._parse_model_output(out)
+    reply, _r, _i, _m, _s = TextProcessing._parse_model_output(out)
     check("...and the recovered prose reaches the parser as the reply",
           reply == "the street is gone by morning", repr((out, reply)))
 
     # The system prompt still asks for JSON, and the model sometimes obliges
     # with response_format gone: pass it through rather than nest it.
     out = await call('{"reply": "already protocol-shaped"}', plain_text_fallback=True)
-    reply, _r, _i, _m = TextProcessing._parse_model_output(out)
+    reply, _r, _i, _m, _s = TextProcessing._parse_model_output(out)
     check("a protocol object from the retry is passed through, not double-wrapped",
           reply == "already protocol-shaped", repr((out, reply)))
     out = await call('```json\n{"reply": "fenced"}\n```', plain_text_fallback=True)
@@ -751,7 +751,7 @@ async def test_error_cooldown_cools_only_failed_model(tmp: Path) -> None:
 
 async def test_a_side_model_failure_does_not_cool_the_group_model(tmp: Path) -> None:
     """The defect the per-model clock fixes: one scalar clock meant a failing
-    LLM_DM_MODEL, LLM_JUDGE_MODEL or EVAL_MODEL -- any model sent through
+    LLM_DM_MODEL or LLM_JUDGE_MODEL -- any model sent through
     _call_llm -- armed the cooldown and moved every group reply to the
     fallback, though the primary never failed."""
     agent = _two_model_agent(tmp)
@@ -917,13 +917,13 @@ async def test_the_fallback_model_calls_its_own_endpoint(tmp: Path) -> None:
     """The fallback model used to be only a NAME on the primary's endpoint, so
     an outage at the primary's provider took the fallback down with it.
     LLM_FALLBACK_BASE_URL / LLM_FALLBACK_API_KEY give it an endpoint of its own, used
-    wherever that model is called: the in-call failover, and the gate,
-    search decision and self-eval, whose models default to it."""
+    wherever that model is called: the in-call failover, and the gate
+    and search decision, whose models default to it."""
     agent = _two_model_agent(tmp)
     agent.base_url, agent.api_key = "https://primary.example", "primary-key"
     agent.llm_fallback_base_url = "https://fallback.example/v1"
     agent.llm_fallback_api_key = "fallback-key"
-    agent.llm_judge_model = agent.eval_model = "fallback"  # what blank resolves to
+    agent.llm_judge_model = "fallback"  # what blank resolves to
     agent.llm_dm_model = "dm-model"
     primary = ("https://primary.example/v1/chat/completions", "Bearer primary-key")
     fallback = ("https://fallback.example/v1/chat/completions", "Bearer fallback-key")
@@ -938,14 +938,6 @@ async def test_the_fallback_model_calls_its_own_endpoint(tmp: Path) -> None:
     seen.clear()
     await agent._decide_and_search([], hint="what is the price of gold today")
     check("search decision: the judge model is the fallback, so its endpoint",
-          seen == [(*fallback, "fallback")], repr(seen))
-
-    seen.clear()
-    agent.examples_seed_file = tmp / "examples.seed.jsonl"
-    agent.examples_file = tmp / "examples.jsonl"
-    await agent._evaluate_reply("g", "called", "question", "a reply", None, "chat",
-                                ["Alice: question"])
-    check("self-eval: the eval model is the fallback, so its endpoint",
           seen == [(*fallback, "fallback")], repr(seen))
 
     seen.clear()
@@ -1092,6 +1084,7 @@ async def test_the_startup_probe_learns_whether_an_endpoint_takes_thinking(tmp: 
         agent.model = agent.llm_fallback_model = agent.llm_judge_model = "m"
         seen: list = []
         agent._http = lambda **kw: _ThinkingSpy(seen, rejects=rejects)
+        (tmp / CHECKS_FILE).unlink(missing_ok=True)
         await agent.probe_models()
         url = "https://custom.example/v1/chat/completions"
         check(f"the probe asked about `thinking` (rejects={bool(rejects)})",
@@ -1300,6 +1293,8 @@ async def test_a_separate_fallback_endpoint_is_probed_at_startup(tmp: Path) -> N
           [m for _u, _k, m in seen] == ["primary"], repr(seen))
     agent.llm_fallback_base_url = "https://fallback.example"
     seen.clear()
+    # Forgotten, or the first check would hold for a day.
+    (tmp / CHECKS_FILE).unlink()
     await agent.probe_models()
     check("probe: a fallback on its own endpoint is probed there too",
           [(u, m) for u, _k, m in seen]
@@ -1538,18 +1533,15 @@ def _noise_png() -> bytes:
 
 async def test_the_short_calls_turn_thinking_off_the_way_a_reply_does(
         tmp: Path, monkeypatch) -> None:
-    """Self-eval, the vision calls and the doctor's probes went through an
-    older switch keyed on the model's name. On a host that takes `thinking`
-    (DeepSeek, Zhipu, Moonshot, Ark) it left hidden reasoning on, so every
-    self-eval call paid for reasoning nobody reads."""
+    """The vision calls and the doctor's probes went through an older switch
+    keyed on the model's name. On a host that takes `thinking` (DeepSeek,
+    Zhipu, Moonshot, Ark) it left hidden reasoning on."""
     from persona_agent import health
 
     agent = isolated_agent(tmp, base_url="https://api.deepseek.com")
-    agent.model = agent.llm_fallback_model = agent.eval_model = "chat-model"
-    agent.examples_seed_file = tmp / "examples.seed.jsonl"
-    agent.examples_file = tmp / "examples.jsonl"
+    agent.model = agent.llm_fallback_model = "chat-model"
     verdict = _answer('{"score": 3, "reason": "fine", "tacky": false}', tokens=1)
-    http = _Scripted(verdict, verdict, verdict)
+    http = _Scripted(verdict, verdict)
     agent._http = http
 
     await agent._call_llm("sys", [{"role": "user", "content": "hi"}],
@@ -1558,17 +1550,11 @@ async def test_the_short_calls_turn_thinking_off_the_way_a_reply_does(
     switch = http.payloads[-1].get("thinking")
     check("a reply turns thinking off", switch == {"type": "disabled"}, repr(switch))
 
-    await agent._evaluate_reply("g", "called", "question", "a reply", None, "chat",
-                                ["Alice: question"])
-    check("self-eval carries the same switch",
-          len(http.payloads) == 2 and http.payloads[-1].get("thinking") == switch,
-          repr(http.payloads[-1].get("thinking")))
-
     agent.vision_model, agent.vision_api_key = "vision-model", "vision-key"
     agent.vision_base_url = "https://open.bigmodel.cn/api/paas/v4"
     await agent._judge_sticker_aesthetic(_noise_png())
     check("a vision call carries it",
-          len(http.payloads) == 3 and http.payloads[-1].get("thinking") == switch,
+          len(http.payloads) == 2 and http.payloads[-1].get("thinking") == switch,
           repr(http.payloads[-1].get("thinking")))
 
     probes: list = []
@@ -1581,38 +1567,12 @@ async def test_the_short_calls_turn_thinking_off_the_way_a_reply_does(
     for name, value in (
             ("LLM_API_KEY", "k"), ("LLM_BASE_URL", "https://api.deepseek.com"),
             ("LLM_MODEL", "chat-model"), ("LLM_FALLBACK_MODEL", ""),
-            ("EVAL_MODEL", "chat-model"), ("VISION_MODEL", "vision-model"),
-            ("VISION_API_KEY", "vision-key"), ("EVAL_ENABLED", "true"),
+            ("VISION_MODEL", "vision-model"), ("VISION_API_KEY", "vision-key"),
             ("VISION_BASE_URL", "https://open.bigmodel.cn/api/paas/v4")):
         monkeypatch.setenv(name, value)
-    health.check_eval()
     health.check_vision()
-    check("the eval and vision probes carry it",
-          [p.get("thinking") for p in probes] == [switch, switch], repr(probes)[:300])
-
-
-async def test_self_eval_learns_an_unknown_endpoint_like_any_reply_call(
-        tmp: Path) -> None:
-    agent = make_agent(tmp, "https://proxy.example/v1")
-    agent.eval_model = "m"
-    agent.examples_seed_file = tmp / "examples.seed.jsonl"
-    agent.examples_file = tmp / "examples.jsonl"
-    http = _Endpoint(lambda p: (400, "property 'thinking' is unsupported")
-                     if "thinking" in p else (200, ""))
-    agent._http = http
-
-    async def evaluate() -> None:
-        await agent._evaluate_reply("g", "called", "question", "a reply", None,
-                                    "chat", ["Alice: question"])
-
-    await evaluate()
-    check("self-eval asks an unknown endpoint, and resends without on a refusal",
-          http.sent == [("m", True), ("m", False)], repr(http.sent))
-    http.sent.clear()
-    await evaluate()
-    await _gate(agent)
-    check("the answer is remembered, for self-eval and for the gate alike",
-          http.sent == [("m", False), ("m", False)], repr(http.sent))
+    check("the vision probe carries it",
+          [p.get("thinking") for p in probes] == [switch], repr(probes)[:300])
 
 
 def test_a_call_that_cannot_ask_goes_by_what_is_known_of_the_endpoint() -> None:
@@ -1681,7 +1641,7 @@ def test_k2s_one_temperature_is_given_only_to_a_caller_that_asks() -> None:
 
 
 async def test_the_gate_keeps_its_temperature_on_a_k2_model(tmp: Path) -> None:
-    """With thinking off K2 is given one temperature by self-eval, vision and
+    """With thinking off K2 is given one temperature by vision and
     the doctor's probes (tests/test_deployment.py). Moving them onto the
     replies' switch gave it to every caller, so the gate's 0.3, chosen to keep
     the decision to speak steady, went out as 0.6."""
@@ -1694,19 +1654,13 @@ async def test_the_gate_keeps_its_temperature_on_a_k2_model(tmp: Path) -> None:
     def k2_agent(name: str, base_url: str, model: str) -> tuple:
         agent = isolated_agent(tmp / name, base_url=base_url)
         agent.model = agent.llm_fallback_model = agent.llm_judge_model = model
-        agent.eval_model = model
-        agent.examples_seed_file = tmp / name / "examples.seed.jsonl"
-        http = _Scripted(*[verdict] * 4)
+        http = _Scripted(*[verdict] * 3)
         agent._http = http
         return agent, http
 
-    async def evaluate(agent: Agent) -> None:
-        await agent._evaluate_reply("g", "called", "question", "a reply", None,
-                                    "chat", ["Alice: question"])
-
     moonshot = "https://api.moonshot.cn/v1"
     agent, http = k2_agent("moonshot", moonshot, "kimi-k2.6")
-    await agent._gate(SimpleNamespace(gate_system="sys", user="hi"))
+    await agent._gate(SimpleNamespace(gate_system="sys", gate_user="hi"))
     p = http.payloads[-1]
     check("the gate: thinking off, at the temperature it chose",
           len(http.payloads) == 1 and p.get("thinking") == off
@@ -1718,28 +1672,22 @@ async def test_the_gate_keeps_its_temperature_on_a_k2_model(tmp: Path) -> None:
     check("a thinking-off call that sets no temperature is not given one",
           p.get("thinking") == off and "temperature" not in p, repr(p))
 
-    await evaluate(agent)
-    p = http.payloads[-1]
-    check("self-eval: thinking off at K2's temperature",
-          len(http.payloads) == 3 and p.get("thinking") == off
-          and p["temperature"] == 0.6, repr(p))
     agent.vision_model, agent.vision_api_key = "kimi-k2.6", "vision-key"
     agent.vision_base_url = moonshot
     await agent._judge_sticker_aesthetic(_noise_png())
     p = http.payloads[-1]
     check("a vision call: thinking off at K2's temperature",
-          len(http.payloads) == 4 and p.get("thinking") == off
+          len(http.payloads) == 3 and p.get("thinking") == off
           and p["temperature"] == 0.6, repr(p))
 
     openrouter = "https://openrouter.ai/api/v1"
     agent, http = k2_agent("openrouter", openrouter, "moonshotai/kimi-k2")
-    await evaluate(agent)
     agent.vision_model, agent.vision_api_key = "moonshotai/kimi-k2", "vision-key"
     agent.vision_base_url = openrouter
     await agent._judge_sticker_aesthetic(_noise_png())
-    check("on OpenRouter both get its switch and keep their own temperature",
+    check("on OpenRouter it gets that switch and keeps its own temperature",
           [(p.get("reasoning"), "thinking" in p, p["temperature"])
-           for p in http.payloads] == [({"enabled": False}, False, 0)] * 2,
+           for p in http.payloads] == [({"enabled": False}, False, 0)],
           repr(http.payloads)[:400])
 
 
@@ -1915,7 +1863,7 @@ async def test_the_gate_and_the_start_up_check_name_their_purpose(tmp: Path) -> 
         return '{"reply": "[PASS]"}'
 
     agent._call_llm = fake_llm
-    await agent._gate(types.SimpleNamespace(gate_system="s", user="u"))
+    await agent._gate(types.SimpleNamespace(gate_system="s", gate_user="u"))
 
     async def fake_post(*_a, **_kw):
         seen.append(llm._call_purpose.get())

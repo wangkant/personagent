@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from persona_agent import chat, coding, connections, demo, direct, direct_setup, doctor
-from persona_agent import evals, ledger_admin, shortcut
+from persona_agent import chat, coding, connections, direct, direct_setup, doctor
+from persona_agent import ledger_admin, shortcut
 from persona_agent import setup_wizard as sw
 from persona_agent.astrbot_install import start_astrbot
 from persona_agent.direct import base as direct_base
@@ -48,13 +48,13 @@ def test_a_qr_code_falls_back_to_plain_characters(monkeypatch) -> None:
 
 
 def test_a_sign_in_that_cannot_be_shown_is_not_a_network_failure(home, monkeypatch, capsys) -> None:
-    async def scan(client, show, given):
-        show("https://liteapp.example/qr?k=1")
+    async def scan(client, show, given, ask):
+        show("https://liteapp.example/qr?k=1", 300)
         return {"token": "w"}
     monkeypatch.setattr(direct, "sign_in_for", lambda kind: (scan, LookupError))
     spec = connections.platform("weixin_oc")
 
-    def show(content: str) -> None:
+    def show(content: str, lasts: float) -> None:
         "█".encode("cp1252")
     with pytest.raises(RuntimeError, match="^display_failed$"):
         direct_setup.sign_in(spec, {}, show)
@@ -185,17 +185,6 @@ def test_memory_help_lists_its_four_commands(home, capsys) -> None:
           and "Look at what it remembers" in cli._usage())
 
 
-# ---- T9: the demo's ledger line
-
-def test_each_ledger_verb_is_a_whole_sentence() -> None:
-    for lang in ("en", "zh"):
-        text = demo._in(demo._TEXT, lang)
-        for sentence in [*text["verbs"].values(), text["verb_retry"], text["verb_retry_moved"]]:
-            check(f"{lang}: {sentence!r} holds the name and the quotation",
-                  "{who}" in sentence and "{said}" in sentence)
-    check("not the state's key", "rejected" not in demo._TEXT["en"]["verbs"].values())
-
-
 # ---- T10, T19: the start menu
 
 
@@ -211,27 +200,18 @@ def test_the_start_menu_names_a_choice_it_does_not_have(home, monkeypatch, capsy
 
 # ---- T11: an unknown language, and a hook given no JSON
 
-@pytest.mark.parametrize("run", [
-    lambda: chat.run(["--lang", "xx"]),
-    lambda: demo.main(["--lang", "xx"]),
-    lambda: evals.parse_args(["--lang", "xx"]),
-])
-def test_an_unknown_language_is_refused(run, capsys) -> None:
+def test_an_unknown_language_is_refused(capsys) -> None:
     with pytest.raises(SystemExit) as stop:
-        run()
+        chat.run(["--lang", "xx"])
     check("non-zero", stop.value.code == 2)
     check("in one sentence", "invalid choice: 'xx'" in capsys.readouterr().err)
 
 
-def test_a_spelling_of_a_known_language_is_taken() -> None:
-    check("zh_CN", evals.parse_args(["--lang", "zh_CN"]).lang == "zh")
-
-
 @pytest.mark.parametrize("stdin", [b"not json", b"[1, 2]"])
-def test_the_hook_refuses_input_that_is_not_an_event(home, monkeypatch, capsys, stdin) -> None:
+def test_the_hook_never_stops_a_coding_agent(home, monkeypatch, capsys, stdin) -> None:
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(stdin)))
-    check("exit 1, which does not stop the coding agent", coding.hook_main([]) == 1)
-    check("in words", "JSON object" in capsys.readouterr().err)
+    check("exit 0", coding.hook_main() == 0)
+    check("and nothing said", capsys.readouterr() == ("", ""))
 
 
 # ---- T12: --no-input never waits for a scan
@@ -284,10 +264,6 @@ def test_each_option_says_what_it_belongs_to(home) -> None:
         sw.connect_main(["telegram", "--qq"])
     check("--qq is astrbot's", str(qq.value.code) == "--qq: used only with astrbot, not with a chat platform",
           str(qq.value.code))
-    with pytest.raises(SystemExit) as react:
-        sw.connect_main(["telegram", "--react"])
-    check("--react is the coding assistants'", "claude-code and codex" in str(react.value.code)
-          and "astrbot" not in str(react.value.code), str(react.value.code))
 
 
 # ---- T20: doctor names the directly connected platforms
@@ -349,5 +325,5 @@ def test_a_missing_home_is_named_and_left_uncreated(tmp_path, monkeypatch, capsy
     monkeypatch.setenv("AGENT_LANG", "en")
     check("refused", cli.main(["--home", str(missing), command]) == 2)
     err = capsys.readouterr().err
-    check("names the folder and init", f"no personagent home at {missing}" in err and " init`" in err, err)
+    check("names the folder and init", f"no personagent folder at {missing}" in err and " init`" in err, err)
     check("creates nothing", not missing.exists())

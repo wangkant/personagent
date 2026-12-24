@@ -400,7 +400,8 @@ async def test_a_held_command_is_answered_through_the_outbox_when_there_is_one(
         _event(" question one", 2, sender="1", name="Ann", at_bot=True, **OUTBOX)))
     await started.wait()
     command = asyncio.create_task(agent.handle_event(_event(
-        " remember I like cats", 3, sender="2", name="Bob", at_bot=True, **OUTBOX)))
+        " remember I like cats", 3, sender="2", name="Bob", at_bot=True,
+        **dict(OUTBOX, reply_handle="tg-bot:GroupMessage:c1#topic9"))))
     await _settle()
     check("the command's request returns at once, owned and empty",
           command.done() and command.result() == {
@@ -413,6 +414,7 @@ async def test_a_held_command_is_answered_through_the_outbox_when_there_is_one(
     check("its answer is queued for the room as a follow-up",
           len(pulled["deliveries"]) == 1
           and pulled["deliveries"][0]["reason"] == "follow_up"
+          and pulled["deliveries"][0]["reply_handle"].endswith("#topic9")
           and pulled["deliveries"][0]["conversation_key"] == "telegram:c1"
           and pulled["deliveries"][0]["items"][0]["text"] in NOTED, repr(pulled))
     delivery = pulled["deliveries"][0]
@@ -663,7 +665,7 @@ async def test_a_called_draft_that_is_blocked_is_written_once_more(tmp: Path) ->
     handled = await blocked.handle_onebot(_group("Luna?? hello", "x2", at_bot=True))
     check("one retry only, then silence", handled is False and sent == []
           and len(notes) == 2, repr((sent, notes)))
-    check("Activity says it was blocked", _last_reason() == "blocked",
+    check("the decision log says it was blocked", _last_reason() == "blocked",
           repr(decision_log.LOG.recent(GROUP)))
 
 
@@ -674,7 +676,7 @@ async def test_an_unasked_blocked_draft_is_not_retried_but_recorded(tmp: Path) -
     notes = _scripted_think(agent, "😂😂😂", "ok sure")
     await agent.handle_onebot(_group("what a match last night", "u1"))
     check("no retry, nothing sent", sent == [] and len(notes) == 1, repr(notes))
-    check("Activity says it was blocked", _last_reason() == "blocked",
+    check("the decision log says it was blocked", _last_reason() == "blocked",
           repr(decision_log.LOG.recent(GROUP)))
 
 
@@ -689,7 +691,7 @@ async def test_a_called_turn_whose_model_answers_nothing_gets_the_failure_line(
     check("an empty answer is a model failure: the caller is told",
           handled is False and len(sent) == 1
           and sent[0][1] in MODEL_FAILURE_EXCUSES["en"], repr(sent))
-    check("Activity says the model failed", _last_reason() == "model failed",
+    check("the decision log says the model failed", _last_reason() == "model failed",
           repr(decision_log.LOG.recent(GROUP)))
 
 
@@ -927,7 +929,7 @@ def test_two_people_calling_within_one_debounce_are_answered_together(
     check("the @ goes to the latest caller", ats == ["9"], repr(ats))
     rows = decision_log.LOG.recent(GROUP)
     together = [r for r in rows if r["reason"] == "answered together"]
-    check("Activity says Bo was answered together with Cy",
+    check("the decision log says Bo was answered together with Cy",
           len(together) == 1 and together[0]["sender"] == "Bo"
           and together[0]["spoke"] is False, repr(rows))
     check("nothing is left for the next turn", not agent.__dict__.get(
@@ -1288,9 +1290,8 @@ class Storm:
         for _via, uid in self.DMS:
             conv = f"private:{uid}"
             history = agent.dm_history.get(uid, [])
-            ok(f"{conv}: no two user turns in a row",
-               not any(a["role"] == b["role"] == "user"
-                       for a, b in zip(history, history[1:])), history)
+            ok(f"{conv}: each turn has a number of its own",
+               len({turn["seq"] for turn in history}) == len(history), history)
             order = _tokens(m["content"] for m in history)
             ok(f"{conv}: no command or cue is in the history",
                all(t[0] in "wr" for t in order), order)
