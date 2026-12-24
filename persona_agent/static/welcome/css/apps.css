@@ -15,7 +15,7 @@
 #digits { max-width: 12em; }
 .on-phone { display: none; }
 .progress { height: 4px; max-width: 208px; border-radius: 2px; background: var(--tide); overflow: hidden; }
-.progress i { display: block; width: 38%; height: 100%; border-radius: 2px; background: var(--voice); animation: along 1.6s ease-in-out infinite alternate; }
+.progress i { display: block; width: 38%; height: 100%; border-radius: 2px; background: var(--accent); animation: along 1.6s ease-in-out infinite alternate; }
 @keyframes along { from { transform: translateX(-30%); } to { transform: translateX(195%); } }
 
 .trouble, .hello { display: grid; justify-items: start; gap: 14px; }

@@ -101,8 +101,8 @@ export const apps = {
     if (shown === OWN) return { ...page, key: OWN, ...ownView() };
     const spec = catalogApp(shown);
     const one = connected(shown);
-    if (coming() === shown) return { ...page, key: `${shown} on its way`, body: stageBody(spec), mood: "look" };
+    if (coming() === shown) return { ...page, key: `${shown} on its way`, body: stageBody(spec) };
     if (!one || editing) return { ...page, key: `${shown} form`, body: formBody(spec, Boolean(one)) };
-    return { ...page, key: shown, line: oneLine(one), items: oneItems(one), body: oneBody(one), mood: one.hello && !app.chats?.chats.some((chat) => chat.app === shown) ? "wave" : "" };
+    return { ...page, key: shown, line: oneLine(one), items: oneItems(one), body: oneBody(one) };
   },
 };

@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/assets/personagent-cover.webp" alt="personagent und seine sieben Figuren, nebeneinander aufgestellt" width="100%">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/persona_agent/static/app.png" alt="" width="88">
 </p>
 
-<h3 align="center">Ein Agent, der sich wie ein Mensch verhält, auf allen Plattformen, die Sie nutzen.</h3>
+<h1 align="center">personagent</h1>
+
+<p align="center">Ein Agent, der sich wie ein Mensch verhält, auf allen Plattformen, die Sie nutzen.</p>
 
 <p align="center">
   <a href="https://pypi.org/project/personagent/"><img src="https://img.shields.io/pypi/v/personagent?style=flat-square&label=PyPI&labelColor=24292f&color=0969da&cacheSeconds=3600" alt="PyPI"></a>
@@ -20,40 +22,15 @@ personagent ist kostenlos und läuft auf Ihrem eigenen Computer. Das Sprachmodel
 [**Installation**](#installation) | [Plattformen](#plattformen) | [Kosten](#kosten) | [Benutzerhandbuch](https://github.com/wangkant/personagent/blob/main/docs/guide.de.md) | [Neuerungen](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md) (Englisch)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/talk.de.webp" alt="Ein Gruppenchat über den Spieleabend am Freitag. Ben kann nicht kommen und nennt keinen Grund. Nova, die Figur, erinnert sich an seine vierte Fahrprüfung am Samstagmorgen, rät ihm, an den Schulterblick zu denken, und verspricht, ihm seinen Platz freizuhalten." width="920">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/page-chats.de.webp" alt="Die Seite von personagent: links die Chats aller Plattformen, in der Mitte ein geöffneter Gruppenchat, in dem eine Zeile angibt, warum die Figur nicht geantwortet hat, und rechts eine Zusammenfassung und die Erinnerungen der Figur" width="920">
 </p>
 
-## Die Figur weiß, wann sie etwas sagen soll
+## Funktionen
 
-In einer Gruppe antwortet sie, wenn sie angesprochen wird, und beteiligt sich, wenn sie etwas zu sagen hat. Sonst schweigt sie, und personagent zeigt Ihnen den Grund an. Niemand sonst sieht diese Angabe.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/quiet.de.webp" alt="Zwei Ausschnitte aus einem Gruppenchat. Jemand fragt nach dem Ersatzschlüssel und erhält eine Antwort; die Figur schreibt nichts, und eine Zeile lautet: „Keine Antwort: nichts hinzuzufügen“. Danach stimmt die Gruppe über Rosinen im Käsekuchen ab, und die Figur stimmt mit Ja." width="920">
-</p>
-
-## Sie erinnert sich an Personen
-
-Sie merkt sich, was ihr jemand erzählt hat, seit wann sie einander kennen und was noch bevorsteht. Was sie sich merkt, können Sie lesen, korrigieren und entfernen.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/memory.de.webp" alt="Was sich die Figur über Lena gemerkt hat, jeder Eintrag mit Datum, darunter eine Allergie gegen Erdnüsse. Im Chat rät die Figur Lena deshalb vom Saté ab." width="920">
-</p>
-
-## Sieben Figuren oder eine eigene
-
-Wählen Sie eine fertige Figur, beschreiben Sie eine eigene in einem Satz oder importieren Sie eine Charakterkarte. Auf die ernst gemeinte Frage, ob sie eine KI ist, antwortet jede Figur mit Ja.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/cast.de.webp" alt="Die sieben fertigen Figuren, jede mit einem kurzen Beispiel dafür, wie sie schreibt: DeepSeek-chan, Claude-chan, GPT-chan, der gute Zuhörer, die Leseratte, der Gamer und die trockene Humoristin" width="920">
-</p>
-
-## Eine Seite für alles
-
-Die Chats aus all Ihren Apps, die Personen, die Figur und die Einstellungen finden Sie auf einer einzigen Seite auf Ihrem Computer. Die Figur ist in jeder App dieselbe und antwortet nur in den Chats, die Sie genehmigen.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/page-chats.de.webp" alt="Die Seite von personagent: links die Chats aller Plattformen, in der Mitte ein geöffneter Gruppenchat, in dem eine Zeile angibt, warum die Figur nicht geantwortet hat, und rechts die Figur" width="920">
-</p>
+- **Die Figur weiß, wann sie etwas sagen soll.** In einer Gruppe antwortet sie, wenn sie angesprochen wird, und beteiligt sich, wenn sie etwas zu sagen hat. Sonst schweigt sie, und personagent zeigt Ihnen den Grund an. Niemand sonst sieht diese Angabe.
+- **Sie erinnert sich an Personen.** Sie merkt sich, was ihr jemand erzählt hat, seit wann sie einander kennen und was noch bevorsteht. Was sie sich merkt, können Sie lesen, korrigieren und entfernen.
+- **Sieben Figuren oder eine eigene.** Wählen Sie eine fertige Figur, beschreiben Sie eine eigene in einem Satz oder importieren Sie eine Charakterkarte. Auf die ernst gemeinte Frage, ob sie eine KI ist, antwortet jede Figur mit Ja.
+- **Eine Seite für alles.** Die Chats aus all Ihren Apps, die Personen, die Figur und die Einstellungen finden Sie auf einer einzigen Seite auf Ihrem Computer. Die Figur ist in jeder App dieselbe und antwortet nur in den Chats, die Sie genehmigen.
 
 ## Installation
 

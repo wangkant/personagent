@@ -235,12 +235,11 @@ export const chats = {
     if (shown === "page")
       return {
         key: "page", title: characterName(), line: "", items: own.items(), list: list(), body: own.body(), foot: own.foot(), side: own.firstDay() ? [] : side(shown, about),
-        mood: own.firstDay() ? "wave" : own.typing() ? "talk" : own.writing() ? "look" : "",
       };
     const chat = chatOf(shown);
     if (!chat) return gone();
     return {
-      key: shown, title: chatName(chat), items: items(chat), list: list(), side: side(shown, about), foot: foot(chat), mood: chat.answering ? "talk" : "",
+      key: shown, title: chatName(chat), items: items(chat), list: list(), side: side(shown, about), foot: foot(chat),
       line: comma(whereabouts(chat.app, chat), chat.muted && t("chats.muted")),
       body: lines(chat),
     };

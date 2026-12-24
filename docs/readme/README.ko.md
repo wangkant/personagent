@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/assets/personagent-cover.webp" alt="나란히 서 있는 캐릭터 일곱 명과 personagent 로고" width="100%">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/persona_agent/static/app.png" alt="" width="88">
 </p>
 
-<h3 align="center">사용하는 모든 채팅 앱에서 사람처럼 행동하는 에이전트</h3>
+<h1 align="center">personagent</h1>
+
+<p align="center">사용하는 모든 채팅 앱에서 사람처럼 행동하는 에이전트</p>
 
 <p align="center">
   <a href="https://pypi.org/project/personagent/"><img src="https://img.shields.io/pypi/v/personagent?style=flat-square&label=PyPI&labelColor=24292f&color=0969da&cacheSeconds=3600" alt="PyPI"></a>
@@ -20,40 +22,15 @@ personagent는 무료이며 사용자의 컴퓨터에서 실행됩니다. 언어
 [**설치**](#설치) | [채팅 앱](#채팅-앱) | [비용](#비용) | [사용 설명서](https://github.com/wangkant/personagent/blob/main/docs/guide.ko.md) | [변경 사항](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md)(영어)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/talk.ko.webp" alt="그룹 채팅 ‘금요 보드게임’. 재민이 이유를 밝히지 않고 이번 주에는 못 온다고 합니다. 캐릭터 노바는 토요일 아침에 네 번째 도로주행 시험이 있다는 것을 기억하고, 사이드미러를 꼭 보라고 하며 자리를 비워 두겠다고 답합니다." width="920">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/page-chats.ko.webp" alt="personagent 페이지. 왼쪽에는 모든 채팅 앱의 채팅 목록, 가운데에는 캐릭터가 답장하지 않은 이유가 표시된 그룹 채팅, 오른쪽에는 요약과 캐릭터가 기억한 내용이 있습니다" width="920">
 </p>
 
-## 답장할 때를 스스로 판단
+## 기능
 
-그룹에서는 누군가 말을 걸면 답장하고, 할 말이 있으면 대화에 참여합니다. 그 밖에는 조용히 있으며, personagent가 그 이유를 보여 줍니다. 이 설명은 다른 사람에게 보이지 않습니다.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/quiet.ko.webp" alt="그룹 채팅의 두 장면. 비상 열쇠가 어디 있는지 묻는 말에 다른 사람이 답하자 캐릭터는 말하지 않고, ‘답장 없음: 덧붙일 말이 없음’이라고 표시됩니다. 이어서 탕수육을 부어 먹을지 찍어 먹을지 투표하고, 캐릭터는 부먹을 고릅니다." width="920">
-</p>
-
-## 사람을 기억
-
-상대가 한 이야기, 알고 지낸 기간, 앞으로의 일정을 기억합니다. 기억한 내용은 확인하고 수정하거나 삭제할 수 있습니다.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/memory.ko.webp" alt="캐릭터가 유나에 대해 기억하는 내용. 항목마다 날짜가 있으며, 그중 하나는 땅콩 알레르기입니다. 채팅에서 캐릭터는 이 때문에 유나의 닭강정은 땅콩을 빼고 주문하라고 알려 줍니다." width="920">
-</p>
-
-## 기본 캐릭터 일곱 명과 나만의 캐릭터
-
-기본 캐릭터를 선택하거나, 원하는 캐릭터를 한 문장으로 설명하거나, 캐릭터 카드를 가져올 수 있습니다. 누군가 AI냐고 진지하게 물으면 모든 캐릭터는 그렇다고 답합니다.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/cast.ko.webp" alt="기본 캐릭터 일곱 명과 각자의 말투 예시: DeepSeek쨩, Claude쨩, GPT쨩, 따뜻한 경청자, 애서가, 게이머, 재치 있는 친구" width="920">
-</p>
-
-## 모든 것을 한 페이지에서
-
-모든 앱의 채팅, 연락처, 캐릭터, 설정이 컴퓨터의 한 페이지에 모여 있습니다. 캐릭터는 어느 앱에서나 같으며, 승인한 채팅에만 답장합니다.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/page-chats.ko.webp" alt="personagent 페이지. 왼쪽에는 모든 채팅 앱의 채팅 목록, 가운데에는 캐릭터가 답장하지 않은 이유가 표시된 그룹 채팅, 오른쪽에는 캐릭터가 있습니다" width="920">
-</p>
+- **답장할 때를 스스로 판단**: 그룹에서는 누군가 말을 걸면 답장하고, 할 말이 있으면 대화에 참여합니다. 그 밖에는 조용히 있으며, personagent가 그 이유를 보여 줍니다. 이 설명은 다른 사람에게 보이지 않습니다.
+- **사람을 기억**: 상대가 한 이야기, 알고 지낸 기간, 앞으로의 일정을 기억합니다. 기억한 내용은 확인하고 수정하거나 삭제할 수 있습니다.
+- **기본 캐릭터 일곱 명과 나만의 캐릭터**: 기본 캐릭터를 선택하거나, 원하는 캐릭터를 한 문장으로 설명하거나, 캐릭터 카드를 가져올 수 있습니다. 누군가 AI냐고 진지하게 물으면 모든 캐릭터는 그렇다고 답합니다.
+- **모든 것을 한 페이지에서**: 모든 앱의 채팅, 연락처, 캐릭터, 설정이 컴퓨터의 한 페이지에 모여 있습니다. 캐릭터는 어느 앱에서나 같으며, 승인한 채팅에만 답장합니다.
 
 ## 설치
 

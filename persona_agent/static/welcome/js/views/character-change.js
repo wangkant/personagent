@@ -24,9 +24,8 @@ async function before() {
 
 /* ---- Another character ---- */
 
-// The one looked at in the panel: the page already has its colour.
+// The one looked at in the panel.
 let looked = "";
-export const lookedAt = () => looked;
 function look(id) {
   looked = id;
   redraw();
@@ -85,7 +84,7 @@ export async function changePicture() {
     h("div.faces", { role: "radiogroup", "aria-label": t("character.picture"), onkeydown: roam("button") }, drawn.map((id) =>
       h("button.option", {
         key: id, type: "button", role: "radio", "aria-checked": id === avatar, "aria-label": title(id), title: title(id), tabindex: id === stop ? "0" : "-1", autofocus: id === stop, onclick: () => close(id),
-      }, h("span.face", portrait(id, "peek"))))),
+      }, h("span.face", portrait(id))))),
     h("p.note", t("character.picture_note")),
     h("div.actions",
       button(t("common.cancel"), { onclick: () => close() }),

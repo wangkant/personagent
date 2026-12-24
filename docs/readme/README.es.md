@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/assets/personagent-cover.webp" alt="personagent y sus siete personajes, uno al lado del otro" width="100%">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/persona_agent/static/app.png" alt="" width="88">
 </p>
 
-<h3 align="center">Un agente que se comporta como una persona, en todas las plataformas que usted utiliza.</h3>
+<h1 align="center">personagent</h1>
+
+<p align="center">Un agente que se comporta como una persona, en todas las plataformas que usted utiliza.</p>
 
 <p align="center">
   <a href="https://pypi.org/project/personagent/"><img src="https://img.shields.io/pypi/v/personagent?style=flat-square&label=PyPI&labelColor=24292f&color=0969da&cacheSeconds=3600" alt="PyPI"></a>
@@ -20,40 +22,15 @@ personagent es gratuito y se ejecuta en su propio equipo, con el modelo de lengu
 [**Instalación**](#instalación) | [Plataformas](#plataformas) | [Cuánto cuesta](#cuánto-cuesta) | [Guía](https://github.com/wangkant/personagent/blob/main/docs/guide.es.md) | [Novedades](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md) (en inglés)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/talk.es.webp" alt="Un chat de grupo sobre los juegos de mesa del viernes. Dani no puede ir y no dice por qué. Nova, el personaje, recuerda que el sábado por la mañana es el cuarto examen de conducir de Dani, le aconseja que mire los espejos y promete guardarle la silla." width="920">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/page-chats.es.webp" alt="La página de personagent: a la izquierda, los chats de todas las plataformas; en el centro, un chat de grupo abierto con una línea que indica por qué el personaje no respondió; a la derecha, un resumen y lo que el personaje recuerda del chat" width="920">
 </p>
 
-## Sabe cuándo hablar
+## Funciones
 
-En un grupo responde cuando alguien se dirige a él e interviene cuando tiene algo que decir. El resto del tiempo guarda silencio, y personagent le muestra a usted el motivo. Nadie más lo ve.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/quiet.es.webp" alt="Dos momentos de un chat de grupo. Marta pregunta quién tiene la otra llave y Javi contesta; el personaje no dice nada y una línea indica: «Sin respuesta: nada que añadir». Después, el grupo vota si la tortilla va con o sin cebolla; Javi la quiere sin cebolla y el personaje, con cebolla." width="920">
-</p>
-
-## Recuerda a las personas
-
-Lo que le han contado, desde cuándo las conoce y lo que tienen previsto. Usted puede leer, corregir y quitar lo que recuerda.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/memory.es.webp" alt="Lo que el personaje recuerda de Elena, cada recuerdo con su fecha; entre ellos, una alergia a las almendras. En el chat, por ese motivo, le desaconseja el pollo en pepitoria." width="920">
-</p>
-
-## Siete personajes, o el suyo propio
-
-Elija un personaje predefinido, describa uno en una frase o importe una tarjeta de personaje. Si alguien le pregunta en serio si es una IA, cualquiera de ellos responde que sí.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/cast.es.webp" alt="Los siete personajes predefinidos, cada uno con un breve ejemplo de cómo habla: DeepSeek-chan, Claude-chan, GPT-chan, el oyente cercano, la amante de los libros, el jugador y la amiga de humor seco" width="920">
-</p>
-
-## Todo en una sola página
-
-Los chats de todas sus plataformas, los contactos, el personaje y los ajustes están en una sola página en su equipo. El personaje es el mismo en todas las plataformas y solo responde en los chats que usted aprueba.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/page-chats.es.webp" alt="La página de personagent: a la izquierda, los chats de todas las plataformas; en el centro, un chat de grupo abierto con una línea que indica por qué el personaje no respondió; a la derecha, el personaje" width="920">
-</p>
+- **Sabe cuándo hablar.** En un grupo responde cuando alguien se dirige a él e interviene cuando tiene algo que decir. El resto del tiempo guarda silencio, y personagent le muestra a usted el motivo. Nadie más lo ve.
+- **Recuerda a las personas.** Lo que le han contado, desde cuándo las conoce y lo que tienen previsto. Usted puede leer, corregir y quitar lo que recuerda.
+- **Siete personajes, o el suyo propio.** Elija un personaje predefinido, describa uno en una frase o importe una tarjeta de personaje. Si alguien le pregunta en serio si es una IA, cualquiera de ellos responde que sí.
+- **Todo en una sola página.** Los chats de todas sus plataformas, los contactos, el personaje y los ajustes están en una sola página en su equipo. El personaje es el mismo en todas las plataformas y solo responde en los chats que usted aprueba.
 
 ## Instalación
 

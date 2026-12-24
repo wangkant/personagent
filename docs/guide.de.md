@@ -80,7 +80,7 @@ Die Oberfläche von personagent ist eine Seite, die im eigenen Fenster oder im B
 | **Chat-Apps** | Plattformen verbinden |
 | **Einstellungen** | Modell, Antworten, Zugriff, Allgemein, Daten |
 
-![Die Ansicht „Chats“: links die Liste der Chats mit einer Anfrage ganz oben, daneben eine geöffnete Gruppe, in der eine Zeile angibt, warum die Figur nicht geantwortet hat, und rechts die Figur](pictures/page-chats.de.webp)
+![Die Ansicht „Chats“: links die Liste der Chats mit einer Anfrage ganz oben, daneben eine geöffnete Gruppe, in der eine Zeile angibt, warum die Figur nicht geantwortet hat, und rechts eine Zusammenfassung und die Erinnerungen der Figur](pictures/page-chats.de.webp)
 
 ## Die Figur
 
