@@ -8,8 +8,8 @@ Windows only: it needs the WebView2 window `personagent start` opens there.
 
     def steps(d):
         d.configure()                      # a stand-in model, through the page itself
-        d.click(".nav[data-view=app]")
-        d.check("the App view opens", "app-view" in d.views())
+        d.click("#top .place[href='#/people']")
+        d.check("the view People opens", d.view() == "people")
 
     raise SystemExit(run(pathlib.Path(r"D:/scratch/home"), steps, out=pathlib.Path(r"D:/scratch/out")))
 
@@ -37,8 +37,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from package_smoke import FakeModel  # noqa: E402
 
 BUSY = "<<page is busy>>"
-VIEWS = ("[...document.querySelectorAll('section.page')].filter(s => !s.hidden && s.getClientRects().length)"
-         ".map(s => s.id)")
 
 
 class Model(FakeModel):
@@ -118,8 +116,9 @@ class Driver:
         return BUSY if worker.is_alive() else box.get("value")
 
     # -- looking ------------------------------------------------------------
-    def views(self) -> list:
-        return self.js(VIEWS) or []
+    def view(self) -> str:
+        """The open view: setup, chats, people, character, apps or settings."""
+        return self.js("location.hash.split('/')[1]") or ""
 
     def shown(self, selector: str) -> bool:
         return bool(self.js("(s => { const e = document.querySelector(s); return !!e && !e.closest('[hidden]') "
@@ -130,7 +129,7 @@ class Driver:
                        % json.dumps(selector)) or ""
 
     def toast(self) -> str:
-        return self.js("document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent") or ""
+        return self.text("#note span")
 
     def until(self, expression: str, seconds: float = 30):
         """Wait until a JavaScript expression is truthy; its last value."""
@@ -219,17 +218,29 @@ class Driver:
                 % (json.dumps(selector), json.dumps(value)))
         time.sleep(0.4)
 
+    def speak(self, lang: str) -> None:
+        """The page's language: a step of the first run, later a setting."""
+        if self.view() == "setup":
+            self.click(f".languages [lang='{lang}']")
+        else:
+            self.js("location.hash = '#/settings/general'")
+            self.until("!!document.querySelector('#page-language')")
+            self.choose("#page-language", lang)
+            self.js("location.hash = '#/chats'")
+
     def configure(self) -> bool:
         """First run: point the page at the stand-in model and wait for the chat."""
-        if self.shown("#onboard-all"):  # the first-run card has no sidebar; this leaves it
-            self.click("#onboard-all")
-        self.click(".nav[data-view=settings]")
-        self.choose("#provider", "other")
-        self.type_into("#base-url", self.model_url)
-        self.type_into("#model", "fake-model")
-        self.type_into("#api-key", "fake-local-key")
-        self.click("#save")
-        ready = self.until("(%s).includes('chat-view')" % VIEWS, 60)
+        for step in ("character", "model"):
+            self.click("#next")
+            self.until(f"location.hash === '#/setup/{step}'")
+        self.until("document.querySelectorAll('.options button').length === 3")
+        self.click(".options button:nth-child(2)")  # with the key of a service
+        self.choose("#model\\.provider", "other")
+        self.type_into("#model\\.baseUrl", self.model_url)
+        self.type_into("#model\\.model", "fake-model")
+        self.type_into("#model\\.key", "fake-local-key")
+        self.click("#next")
+        ready = self.until("!!document.querySelector('#write')", 60)
         time.sleep(2.5)
         return bool(ready)
 
@@ -279,8 +290,8 @@ def run(home: Path, steps, *, out: Path | None = None, offscreen: bool = True, l
             time.sleep(0.2)
         time.sleep(3)
         try:
-            if lang:  # until it is set up the page speaks the browser's language, not the home's
-                driver.choose("#language", lang)
+            if lang:  # the page speaks the browser's language, not the home's
+                driver.speak(lang)
             steps(driver)
         except Exception as error:
             import traceback

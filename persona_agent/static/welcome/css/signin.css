@@ -1,0 +1,17 @@
+/* The page another device sees before it is signed in, and the answer of a service after a sign-in there. */
+/* From a fixed height down: a refusal moves nothing above it. */
+.signin { overflow: auto; display: grid; place-items: start center; padding: clamp(24px, 30vh - 110px, 16vh) 20px 24px; }
+.signin main { width: 100%; max-width: 336px; }
+.signin h1 { font-size: 22px; line-height: 1.3; margin: 18px 0 8px; }
+.signin form { display: grid; gap: 14px; margin-top: 24px; }
+.signin h1 ~ p + p { margin-top: 8px; }
+.signin label { display: grid; gap: 6px; font-weight: 650; }
+.signin label .field { font-weight: 400; }
+.signin .password { position: relative; }
+.signin .password .field { padding-right: 78px; }
+.signin .password .b-text { position: absolute; right: 4px; bottom: 3px; }
+.signin .b-main { min-height: 44px; }
+.signin p { font-size: 14px; color: var(--soft); }
+.signin p.wrong { margin: 0; color: var(--bad); }
+.signin code { white-space: nowrap; }
+.signin .language { width: 100%; margin-top: 28px; background-color: transparent; border-color: transparent; color: var(--soft); }

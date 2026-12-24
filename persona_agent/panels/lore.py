@@ -1,19 +1,19 @@
-"""The lorebook panel: the background notes the character uses, edited and
-imported on the page, and where its word filters and example dialogues come from."""
+"""The lorebook panel: the background notes the character uses, read and
+imported here and saved with the settings, and where its word filters and
+example dialogues come from."""
 from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
-import shutil
 from pathlib import Path
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 
-from ..settings import content_lang
-from ..storage import atomic_write_text, dated_copy
-from ..views import DATA_FILES, data_file_status, parse_lorebook
+from ..embeddings import text_key
+from ..settings import AgentSettings, content_lang
+from ..views import DATA_FILES, data_file_status, lore_used, parse_lorebook
+from .learned import _env, _runtime
 
 # The loader has no limits of its own; these keep one file and one prompt sane.
 MAX_ENTRIES = 200
@@ -25,15 +25,15 @@ PRIORITY_RANGE = (-9999, 9999)
 DEFAULT_PRIORITY = 100
 # A whole lorebook or an imported file is larger than the page's usual request.
 MAX_REQUEST = 1_000_000
-FIELDS = ("keywords", "content", "name", "priority")
+FIELDS = ("keywords", "content", "name")
 # Why an imported entry was left out, and what an entry lost on the way in.
-SKIP_REASONS = ("disabled", "always_on", "no_keywords", "no_text", "invalid", "duplicate")
-PARTLY = ("always_on", "secondary")
+SKIP_REASONS = ("disabled", "no_keywords", "no_text", "invalid", "duplicate")
+PARTLY = ("secondary",)
 _SPLIT = re.compile(r"[,，、\n]")
 
 ERRORS: frozenset[str] = frozenset(
     {f"lore_invalid:{i}:{field}" for i in range(MAX_ENTRIES) for field in FIELDS}
-    | {"lore_too_many", "lore_unknown", "lore_changed", "lore_import_unknown"})
+    | {"lore_too_many", "lore_changed", "lore_import_unknown"})
 
 
 def _bad(index: int, field: str) -> ValueError:
@@ -59,8 +59,8 @@ def clean_entry(raw, index: int) -> dict:
     """One entry as it is written to the file, or a ValueError naming the field."""
     if not isinstance(raw, dict):
         raise _bad(index, "content")
-    keywords = _keywords(raw.get("keywords"))
-    if (not keywords or len(keywords) > MAX_KEYWORDS
+    keywords, always = _keywords(raw.get("keywords") or []), raw.get("always") is True
+    if (keywords is None or not (keywords or always) or len(keywords) > MAX_KEYWORDS
             or any(len(k) > MAX_KEYWORD for k in keywords)):
         raise _bad(index, "keywords")
     content = str(raw.get("content") or "").replace("\r\n", "\n").strip()
@@ -69,20 +69,10 @@ def clean_entry(raw, index: int) -> dict:
     name = " ".join(str(raw.get("name") or "").split())
     if len(name) > MAX_NAME:
         raise _bad(index, "name")
-    priority = raw.get("priority", DEFAULT_PRIORITY)
-    if priority in ("", None):
-        priority = DEFAULT_PRIORITY
-    if isinstance(priority, bool):
-        raise _bad(index, "priority")
-    try:
-        priority = int(str(priority).strip())
-    except ValueError:
-        raise _bad(index, "priority") from None
-    if not PRIORITY_RANGE[0] <= priority <= PRIORITY_RANGE[1]:
-        raise _bad(index, "priority")
     # The prompt shows the name; the loader's "?" says nothing.
-    return {"name": name or keywords[0][:MAX_NAME], "keywords": keywords,
-            "content": content, "priority": priority}
+    return {"name": name or (keywords or content.splitlines())[0][:MAX_NAME], "keywords": keywords,
+            "content": content, "priority": _int_or(raw.get("priority"), DEFAULT_PRIORITY),
+            **({"always": True} if always else {})}
 
 
 def _int_or(value, default: int) -> int:
@@ -125,7 +115,6 @@ def convert(data) -> tuple[list[dict], dict[str, int], dict[str, int]]:
         if item.get("disable") is True or item.get("enabled") is False:
             skipped["disabled"] += 1
             continue
-        always = item.get("constant") is True
         if "keywords" in item:
             shaped = item
         else:
@@ -134,11 +123,7 @@ def convert(data) -> tuple[list[dict], dict[str, int], dict[str, int]]:
             shaped = {"keywords": item.get("key", item.get("keys")),
                       "content": item.get("content"),
                       "name": item.get("comment") or item.get("name") or "",
-                      "priority": _int_or(order, DEFAULT_PRIORITY)}
-        if always and not _keywords(shaped.get("keywords")):
-            # Every entry here waits for a keyword; an always-on one has none to wait for.
-            skipped["always_on"] += 1
-            continue
+                      "priority": _int_or(order, DEFAULT_PRIORITY), "always": item.get("constant")}
         try:
             entry = clean_entry(shaped, len(entries))
         except ValueError as error:
@@ -148,8 +133,6 @@ def convert(data) -> tuple[list[dict], dict[str, int], dict[str, int]]:
             skipped["duplicate"] += 1
             continue
         entries.append(entry)
-        if always:
-            partly["always_on"] += 1
         if _keywords(item.get("keysecondary", item.get("secondary_keys"))):
             partly["secondary"] += 1
     return entries, skipped, partly
@@ -181,14 +164,17 @@ class Lore:
         raw = data.get("entries", []) if isinstance(data, dict) else data
         rest = {k: v for k, v in data.items() if k != "entries"} if isinstance(data, dict) else {}
         entries = []
+        env = _env(self.ws)
+        times = lore_used((_runtime(self.ws, env) / (env.get("MEMORY_FILE") or AgentSettings.memory_file)).parent)
         for item in raw:
-            if not item.get("keywords") or not item.get("content"):
+            kws, always = item.get("keywords") or [], item.get("always") is True
+            if not (kws or always) or not item.get("content"):
                 continue
-            kws = item["keywords"]
             entries.append({"name": str(item.get("name") or ""),
                             "keywords": [str(k) for k in kws] if isinstance(kws, list) else [str(kws)],
                             "content": str(item["content"]),
-                            "priority": int(item.get("priority", DEFAULT_PRIORITY))})
+                            "priority": int(item.get("priority", DEFAULT_PRIORITY)),
+                            "always": always, "used": times.get(text_key(str(item["content"])), 0)})
         return rest, entries
 
     def view(self) -> dict:
@@ -196,7 +182,7 @@ class Lore:
         lore = data_file_status(self.home, lang, "lorebook")
         path = Path(lore["path"])
         entries: list[dict] = []
-        if not lore["error"]:
+        if lore["own"] and not lore["error"]:
             try:
                 entries = self._editable(path)[1]
             except Exception:
@@ -205,62 +191,18 @@ class Lore:
         target = path if lore["own"] else self.home / "data" / f"{stem}.{lang}.{ext}"
         return {"lang": lang, "own": lore["own"], "path": str(path),
                 "file": str(target), "error": lore["error"], "skipped": lore["skipped"],
-                "entries": entries, "stamp": _stamp(path) + (":own" if lore["own"] else ":builtin"),
+                "entries": entries, "stamp": _stamp(path) + (":own" if lore["own"] else ":none"),
                 "filters": data_file_status(self.home, lang, "filters"),
                 "examples": data_file_status(self.home, lang, "examples"),
                 "limits": {"entries": MAX_ENTRIES, "keywords": MAX_KEYWORDS, "keyword": MAX_KEYWORD,
-                           "content": MAX_CONTENT, "name": MAX_NAME, "priority": list(PRIORITY_RANGE)},
-                "agentRunning": self.ws.services.running("agent")}
+                           "content": MAX_CONTENT, "name": MAX_NAME, "priority": list(PRIORITY_RANGE)}}
 
-    def _busy(self) -> None:
-        future = self.ws._future
-        if future is not None and not future.done():
-            raise ValueError("busy")
-
-    def _applied(self) -> dict:
-        running = self.ws.services.running("agent")
-        # The agent finds its lorebook file as it starts.
-        self.ws._restart_agent()
-        return {**self.view(), "changed": True, "restarted": running}
-
-    def save(self, payload: dict) -> dict:
-        wanted = payload.get("entries")
-        if not isinstance(wanted, list):
-            raise ValueError("lore_unknown")
-        if len(wanted) > MAX_ENTRIES:
-            raise ValueError("lore_too_many")
-        entries = [clean_entry(raw, i) for i, raw in enumerate(wanted)]
-        with self.ws._lock:
-            self._busy()
-            current = self.view()
-            if payload.get("stamp") != current["stamp"]:
-                raise ValueError("lore_changed")
-            source, target = Path(current["path"]), Path(current["file"])
-            try:
-                rest = self._editable(source)[0]
-            except Exception:
-                rest = {}
-            if target.exists():
-                shutil.copy2(target, target.with_name(target.name + ".bak"))
-            atomic_write_text(target, json.dumps({**rest, "entries": entries},
-                                                 ensure_ascii=False, indent=2) + "\n")
-            return self._applied()
-
-    def reset(self, payload: dict) -> dict:
-        """Back to the built-in set: the home's file becomes a .bak beside it."""
-        with self.ws._lock:
-            self._busy()
-            current = self.view()
-            if payload.get("stamp") != current["stamp"]:
-                raise ValueError("lore_changed")
-            if not current["own"]:
-                return {**current, "changed": False, "restarted": False}
-            path = Path(current["path"])
-            kept = path.with_name(path.name + ".bak")
-            os.replace(path, kept)
-            # A later save or restore writes the .bak again: this copy stays.
-            dated_copy(kept)
-            return self._applied()
+    def rest(self, path: Path) -> dict:
+        """What else the file holds beside its entries, kept by a save."""
+        try:
+            return self._editable(path)[0]
+        except Exception:
+            return {}
 
     @staticmethod
     def import_file(payload: dict) -> dict:
@@ -272,21 +214,6 @@ class Lore:
                 "partly": {k: n for k, n in partly.items() if n}}
 
 
-async def _read(request: Request) -> dict:
-    raw = bytearray()
-    async for chunk in request.stream():
-        raw.extend(chunk)
-        if len(raw) > MAX_REQUEST:
-            raise HTTPException(413, "too_large")
-    try:
-        value = json.loads(raw or b"{}")
-    except ValueError:
-        raise HTTPException(400, "invalid_json") from None
-    if not isinstance(value, dict):
-        raise HTTPException(400, "invalid_json")
-    return value
-
-
 def mount(app, workspace, body) -> None:
     lore = Lore(workspace)
 
@@ -294,14 +221,6 @@ def mount(app, workspace, body) -> None:
     async def lore_view():
         return await asyncio.to_thread(lore.view)
 
-    @app.post("/api/lore")
-    async def lore_save(request: Request):
-        return await asyncio.to_thread(lore.save, await _read(request))
-
-    @app.post("/api/lore/reset")
-    async def lore_reset(request: Request):
-        return await asyncio.to_thread(lore.reset, await body(request))
-
     @app.post("/api/lore/import")
     async def lore_import(request: Request):
-        return await asyncio.to_thread(lore.import_file, await _read(request))
+        return await asyncio.to_thread(lore.import_file, await body(request, MAX_REQUEST))

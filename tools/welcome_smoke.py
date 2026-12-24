@@ -1,4 +1,4 @@
-"""Run the installed welcome page, save a key, chat, and exit, using only localhost."""
+"""Run the installed page, save a key, chat, and exit, using only localhost."""
 from __future__ import annotations
 
 import argparse
@@ -51,7 +51,7 @@ def main(argv=None) -> int:
                     url = found.group()
                     break
             if not url:
-                raise RuntimeError("welcome page did not print its local link")
+                raise RuntimeError("the page did not print its link")
             parsed = urlsplit(url)
             base = f"{parsed.scheme}://{parsed.netloc}"
             token = parse_qs(parsed.fragment)["token"][0]
@@ -73,20 +73,20 @@ def main(argv=None) -> int:
                     if time.monotonic() > deadline:
                         raise
                     time.sleep(0.1)
-            assert not state["configured"]
+            assert state["status"] == "setup"
             base_model = f"http://127.0.0.1:{model.server_address[1]}/v1"
-            result = request("/api/config", {"provider": "other", "apiKey": "fake-local-key",
-                                            "baseUrl": base_model, "model": "fake-model", "lang": "en"})
-            assert result["configured"] and "fake-local-key" not in json.dumps(result)
+            result = request("/api/settings", {"model": {"provider": "other", "key": "fake-local-key",
+                                                         "baseUrl": base_model, "model": "fake-model"}})
+            assert result["state"]["status"] != "setup" and "fake-local-key" not in json.dumps(result)
             reply = request("/api/chat", {"text": "hello"})
-            assert reply["reply"] == REPLY, reply
+            assert reply["rows"][-1]["text"] == REPLY, reply
             # A second launch reuses the existing page rather than a second service.
             second = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
                                     errors="replace", env=_env(), timeout=15)
             assert second.returncode == 0 and url in second.stdout
             assert request("/api/exit", {}) == {"ok": True}
             assert process.wait(timeout=20) == 0
-            print("PASS: installed welcome page -> key setup -> real character chat -> reuse -> clean exit")
+            print("PASS: installed page -> key setup -> real character chat -> reuse -> clean exit")
             return 0
     finally:
         if process is not None and process.poll() is None:

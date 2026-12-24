@@ -1,0 +1,24 @@
+/* Chat apps: one app, how to connect it, how it stands. */
+.over { max-width: 36em; }
+.over .form { padding: 0; }
+/* A main button at the left, the others beside it. */
+.do { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.do > .b-text:first-child { margin-left: -10px; }
+.dim.close { margin-top: -10px; }
+
+.unbroken { white-space: nowrap; }
+.token { max-width: 100%; padding: 0 5px; border-radius: 5px; background: var(--pale); font-family: var(--mono); font-size: .92em; white-space: normal; overflow-wrap: anywhere; }
+.token:hover { background: var(--thin); }
+
+/* The white border of the code is part of the picture. */
+.code { display: block; width: 224px; height: 224px; margin: -20px; image-rendering: pixelated; }
+#digits { max-width: 12em; }
+.on-phone { display: none; }
+.progress { height: 4px; max-width: 208px; border-radius: 2px; background: var(--tide); overflow: hidden; }
+.progress i { display: block; width: 38%; height: 100%; border-radius: 2px; background: var(--voice); animation: along 1.6s ease-in-out infinite alternate; }
+@keyframes along { from { transform: translateX(-30%); } to { transform: translateX(195%); } }
+
+.trouble, .hello { display: grid; justify-items: start; gap: 14px; }
+.trouble > .under { margin-top: -8px; }
+
+@media (max-width: 820px) { .on-phone { display: block; } }

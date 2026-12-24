@@ -3,6 +3,7 @@ guards it there, and the sessions of the callers that signed in."""
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import ipaddress
 import os
@@ -15,9 +16,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-LOOPBACK_NAMES = ("localhost", "127.0.0.1", "::1")
 # The port the page takes beyond loopback when PAGE_PORT is blank: a phone needs one it can keep.
 REMOTE_PORT = 8090
+# How many ports after it are tried when other devices are let in from the page.
+NEXT_PORTS = 10
+# The addresses Tailscale and other carriers of a network over the internet give out.
+TAILNET = ipaddress.ip_network("100.64.0.0/10")
 MIN_LENGTH = 12
 MIN_DISTINCT = 5
 MAX_LENGTH = 1024
@@ -276,25 +280,46 @@ def same_origin(origin: str, host_header: str) -> bool:
             and (host_port == port or (host_port is None and port == default)))
 
 
+_SYSTEMS = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("CrOS", "ChromeOS"),
+            ("Windows", "Windows"), ("Macintosh", "Mac"), ("Linux", "Linux"))
+_BROWSERS = (("Edg", "Edge"), ("OPR", "Opera"), ("SamsungBrowser", "Samsung Internet"), ("Firefox", "Firefox"),
+             ("FxiOS", "Firefox"), ("Chrome", "Chrome"), ("CriOS", "Chrome"), ("Safari", "Safari"))
+
+
+def device_name(agent: str, address: str) -> str:
+    """A device by its browser and system, "Safari, iPhone"; by its address when it names neither."""
+    found = [next((name for mark, name in marks if mark in agent), "") for marks in (_BROWSERS, _SYSTEMS)]
+    return ", ".join(filter(None, found)) or address
+
+
+@dataclass
+class Session:
+    id: str
+    name: str
+    at: float
+    last: float
+    mark: str
+
+
 class Sessions:
     """Signed-in callers, kept in memory: a restart signs everyone out."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._items: dict[str, tuple[float, str]] = {}
+        self._items: dict[str, Session] = {}
 
     @staticmethod
     def _key(token: str) -> str:
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-    def create(self, mark: str) -> str:
+    def create(self, mark: str, name: str = "") -> str:
         token = secrets.token_urlsafe(32)
         now = time.time()
         with self._lock:
-            self._items = {k: v for k, v in self._items.items() if v[0] > now}
+            self._items = {k: v for k, v in self._items.items() if v.at + SESSION_S > now}
             while len(self._items) >= MAX_SESSIONS:
-                self._items.pop(min(self._items, key=lambda k: self._items[k][0]))
-            self._items[self._key(token)] = (now + SESSION_S, mark)
+                self._items.pop(min(self._items, key=lambda k: self._items[k].at))
+            self._items[self._key(token)] = Session(secrets.token_hex(4), name, now, now, mark)
         return token
 
     def valid(self, token: str, mark: str) -> bool:
@@ -304,14 +329,28 @@ class Sessions:
             found = self._items.get(self._key(token))
             if found is None:
                 return False
-            if found[0] <= time.time() or not secrets.compare_digest(found[1], mark):
+            now = time.time()
+            if found.at + SESSION_S <= now or not secrets.compare_digest(found.mark, mark):
                 self._items.pop(self._key(token), None)
                 return False
+            found.last = now
             return True
 
     def end(self, token: str) -> None:
         with self._lock:
             self._items.pop(self._key(token or ""), None)
+
+    def signed_in(self, mark: str) -> list[dict]:
+        """The devices that are signed in with the present password, the last one seen first."""
+        with self._lock:
+            found = [s for s in self._items.values() if s.at + SESSION_S > time.time() and s.mark == mark]
+        return [{"id": s.id, "name": s.name, "at": s.at, "last": s.last}
+                for s in sorted(found, key=lambda s: -s.last)]
+
+    def sign_out(self, which: str = "") -> None:
+        """End the session of one device by its id, or all."""
+        with self._lock:
+            self._items = {k: s for k, s in self._items.items() if which and s.id != which}
 
 
 class Limiter:
@@ -427,6 +466,12 @@ class Gate:
             self._cache = (key, read(self.home))
         return self._cache[1]
 
+    @property
+    def closed(self) -> bool:
+        """No other device can sign in: neither beyond loopback nor through a proxy, which takes a password."""
+        settings = self.settings()
+        return not (settings.remote or settings.password)
+
     def mark(self) -> str:
         return fingerprint(self.settings().password)
 
@@ -497,12 +542,6 @@ def main(argv: list[str] | None = None, prog: str = "personagent page") -> int:
     return 0
 
 
-def gate_for(home: Path, settings: Settings) -> "Gate | None":
-    """Sign-in for other devices: beyond loopback, or on loopback behind a
-    proxy once a password is set. Without either the page is this computer's alone."""
-    return Gate(home) if settings.remote or settings.password else None
-
-
 def local_link_host(settings: Settings) -> str:
     """The address the token link on this computer uses."""
     ip = _ip(settings.host)
@@ -523,6 +562,39 @@ def guess_address() -> str:
     return "" if is_loopback(address) or is_wildcard(address) else address
 
 
+def addresses(settings: Settings, port: int) -> list[str]:
+    """Where other devices find the page: on this computer's main network, and on its tailnet."""
+    if not settings.remote or in_container():
+        return []
+    if not is_wildcard(settings.host):
+        found = [settings.host]
+    else:
+        try:
+            own = {entry[4][0] for entry in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
+        except OSError:
+            own = set()
+        found = [guess_address(), *sorted(ip for ip in own if ipaddress.ip_address(ip) in TAILNET)]
+    return [f"http://[{ip}]:{port}" if ":" in ip else f"http://{ip}:{port}" for ip in dict.fromkeys(filter(None, found))]
+
+
+def _bound(host: str, port: int) -> socket.socket:
+    ip = _ip(host)
+    family = socket.AF_INET6 if ip is not None and ip.version == 6 else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        if family == socket.AF_INET6 and hasattr(socket, "IPV6_V6ONLY") and is_wildcard(host):
+            # :: takes IPv4 callers too, where the system allows it.
+            with contextlib.suppress(OSError):
+                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        if os.name != "nt":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host.strip("[]"), port))
+    except (OSError, OverflowError):
+        sock.close()
+        raise
+    return sock
+
+
 def listen(settings: Settings, port: int) -> list[socket.socket]:
     """Sockets for the page: the configured address, and loopback beside a
     specific one so the token link keeps working. OSError when one cannot bind."""
@@ -534,21 +606,9 @@ def listen(settings: Settings, port: int) -> list[socket.socket]:
     sockets: list[socket.socket] = []
     try:
         for host in hosts:
-            ip = _ip(host)
-            family = socket.AF_INET6 if ip is not None and ip.version == 6 else socket.AF_INET
-            sock = socket.socket(family, socket.SOCK_STREAM)
-            sockets.append(sock)
-            if family == socket.AF_INET6 and hasattr(socket, "IPV6_V6ONLY") and is_wildcard(host):
-                # :: takes IPv4 callers too, where the system allows it.
-                try:
-                    sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
-                except OSError:
-                    pass
-            if os.name != "nt":
-                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            sock.bind((host.strip("[]"), port))
+            sockets.append(_bound(host, port))
             # A free port picked for the first socket is the one the others take.
-            port = sock.getsockname()[1]
+            port = sockets[-1].getsockname()[1]
         for sock in sockets:
             sock.listen(128)
     except (OSError, OverflowError):
@@ -556,3 +616,101 @@ def listen(settings: Settings, port: int) -> list[socket.socket]:
             sock.close()
         raise OSError("bind")
     return sockets
+
+
+class Door:
+    """Lets other devices in and keeps them out while the page runs: PAGE_HOST and
+    PAGE_PASSWORD, and the page's address for them, which one that was started for
+    this computer only opens beside its own."""
+
+    def __init__(self, app, gate: Gate, settings: Settings, port: int) -> None:
+        self._app, self._gate = app, gate
+        # Where other devices are listened to, 0 for nowhere; a start for them does it by itself.
+        self.port = port if settings.remote else 0
+        self._server = self._serving = None
+
+    @property
+    def locked(self) -> bool:
+        return any(os.environ.get(name, "").strip() for name in ("PAGE_HOST", "PAGE_PASSWORD"))
+
+    def view(self) -> dict:
+        settings = self._gate.settings()
+        return {"on": settings.remote, "password": self._guarded(settings), "locked": self.locked,
+                "addresses": addresses(settings, self.port) if self.port else [],
+                "devices": self._gate.sessions.signed_in(self._gate.mark()) if settings.password else []}
+
+    @staticmethod
+    def _guarded(settings: Settings) -> bool:
+        return bool(settings.password) and (is_hashed(settings.password) or not weakness(settings.password))
+
+    async def set(self, on: bool | None, password: str | None) -> dict:
+        """Change either or both; ValueError with a code when it cannot be."""
+        import asyncio
+
+        if self.locked:
+            raise ValueError("remote_locked")
+        settings, changes = self._gate.settings(), {}
+        if password is not None:
+            why = weakness(password) if password else "required"
+            if why:
+                raise ValueError("invalid_value" if why == "unusable" else f"password_{why}")
+            changes["PAGE_PASSWORD"] = await asyncio.to_thread(hash_password, password)
+        elif on and not self._guarded(settings):
+            raise ValueError("password_required")
+        if on and not settings.remote:
+            port = await self._open(settings)
+            changes.update({"PAGE_HOST": "0.0.0.0"} | ({"PAGE_PORT": str(port)} if port != (settings.port or REMOTE_PORT) else {}))
+        elif on is False:
+            changes["PAGE_HOST"] = ""
+        if changes:
+            await asyncio.to_thread(self._save, changes)
+        if on is False:
+            self._gate.sessions.sign_out()
+            await self.close()
+        return self.view()
+
+    def _save(self, changes: dict) -> None:
+        from .setup_wizard import copy_env_template, write_env
+
+        copy_env_template(self._gate.home)
+        write_env(self._gate.home / ".env", changes)
+
+    async def _open(self, settings: Settings) -> int:
+        """Listen for other devices as well; the port, which is still refused to them until it is saved."""
+        import asyncio
+
+        import uvicorn
+
+        if self.port:
+            return self.port
+
+        class Beside(uvicorn.Server):
+            """In the page's own loop: the signals stay with the page."""
+
+            def capture_signals(self):
+                return contextlib.nullcontext()
+
+        # With PAGE_PORT set the page itself has that port on loopback: some systems then refuse the wildcard.
+        tries = ([("0.0.0.0", settings.port), (guess_address(), settings.port)] if settings.port else
+                 [("0.0.0.0", REMOTE_PORT + n) for n in range(NEXT_PORTS)])
+        for host, port in tries:
+            try:
+                sockets = [_bound(host, port)]
+                break
+            except OSError:
+                continue
+        else:
+            raise ValueError("remote_port")
+        sockets[0].listen(128)
+        self._server = Beside(uvicorn.Config(self._app, host=host, port=port, log_level="warning", lifespan="off",
+                                             timeout_graceful_shutdown=3))
+        self._serving = asyncio.create_task(self._server.serve(sockets=sockets))
+        self.port = port
+        return port
+
+    async def close(self) -> None:
+        """Stop listening beside the page's own address."""
+        if self._server:
+            self._server.should_exit = True
+            await self._serving
+            self._server, self.port = None, 0

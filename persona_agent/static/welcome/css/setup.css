@@ -1,0 +1,63 @@
+/* The first run: one step fills the page. Its words, choices and buttons start on one line at the left. */
+.full #top { padding-left: max(28px, 50vw - 520px); }
+#top .stages { display: flex; margin-left: -13px; counter-reset: stage; }
+.stages .place::before { counter-increment: stage; content: counter(stage); margin-right: 6px; }
+.full #foot:not(:empty) { border-top: 1px solid var(--rule); }
+.next { display: flex; align-items: center; justify-content: flex-end; gap: 8px; max-width: 1096px; min-height: 68px; margin: 0 auto; padding: 13px 28px; }
+.next > p { flex: 1; margin: 0; }
+.next > #restore { margin: 0 auto 0 -10px; }
+.step { flex: 1 0 auto; width: 100%; max-width: 1040px; margin: 0 auto; padding: 32px 0 28px; }
+.step h1 { font-size: 24px; line-height: 1.3; margin-bottom: 18px; }
+
+.languages { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin: 0 -14px; }
+.languages .option { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 14px; }
+.languages [aria-checked="true"] { font-weight: 650; }
+
+.chosen { display: grid; grid-template: "about talk" "given talk" 1fr / minmax(0, 9fr) minmax(0, 10fr); column-gap: 56px; margin-top: 28px; }
+.chosen > .dim { grid-area: about; margin-bottom: 18px; }
+.given { grid-area: given; display: grid; align-content: start; gap: 16px; }
+.chosen > :is(.talk, .excerpt) { grid-area: talk; }
+.chosen .line { grid-template-columns: minmax(0, 7em) minmax(0, 1fr); }
+/* Under the field it stands for. */
+.talk > #card { margin: 8px 0 0 calc(7em + 14px); }
+.imported { display: grid; justify-items: start; gap: 8px; }
+
+.step .options { max-width: 42em; }
+.step h1 + .wrong { font-size: inherit; }
+.with-guest { display: grid; grid-template-columns: minmax(0, 1fr) 240px; column-gap: 56px; padding-bottom: 0; }
+.guest { align-self: end; justify-self: center; }
+.guest img { display: block; width: auto; height: min(400px, 58vh); }
+
+@media (max-height: 640px) {
+  .step { padding-top: 20px; }
+  .chosen { margin-top: 20px; }
+}
+@media (max-width: 1080px) {
+  #top .stages { margin-left: -9px; }
+}
+@media (max-width: 480px) {
+  #top .stages { margin-left: -7px; }
+  #top .stages .place { padding: 0 7px; }
+  #top .stages .place[aria-current]::after { left: 7px; right: 7px; }
+  .full #top .end { padding-left: 0; }
+  /* Beside the window's buttons only the present step has room for its name. */
+  .framed .stages .place:not([aria-current]) span { width: 0; overflow: hidden; }
+}
+@media (max-width: 960px) {
+  .with-guest { display: block; padding-bottom: 28px; }
+  .guest { display: none; }
+}
+@media (max-width: 820px) {
+  .full #top { padding-left: 16px; }
+  .step { padding: 20px 0 24px; }
+  .step h1 { font-size: 22px; margin-bottom: 14px; }
+  .next { flex-wrap: wrap; min-height: 64px; padding: 11px 16px; }
+  .next > p { flex-basis: 100%; }
+  .languages { grid-template-columns: 1fr 1fr; margin: 0 -8px; }
+  .languages .option { padding: 0 8px; }
+  .chosen { grid-template: "about" "talk" "given" / minmax(0, 1fr); margin-top: 20px; }
+  .chosen > .dim { margin-bottom: 14px; }
+  .chosen > :is(.talk, .excerpt) { margin-bottom: 22px; }
+  .chosen .line { grid-template-columns: minmax(0, 1fr); }
+  .talk > #card { margin-left: -10px; }
+}

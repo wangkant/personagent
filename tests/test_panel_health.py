@@ -10,8 +10,9 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
+from helpers import page_words
 from persona_agent import connections as conn
-from persona_agent import welcome
+from persona_agent import setup_wizard as sw, welcome
 from persona_agent.direct import base as direct_base
 from persona_agent.panels import health
 
@@ -20,8 +21,6 @@ HEADERS = {welcome.TOKEN_HEADER: TOKEN}
 KEY = "sk-health-secret-abcdefghijklmnop"
 CONNECTOR = "connector-token-0123456789abcdef"
 REAL_ASYNC_CLIENT = httpx.AsyncClient
-ASSETS = Path(welcome.__file__).with_name("static") / "welcome" / "panels"
-
 DOCTOR = {
     "ok": False, "config_findings": [], "retired_settings": [], "update": None,
     "services": [
@@ -107,6 +106,11 @@ def test_check_runs_doctor_in_a_child_with_the_homes_settings_and_hides_keys(cli
     assert client.get("/api/health/state", headers=HEADERS).json()["last"]["services"] == value["services"]
     client.post("/api/health/check", headers=HEADERS, json={"fresh": True})
     assert len(ran.calls) == 2
+    assert client.get("/api/state", headers=HEADERS).json()["attention"] == 2, "two checks failed"
+    # What the last check found says nothing of a key saved since.
+    sw.write_env(workspace.env, {"LLM_API_KEY": "another"})
+    assert client.get("/api/health/state", headers=HEADERS).json()["last"] is None
+    assert client.get("/api/state", headers=HEADERS).json()["attention"] == 0
 
 
 def test_check_asks_the_running_character_with_its_connector_token(client, workspace, monkeypatch):
@@ -166,7 +170,7 @@ def test_state_lists_findings_without_secrets(client, workspace):
     found = {f["key"]: f for f in value.json()["findings"]}
     assert found["PERSONA_NAAME"]["kind"] == "unknown" and found["PERSONA_NAAME"]["level"] == "ERROR"
     assert value.json()["failure"] is None and value.json()["platforms"] == []
-    assert value.json()["checking"] is False and value.json()["agentRunning"] is False
+    assert value.json()["checking"] is False
 
 
 def test_missing_key_is_named_for_the_page(client, workspace, monkeypatch):
@@ -197,7 +201,7 @@ def test_a_character_that_refused_to_start_is_explained_and_its_retired_names_fi
     assert fixed.status_code == 200, fixed.text
     value = fixed.json()
     assert value["changes"] == [{"old": "PRIVATE_MODEL", "new": "LLM_DM_MODEL", "action": "renamed"}]
-    assert value["remaining"] == [] and value["started"] is True and started == ["start"]
+    assert value["started"] is True and started == ["start"]
     assert "LLM_DM_MODEL=small" in (workspace.home / ".env").read_text(encoding="utf-8")
     assert (workspace.home / ".env.bak").is_file() and KEY not in fixed.text
     again = client.post("/api/health/fix", headers=HEADERS, json={})
@@ -332,63 +336,37 @@ def test_open_folder_creates_it_and_uses_the_system_opener(tmp_path, monkeypatch
     assert target.is_dir() and seen == [str(target)]
 
 
-def test_the_page_strings_match_and_cover_every_code():
-    source = (ASSETS / "health.js").read_text(encoding="utf-8")
-    tables = {}
-    for lang in ("en", "zh"):
-        block = re.search(rf"\n  {lang}: {{\n(.*?)\n  }},", source, re.S).group(1)
-        tables[lang] = re.findall(r'^    (\w+): "', block, re.M)
-        assert len(tables[lang]) == len(block.splitlines())
-    assert tables["en"] == tables["zh"] and all(k.startswith("health_") for k in tables["en"])
-    assert health.ERRORS <= set(tables["en"])
-    assert "innerHTML" not in source and "eval(" not in source
-
-
-def _table(lang: str) -> dict[str, str]:
-    source = (ASSETS / "health.js").read_text(encoding="utf-8")
-    block = re.search(rf"\n  {lang}: {{\n(.*?)\n  }},", source, re.S).group(1)
-    return dict(re.findall(r'^    (\w+): "(.*)",$', block, re.M))
-
-
 def test_an_empty_balance_is_a_limit_as_in_doctor():
     assert health._reason("HTTPError: HTTP Error 402: Payment Required") == "limit"
     assert health._reason("HTTPError: HTTP Error 429: Too Many Requests") == "limit"
     assert health._reason("HTTPError: HTTP Error 401: Unauthorized") == "key"
 
 
-def test_every_probe_row_has_its_name_in_every_page_language():
+def test_every_probe_row_has_its_name_on_the_page():
     """A row the page has no name for shows the service's English name."""
     ids = set(health.PROBES.values())
     assert {"chat", "searchdecide", "react"} <= ids
-    for lang in ("en", "zh"):
-        missing = {i for i in ids if f"health_probe_{i}" not in _table(lang)}
-        assert not missing, (lang, missing)
-    for path in sorted((ASSETS.parent / "i18n").glob("*.json")):
-        strings = json.loads(path.read_text(encoding="utf-8"))["strings"]
-        missing = {i for i in ids if not strings.get(f"health_probe_{i}", "").strip()}
-        assert not missing, (path.name, missing)
+    assert {f"settings.probe_{i}" for i in ids} <= page_words().keys()
 
 
-def test_the_wording_is_formal_and_uses_the_pages_names():
-    en, zh = _table("en"), _table("zh")
-    for key, text in en.items():
-        assert re.findall(r"\{\w+\}", text) == re.findall(r"\{\w+\}", zh[key]), key
-        assert not re.search(r"\b\w+n't\b|\b(?:I'm|you're|it's|Got it)\b", text), (key, text)
-    for key, text in zh.items():
-        assert not re.search(r"[吧呢啦哦]。?$|您|主人|主文件夹|不肯|不太对|看看|一下|捣乱|接口地址|应用外面|聊天软件", text), (key, text)
-    # The confirmation names exactly what it renames.
-    assert "{names}" in en["health_fix_ask"] and ".env.bak" in zh["health_fix_ask"]
-    assert "quota" in en["health_hint"] and "服务地址" in zh["health_verdict_unreachable"]
+def test_the_wording_is_formal():
+    for key, forms in page_words().items():
+        assert not re.search(r"\b\w+n't\b|\b(?:I'm|you're|it's|Got it)\b", " ".join(forms)), key
+    for key, forms in page_words("zh").items():
+        # What a reader may say to the character is their own talk.
+        assert key.startswith("chats.sample_") or not re.search(r"[吧呢啦哦]。?$|您|主人|不肯|不太对|看看|捣乱|接口地址|应用外面|聊天软件", " ".join(forms)), key
+
+
+STATUS = welcome.ASSETS / "js" / "views" / "settings-status.js"
 
 
 def test_the_result_can_be_copied_for_a_report_without_the_accounts_name():
-    js = (ASSETS / "health.js").read_text(encoding="utf-8")
-    assert 'button("quiet", "health-copy")' in js and "copyButton.hidden = busy || !result;" in js
+    js = STATUS.read_text(encoding="utf-8")
     # Everything copied goes through it.
-    assert 'return withoutHome(lines.join("\\n"));' in js and "writeText(text)" in js
+    assert "  return withoutHome([" in js[js.index("function report()"):]
     homes = js[js.index("const HOMES = ["):js.index("const ACCOUNT = ")]
     rules = [(re.compile(pattern, re.I if "i" in flags else 0), short.replace("$1", r"\1"))
-             for pattern, flags, short in re.findall(r'^    \[/(.+)/(\w+), "([^"]+)"\],$', homes, re.M)]
+             for pattern, flags, short in re.findall(r'^  \[/(.+)/(\w+), "([^"]+)"\],$', homes, re.M)]
     assert len(rules) == 2
 
     def short(text):
@@ -412,10 +390,10 @@ def test_the_result_can_be_copied_for_a_report_without_the_accounts_name():
 
 def test_a_copied_result_hides_an_account_name_with_a_space_at_the_end_of_a_path():
     """The rules stop at a space; the account's folder is known from the data card's path."""
-    js = (ASSETS / "health.js").read_text(encoding="utf-8")
+    js = STATUS.read_text(encoding="utf-8")
     body = js[js.index("function withoutHome("):js.index("function system()")]
     # First, before a rule leaves half of the name behind.
-    assert body.index("text.replace(accountIn(account)") < body.index("of HOMES")
+    assert body.index("text.replace(anySlashes(account)") < body.index("of HOMES")
     account = re.compile(re.search(r"const ACCOUNT = /(.+)/i;", js).group(1), re.I)
     built = re.search(r"new RegExp\(`(.+)\$\{parts\.join\(\"(.+)\"\)\}(.+)`, \"gi\"\)", js)
     before, between, after = (part.replace("\\\\", "\\") for part in built.groups())
@@ -441,16 +419,8 @@ def test_a_copied_result_hides_an_account_name_with_a_space_at_the_end_of_a_path
 
 def test_a_copied_result_does_not_call_wsl_windows():
     """The page's browser runs on Windows there, personagent does not: the data folder's path tells."""
-    js = (ASSETS / "health.js").read_text(encoding="utf-8")
-    body = js[js.index("function system()"):js.index("function report()")]
-    found = re.search(r'if \(home && /\^Win/i\.test\(name\) !== /(.+)/\.test\(home\)\) return "";', body)
+    js = STATUS.read_text(encoding="utf-8")
+    found = re.search(r'/\^Win/i\.test\(here\) !== /(.+)/\.test\(home\)\) return "";', js)
     windows = re.compile(found.group(1))
     assert windows.match(r"C:\Users\kim\pa") and windows.match(r"\\server\share\pa")
     assert not windows.match("/home/kim/pa") and not windows.match("/Users/kim/pa")
-
-
-def test_the_copy_button_is_named_in_every_page_language():
-    for lang in ("en", "zh"):
-        assert _table(lang)["health_copy"].strip()
-    for path in sorted((ASSETS.parent / "i18n").glob("*.json")):
-        assert json.loads(path.read_text(encoding="utf-8"))["strings"]["health_copy"].strip(), path.name

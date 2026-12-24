@@ -9,8 +9,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
-import sys
 import time
 import zipfile
 import zlib
@@ -19,24 +17,23 @@ from pathlib import Path
 from dotenv import dotenv_values
 from fastapi import Request
 
-from .. import __version__, approvals, direct, langs, shortcut, usage
+from .. import __version__, approvals, direct, langs, pageaccess, shortcut, usage
 from .. import connections as conn
 from .. import home as homes
 from .. import setup_wizard as sw
 from ..astrbot_install import AstrBotInstallation
 from ..direct import base as direct_base
-from ..mcp_tools import CONFIG_FILE as TOOLS_FILE
 from ..stickers import drop_contexts
-from ..storage import PRIVATE_FILE_MODE, LockUnavailable, RuntimeInstanceLock, replace
+from ..storage import PRIVATE_FILE_MODE, LockUnavailable, RuntimeInstanceLock, atomic_write_text, replace
+from . import chats
 
 ERRORS: frozenset[str] = frozenset({
-    "desk_unsupported", "desk_uvx", "desk_shortcut_failed", "desk_invalid_place",
-    "desk_missing", "desk_open_failed", "desk_backup_failed", "desk_invalid_backup",
+    "desk_unsupported", "desk_uvx", "desk_shortcut_failed", "desk_shortcut_no_folder", "desk_invalid_place",
+    "desk_missing", "desk_backup_failed", "desk_invalid_backup",
     "desk_restore_failed", "desk_restore_undone", "desk_runtime_elsewhere", "desk_reset_failed",
     "desk_service_elsewhere"})
 
-# Places the page may open; nothing from a request is ever a path.
-PLACES = ("home", "persona", "logs", "memory", "stickers", "data")
+# Where a backup may go; nothing from a request is ever a path.
 TARGETS = ("desktop", "documents", "backups")
 # "desktop;documents" in place of the real folders, for tests and trial runs.
 DIRS_ENV = "PERSONAGENT_USER_DIRS"
@@ -47,7 +44,9 @@ MANIFEST = "personagent-backup.json"
 ASTRBOT_FILE = "platforms/astrbot/data/cmd_config.json"
 # All that a backup of 1.6.0 or before looked for; a later one lists it in its manifest.
 FIRST_FILES = (".env", "persona.txt", "persona.card.json", "platforms/direct.json", ASTRBOT_FILE)
-SINGLE_FILES = (*FIRST_FILES, TOOLS_FILE, *(f"avatar.{kind}" for kind in sw.OWN_AVATAR_TYPES))
+SINGLE_FILES = (*FIRST_FILES, *(f"avatar.{kind}" for kind in sw.OWN_AVATAR_TYPES))
+# Tool servers of 1.6 and earlier: not read and not backed up, as 1.6 refuses a backup that has it.
+OLD_TOOLS_FILE = "mcp.json"
 # Rebuilt by the service, or only meaningful to the process that wrote it.
 SKIP_NAMES = {"dashboard.token", "gateway_nonces.json", "__pycache__"}
 SKIP_SUFFIXES = (".lock", ".tmp", ".pyc", ".part")
@@ -60,15 +59,6 @@ SERVICES = ("agent", "astrbot", "direct")
 DAMAGED = (EOFError, zipfile.BadZipFile, zlib.error)
 MAX_MEMBERS = 50_000
 MAX_UNPACKED = 4 * 1024 ** 3
-
-
-def open_path(path: Path) -> None:
-    """Show `path` in the system's file manager or default app."""
-    if os.name == "nt":
-        os.startfile(str(path))  # type: ignore[attr-defined]
-    else:
-        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _known_folder(kind: str) -> Path | None:
@@ -131,7 +121,9 @@ def _move(source: Path, target: Path) -> None:
         # backups/ or stickers/ may be a link to another disk.
         if exc.errno != errno.EXDEV:
             raise
-        shutil.copy2(source, target)
+        part = target.with_name(target.name + ".part")
+        shutil.copy2(source, part)
+        replace(part, target)
         _delete(source)
 
 
@@ -142,11 +134,9 @@ def _delete(path: Path) -> None:
 
 
 class Desk:
-    def __init__(self, workspace, closers: list | None = None):
+    def __init__(self, workspace):
         self.workspace = workspace
         self.home: Path = workspace.home
-        # The panels' own children (the practice group), stopped with the services.
-        self.closers = closers if closers is not None else []
 
     # ---- where things are
 
@@ -161,17 +151,13 @@ class Desk:
             raise ValueError("desk_runtime_elsewhere")
         return path
 
+    def _page(self) -> dict:
+        """Who may open the page: that belongs to this computer, not to the character."""
+        values = self.workspace.config()
+        return {name: values.get(name, "") for name in pageaccess.SETTINGS}
+
     def _roots(self) -> dict[str, Path]:
         return {"data": self.home / "data", "runtime": self.runtime(), "stickers": self.home / "stickers"}
-
-    def place(self, name: str) -> Path:
-        if name not in PLACES:
-            raise ValueError("desk_invalid_place")
-        if name == "memory":
-            return self.runtime()
-        return {"home": self.home, "persona": self.home / "persona.txt",
-                "logs": self.home / "runtime" / "desktop", "stickers": self.home / "stickers",
-                "data": self.home / "data"}[name]
 
     def target(self, name: str) -> Path | None:
         if name not in TARGETS:
@@ -179,28 +165,9 @@ class Desk:
         return self.home / "backups" if name == "backups" else _known_folder(name)
 
     def overview(self) -> dict:
-        places = []
-        for name in PLACES:
-            try:
-                places.append({"id": name, "exists": self.place(name).exists()})
-            except ValueError:
-                continue
         targets = [{"id": name, "path": str(path)} for name in TARGETS
                    if (path := self.target(name)) is not None]
-        return {"home": str(self.home), "places": places, "targets": targets, "backups": self.backups()}
-
-    def open(self, name: str) -> dict:
-        path = self.place(name)
-        if name in ("logs", "stickers", "data", "memory"):
-            # A folder the person is about to put files into may not exist yet.
-            path.mkdir(parents=True, exist_ok=True)
-        if not path.exists():
-            raise ValueError("desk_missing")
-        try:
-            open_path(path)
-        except OSError:
-            raise ValueError("desk_open_failed") from None
-        return {"ok": True}
+        return {"home": str(self.home), "targets": targets, "backups": self.backups()}
 
     # ---- shortcuts
 
@@ -230,14 +197,10 @@ class Desk:
         except ValueError:
             failed = "redirected folders"
         if failed:
-            raise ValueError("desk_shortcut_failed")
+            raise ValueError("desk_shortcut_no_folder" if shortcut.NO_FOLDER in failed else "desk_shortcut_failed")
         return self.shortcuts()
 
     # ---- backups
-
-    def _busy(self) -> bool:
-        future = self.workspace._future
-        return future is not None and not future.done()
 
     def _members(self) -> list[tuple[Path, str]]:
         """(file on disk, name in the zip) for everything a backup holds."""
@@ -261,7 +224,7 @@ class Desk:
                 if (real.is_relative_to(logs) or SKIP_NAMES & set(relative.parts)
                         or path.name.endswith(SKIP_SUFFIXES)):
                     continue
-                # The practice room is a throwaway copy.
+                # `personagent chat` works on a throwaway copy.
                 # The chat log is never copied: a forget must reach every line of it.
                 if label == "runtime" and relative.parts[0] in ("trial", "log"):
                     continue
@@ -356,21 +319,16 @@ class Desk:
         return plan, set(manifest.get("files", FIRST_FILES))
 
     def _stop(self) -> set[str]:
-        """Stop the panels' children and every service before files change;
+        """Stop every service before files change;
         the services that were running."""
         services = self.workspace.services
         was = {name for name in SERVICES if services.running(name)}
-        for stop in list(self.closers):
-            try:
-                stop()
-            except Exception:
-                pass
         services.close()
         return was
 
     def _start_again(self, was: set[str]) -> None:
-        """Bring back exactly the services that ran before, in the background."""
-        if not was or not self.workspace.config().get("LLM_API_KEY"):
+        """Bring back exactly the services that ran before, in the background; a backup may hold a paused home."""
+        if not was or self.workspace.paused() or not self.workspace.config().get("LLM_API_KEY"):
             return
 
         def start() -> None:
@@ -419,8 +377,7 @@ class Desk:
         What ran is started again afterwards, and always after a failure."""
         runtime = self.runtime()  # before anything stops or is deleted
         with self.workspace._lock:
-            if self._busy():
-                raise ValueError("busy")
+            self.workspace._idle()
             was = self._stop()
             done = False
             try:
@@ -428,7 +385,8 @@ class Desk:
                     safety = self._write_backup(self.home / "backups", tag)
                     work(runtime, safety)
                 done = True
-                self.workspace.reset_chat()
+                self.workspace.clear_chat()
+                chats.forget_marks(self.workspace)
             finally:
                 if restart or not done:
                     self._start_again(was)
@@ -465,7 +423,8 @@ class Desk:
         # Not in mkdir: on Windows a mode there keeps every other account out of the restored files.
         aside.chmod(0o700)
         try:
-            moves = [(old, aside / f"old-{n}") for n, old in enumerate(self._replaced(plan, singles))]
+            olds = [(old, aside / f"old-{n}") for n, old in enumerate(self._replaced(plan, singles))]
+            news = []
             with zipfile.ZipFile(path) as archive:
                 for n, (info, target) in enumerate(plan):
                     new = aside / f"new-{n}"
@@ -473,12 +432,15 @@ class Desk:
                         shutil.copyfileobj(source, out)
                     new.chmod(PRIVATE_FILE_MODE)
                     if info.filename == ".env":
-                        # The memory goes where this home keeps it, which the backup's may not.
-                        sw.write_env(new, {"AGENT_RUNTIME_DIR": self.runtime().relative_to(self.home).as_posix()})
-                    moves.append((new, target))
+                        # As it is here, not as in the backup: where the memory goes, and who may open the page.
+                        sw.write_env(new, {"AGENT_RUNTIME_DIR": self.runtime().relative_to(self.home).as_posix(), **self._page()})
+                    news.append((new, target))
+            # For the next start, should this one end before the files are in place.
+            atomic_write_text(aside / homes.MOVES, json.dumps(
+                [[(str(old), str(kept)) for old, kept in olds], [str(target) for _, target in news]]))
             done = []
             try:
-                for source, target in moves:
+                for source, target in olds + news:
                     target.parent.mkdir(parents=True, exist_ok=True)
                     _move(source, target)
                     done.append((source, target))
@@ -498,6 +460,7 @@ class Desk:
     def _discard(self, aside: Path) -> None:
         # What another program holds open stays until the next restore.
         with contextlib.suppress(OSError):
+            (aside / homes.MOVES).unlink(missing_ok=True)  # first: with this gone, nothing is undone
             for path in aside.iterdir():
                 with contextlib.suppress(OSError):
                     _delete(path)
@@ -520,7 +483,7 @@ class Desk:
                 raise ValueError("desk_invalid_backup") from None
             except OSError:
                 raise ValueError("desk_restore_undone") from None
-            # The practice room is a copy of the character that was here.
+            # What `personagent chat` kept is of the character that was here.
             shutil.rmtree(runtime / "trial", ignore_errors=True)
         safety = self._while_stopped("-before-restore", work)
         return {"files": len(plan), "safety": str(safety), "backups": self.backups()}
@@ -531,13 +494,15 @@ class Desk:
         def work(runtime: Path, safety: Path) -> None:
             try:
                 self._clear_runtime(runtime, keep=KEEP_ON_FORGET)
+                approvals.Store(approvals.path_in(runtime)).emptied()
             except OSError:
                 raise ValueError("desk_reset_failed") from None
         safety = self._while_stopped("-before-forget", work)
         return {"safety": str(safety), "backups": self.backups()}
 
-    def reset(self) -> dict:
+    def reset(self, remote: bool = False) -> dict:
         def work(runtime: Path, safety: Path) -> None:
+            page = self._page()
             try:
                 data = AstrBotInstallation(self.home).root / "data"
                 for kind in conn.connected(data):
@@ -546,10 +511,13 @@ class Desk:
                 direct_base.status_path(self.home).unlink(missing_ok=True)
                 for kind in direct.KINDS:  # tokens of its login
                     direct.state_path(self.home, kind).unlink(missing_ok=True)
-                for name in SINGLE_FILES:
+                for name in (*SINGLE_FILES, OLD_TOOLS_FILE):
                     path = self.home / name
                     if name != ASTRBOT_FILE and path.exists():  # its platforms are gone; the rest is AstrBot's own
                         _delete(path)
+                if remote and page["PAGE_PASSWORD"]:  # another device asked, which would be shut out
+                    sw.copy_env_template(self.home)
+                    sw.write_env(self.workspace.env, page)
                 self._clear_runtime(runtime, keep={"stickers.json"})
             except (OSError, ValueError):
                 raise ValueError("desk_reset_failed") from None
@@ -559,7 +527,7 @@ class Desk:
 
 
 def mount(app, workspace, body) -> None:
-    desk = Desk(workspace, app.state.closers)
+    desk = Desk(workspace)
 
     @app.get("/api/desk")
     async def overview():
@@ -574,11 +542,6 @@ def mount(app, workspace, body) -> None:
         payload = await body(request)
         return await asyncio.to_thread(desk.set_shortcut, str(payload.get("which") or ""),
                                        payload.get("on") is True)
-
-    @app.post("/api/desk/open")
-    async def open_place(request: Request):
-        payload = await body(request)
-        return await asyncio.to_thread(desk.open, str(payload.get("place") or ""))
 
     @app.post("/api/desk/backup")
     async def backup(request: Request):
@@ -603,4 +566,4 @@ def mount(app, workspace, body) -> None:
     async def reset(request: Request):
         await body(request)
         async with workspace._chat_lock:
-            return await asyncio.to_thread(desk.reset)
+            return await asyncio.to_thread(desk.reset, request.state.remote)

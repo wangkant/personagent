@@ -33,7 +33,6 @@ from package_smoke import _SCRUBBED_PREFIXES, REPLY, FakeModel  # noqa: E402
 
 # A window that never opens must not hold a CI job until its own timeout.
 LIMIT_S = 300
-VISIBLE = "(id => { const s = document.getElementById(id); return !!s && !s.hidden && s.getClientRects().length > 0; })"
 SET = ("((selector, value) => { const e = document.querySelector(selector); e.value = value;"
        " e.dispatchEvent(new Event('input', {bubbles: true}));"
        " e.dispatchEvent(new Event('change', {bubbles: true})); return true; })")
@@ -162,40 +161,45 @@ def main(argv: list[str] | None = None) -> int:
                 seen["app"]._window.load_url(seen["app"].page_url.replace("#", "?policy=widened#", 1))
                 print("      (the bridge needs eval here: policy widened for this run)", flush=True)
                 time.sleep(2)
-            loaded = until("document.readyState === 'complete' && document.querySelectorAll('.nav').length >= 6", 60)
-            check("the page loaded in the window with its six views", loaded is True, loaded)
-            check("the page's own script ran", js("typeof window.PA === 'object' && typeof window.PA.t === 'function'") is True)
-            bar = "document.body.classList.contains('frameless') && !document.getElementById('window-controls').hidden"
+            loaded = until("location.hash === '#/setup/language' && !!document.querySelector('#next')", 60)
+            check("the page opens in the window with the first run", loaded is True, js("location.hash"))
+            bar = "document.body.classList.contains('framed') && document.querySelectorAll('#window button').length === 3"
+            maximize = "document.querySelectorAll('#window button')[1].click()"
             if sys.platform == "win32":
                 # On Windows the window has no title bar: the page is the bar and holds its buttons.
                 check("the window has no title bar and the page draws the bar",
                       seen["app"].frameless is True and until(bar, 20) is True, js(bar))
-                js("document.getElementById('window-maximize').click()")
+                js(maximize)
                 check("Maximize in the page's bar maximizes the window",
                       until("document.body.classList.contains('maximized')", 20) is True and seen["app"].maximized)
-                js("document.getElementById('window-maximize').click()")
+                js(maximize)
                 check("and Restore brings it back",
                       until("!document.body.classList.contains('maximized')", 20) is True and not seen["app"].maximized)
             else:
                 check("elsewhere the window keeps the system's title bar",
                       seen["app"].frameless is False and js(bar) is False, js(bar))
-            js("document.querySelector('.nav[data-view=settings]').click()")
-            check("the settings view opens", until(f"{VISIBLE}('setup-view')", 20) is True)
-            for selector, value in (("#provider", "other"), ("#base-url", model_url),
-                                    ("#model", "fake-model"), ("#api-key", "fake-local-key")):
-                js(f"{SET}({json.dumps(selector)}, {json.dumps(value)})")
+            for step in ("character", "model"):
+                js("document.querySelector('#next').click()")
+                check(f"the step {step} opens", until(f"location.hash === '#/setup/{step}'", 20) is True)
+            # The second way: the key of a service.
+            until("document.querySelectorAll('.options button').length === 3", 30)
+            js("document.querySelectorAll('.options button')[1].click()")
+            for name, value in (("provider", "other"), ("baseUrl", model_url), ("model", "fake-model"),
+                                ("key", "fake-local-key")):
                 time.sleep(0.3)
-            js("document.querySelector('#save').click()")
-            chat = until(f"{VISIBLE}('chat-view')", 90)
-            check("saving the model settings opens the chat", chat is True, chat)
+                js(f"{SET}('#model\\\\.{name}', {json.dumps(value)})")
+            js("document.querySelector('#next').click()")
+            chat = until("!!document.querySelector('#write')", 90)
+            check("saving the model settings opens the chat", chat is True, js("document.body.innerText.slice(-300)"))
             time.sleep(2.5)
-            js(f"{SET}('#message', 'hello')")
-            js("document.querySelector('#chat-form').requestSubmit()")
-            answered = until(f"document.querySelector('#messages').innerText.includes({json.dumps(REPLY)})", 90)
+            js(f"{SET}('#write', 'hello')")
+            js("document.querySelector('form.compose').requestSubmit()")
+            answered = until(f"document.querySelector('#body').innerText.includes({json.dumps(REPLY)})", 90)
             check("the character answers in the window", answered is True,
-                  js("document.querySelector('#messages').innerText.slice(-300)"))
-            js("document.querySelector('.nav[data-view=app]').click()")
-            check("the App view opens", until(f"{VISIBLE}('app-view')", 20) is True)
+                  js("document.querySelector('#body').innerText.slice(-300)"))
+            js("document.querySelector('#top .place[href=\"#/people\"]').click()")
+            people = until("!!document.querySelector('#top .place[href=\"#/people\"][aria-current=page]')", 20)
+            check("the view People opens", people is True)
             check("nothing was sent to the system browser", not sent_to_browser, sent_to_browser)
         except Exception as error:
             check("the walk ran to its end", False, repr(error))

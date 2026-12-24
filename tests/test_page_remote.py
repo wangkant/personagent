@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
+import time
+import types
 
 from fastapi.testclient import TestClient
 import pytest
@@ -120,11 +121,14 @@ def test_preflight_and_doctor_say_where_the_page_listens(tmp_path, monkeypatch):
 
 def test_another_device_gets_the_sign_in_page_and_no_api(phone):
     page = phone.get("/")
-    check("the sign-in page", page.status_code == 200 and 'id="signin-form"' in page.text)
-    check("its script and style", phone.get("/assets/signin.js").status_code == 200
-          and phone.get("/assets/signin.css").status_code == 200)
+    check("the sign-in page", page.status_code == 200 and "/assets/js/signin.js" in page.text)
+    check("its script and style", phone.get("/assets/js/signin.js").status_code == 200
+          and phone.get("/assets/css/signin.css").status_code == 200)
     check("no API without a session", phone.get("/api/state", headers=SESSION).status_code == 401)
     check("not with the token either", phone.get("/api/state", headers={welcome.TOKEN_HEADER: TOKEN}).status_code == 401)
+    # Some versions of starlette read this Host's end as part of the address.
+    check("nor by a malformed Host", all(phone.get("/api/state", headers={"Host": f"192.168.1.5:8090{end}"}).status_code == 401
+                                         for end in "#?/"))
     check("a container may ask whether it is up", phone.get("/health").json() == {"ok": True})
 
 
@@ -137,7 +141,7 @@ def test_signing_in_gives_a_strict_http_only_session(phone):
     check("plain HTTP gets no Secure flag it could not keep", "secure" not in cookie.lower())
     check("the password is never in the answer", PASSWORD not in answer.text and PASSWORD not in cookie)
     page = phone.get("/")
-    check("the page itself now", 'id="signin-form"' not in page.text and "/assets/welcome.js" in page.text)
+    check("the page itself now", "/assets/js/app.js" in page.text)
     state = phone.get("/api/state", headers=SESSION)
     check("the API answers", state.status_code == 200 and state.json()["remote"] is True)
     check("only with the page's own header", phone.get("/api/state").status_code == 401)
@@ -238,7 +242,7 @@ def test_what_acts_on_the_computer_itself_is_refused_to_another_device(phone):
 
 def test_on_this_computer_nothing_changes(app):
     with TestClient(app, base_url="http://127.0.0.1:8090", client=("127.0.0.1", 50000)) as here:
-        check("the page needs no password", 'id="signin-form"' not in here.get("/").text)
+        check("the page needs no password", "/assets/js/signin.js" not in here.get("/").text)
         check("the token admits", here.get("/api/state", headers={welcome.TOKEN_HEADER: TOKEN}).status_code == 200)
         check("nothing else does", here.get("/api/state", headers=SESSION).status_code == 403)
         check("no sign-in here", sign_in(here).status_code == 404)
@@ -252,22 +256,24 @@ def test_a_password_on_loopback_signs_in_through_a_proxy_on_this_computer(tmp_pa
     sw.write_env(tmp_path / ".env", {"PAGE_PASSWORD": pageaccess.hash_password(PASSWORD),
                                      "PAGE_ALLOWED_HOSTS": "nas.example"})
     settings = pageaccess.read(tmp_path)
-    check("loopback, yet a gate", not settings.remote and settings.wanted
-          and pageaccess.gate_for(tmp_path, settings) is not None)
-    check("no gate without a password", pageaccess.gate_for(tmp_path, pageaccess.from_values({}, {})) is None)
+    gate = pageaccess.Gate(tmp_path)
+    check("loopback, yet open", not settings.remote and settings.wanted and not gate.closed)
     space = welcome.Workspace(tmp_path)
     try:
-        app = welcome.create_app(tmp_path, TOKEN, workspace=space, gate=pageaccess.gate_for(tmp_path, settings))
-        proxied = {"X-Forwarded-For": "203.0.113.9", "X-Forwarded-Proto": "https"}
-        with TestClient(app, base_url="https://nas.example", client=("127.0.0.1", 50000),
-                        headers=proxied) as proxy:
-            check("the proxy's callers get the sign-in page", 'id="signin-form"' in proxy.get("/").text)
+        app = welcome.create_app(tmp_path, TOKEN, workspace=space, gate=gate)
+        proxied = {"Host": "nas.example", "X-Forwarded-For": "203.0.113.9", "X-Forwarded-Proto": "https"}
+        # uvicorn names the visitor as the client.
+        with TestClient(app, base_url="https://127.0.0.1", client=("203.0.113.9", 0), headers=proxied) as proxy:
+            check("the proxy's callers get the sign-in page", "/assets/js/signin.js" in proxy.get("/").text)
             cookie = sign_in(proxy).headers["set-cookie"].lower()
             check("and a Secure session behind HTTPS", "secure" in cookie)
             check("which reaches the API", proxy.get("/api/state", headers=SESSION).status_code == 200)
         with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as here:
             check("this computer keeps its link", here.get("/api/state",
                                                            headers={welcome.TOKEN_HEADER: TOKEN}).status_code == 200)
+            sw.write_env(tmp_path / ".env", {"PAGE_PASSWORD": ""})
+            check("nobody without a password", gate.closed and here.get(
+                "/", headers={"X-Forwarded-For": "203.0.113.9", "Host": "nas.example"}).status_code == 403)
     finally:
         space.close()
 
@@ -279,6 +285,49 @@ def test_without_a_network_bind_there_is_no_sign_in_at_all(workspace):
         check("no sign-in route", sign_in(here).status_code == 404)
         check("another address is refused outright", phone.get("/").status_code == 403)
         check("the token still works", here.get("/api/state", headers={welcome.TOKEN_HEADER: TOKEN}).status_code == 200)
+
+
+def test_other_devices_are_let_in_and_kept_out_from_the_page_while_it_runs(tmp_path, monkeypatch):
+    import httpx
+
+    space, gate = welcome.Workspace(tmp_path), pageaccess.Gate(tmp_path)
+    app = welcome.create_app(tmp_path, TOKEN, workspace=space, gate=gate)
+    app.state.door = pageaccess.Door(app, gate, pageaccess.read(tmp_path), 8090)
+    # The network of this computer is its loopback here: nothing leaves it.
+    real = pageaccess._bound
+    monkeypatch.setattr(pageaccess, "_bound", lambda host, port: real("127.0.0.1", 0))
+    monkeypatch.setattr(pageaccess, "guess_address", lambda: "192.168.1.5")
+    monkeypatch.setattr(pageaccess.socket, "gethostname", lambda: "localhost")
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as here, \
+            TestClient(app, base_url=SERVER, client=PHONE) as phone:
+        def ask(path="", **payload):
+            answer = here.post(f"/api/remote{path}", headers={welcome.TOKEN_HEADER: TOKEN}, json=payload)
+            check("the password is in no answer", PASSWORD not in answer.text and "scrypt" not in answer.text)
+            return answer.json()
+
+        check("offered on this computer", here.get("/api/state", headers={welcome.TOKEN_HEADER: TOKEN}).json()["remoteAccess"])
+        for payload, code in (({"on": True}, "password_required"), ({"on": True, "password": "short"}, "password_short"),
+                              ({"on": True, "password": "a" * 20}, "password_repetitive"), ({"on": "yes"}, "invalid_value")):
+            check(code, ask(**payload) == {"error": code})
+        check("nobody else yet", phone.get("/").status_code == 403)
+        found = ask(on=True, password=PASSWORD)
+        check("on", found == {"on": True, "password": True, "locked": False, "devices": [],
+                              "addresses": ["http://192.168.1.5:8090"]}, repr(found))
+        socket_of = app.state.door._server.servers[0].sockets[0].getsockname()[1]
+        check("it listens", httpx.get(f"http://127.0.0.1:{socket_of}/health", trust_env=False).json() == {"ok": True})
+        sign_in(phone, **{"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Safari/604.1"})
+        check("a phone is in, and knows nothing of it", phone.get("/api/state", headers=SESSION).json()["remoteAccess"] is False)
+        (device,) = ask()["devices"]
+        check("by its name", device["name"] == "Safari, iPhone" and device["at"] <= device["last"])
+        check("signed out from here", ask("/signout", id=device["id"])["devices"] == []
+              and phone.get("/api/state", headers=SESSION).status_code == 401)
+        sign_in(phone)
+        found = ask(on=False)
+        check("off", (found["on"], found["password"], found["addresses"], found["devices"]) == (False, True, [], []))
+        check("at once", phone.get("/").status_code == 403 and app.state.door._server is None)
+        monkeypatch.setenv("PAGE_HOST", "0.0.0.0")
+        check("the environment decides", ask(on=False) == {"error": "remote_locked"})
+    space.close()
 
 
 # ---- starting the page
@@ -357,14 +406,14 @@ def test_up_with_page_on_loopback_and_start_no_browser_keep_their_meaning(tmp_pa
     monkeypatch.setattr(pageaccess.Settings, "port_or", lambda self, chosen=0: chosen or 0)
     assert svc.main(["--page"]) == 0
     (app, addresses), = no_serving
-    check("served on loopback only, with no sign-in", app.state.gate is None and app.state.headless
+    check("served on loopback only, with no sign-in", app.state.gate.closed and app.state.headless
           and [a[0] for a in addresses] == ["127.0.0.1"])
     check("no line for other devices", "another device" not in capsys.readouterr().out)
     no_serving.clear()
     assert welcome.main(["--no-browser"]) == 0
     (app, addresses), = no_serving
     check("start --no-browser: the window's page, not the headless one", not app.state.headless
-          and app.state.gate is None)
+          and app.state.gate.closed)
 
 
 def test_up_without_a_key_or_page_still_asks_to_finish_setup(tmp_path, monkeypatch, capsys):
@@ -451,9 +500,13 @@ class _Services:
     def running(self, name):
         return self.up
 
+    def crashed(self, name):
+        return False
+
 
 class _Workspace:
-    def __init__(self, key="k"):
+    def __init__(self, key="k", starts=False):
+        self.starts = starts
         self._closed = False
         self._future = None
         self.held = False
@@ -465,41 +518,48 @@ class _Workspace:
     def config(self):
         return {"LLM_API_KEY": self.key}
 
+    def paused(self):
+        return self.held
+
     def start_job(self, action):
         self.started += 1
+        self.services.up = self.starts
 
 
 async def test_the_headless_page_starts_the_character_once_it_is_set_up(monkeypatch):
     monkeypatch.setattr(welcome, "KEEP_RUNNING_S", 0.01)
     monkeypatch.setattr(welcome, "KEEP_RUNNING_MAX_S", 0.05)
-    space = _Workspace(key="")
+    space = _Workspace(key="", starts=True)
     task = asyncio.create_task(welcome.keep_running(space))
     await asyncio.sleep(0.05)
     check("nothing starts before a key is saved", space.started == 0)
     space.key = "k"
+    deadline = time.monotonic() + 60
+    while not space.started and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
     await asyncio.sleep(0.05)
-    check("then it starts", space.started >= 1)
-    space.services.up = True
-    seen = space.started
-    await asyncio.sleep(0.05)
-    check("a running character is left alone", space.started == seen)
+    check("then it starts, and a running character is left alone", space.started == 1, str(space.started))
     space.held, space.services.up = True, False
     await asyncio.sleep(0.05)
-    check("a stop from the page holds", space.started == seen)
+    check("a stop from the page holds", space.started == 1)
     space._closed = True
-    await asyncio.wait_for(task, 1)
+    await asyncio.wait_for(task, 60)
 
 
 async def test_a_failing_start_is_tried_again_less_and_less_often(monkeypatch):
     monkeypatch.setattr(welcome, "KEEP_RUNNING_S", 0.01)
     monkeypatch.setattr(welcome, "KEEP_RUNNING_MAX_S", 10.0)
     space = _Workspace()
-    task = asyncio.create_task(welcome.keep_running(space))
-    await asyncio.sleep(0.4)
-    space._closed = True
-    await asyncio.wait_for(task, 2)
+    clock = [0.0]
+
+    async def sleep(seconds):
+        clock[0] += seconds
+        space._closed = clock[0] > 0.4
+    monkeypatch.setattr(welcome, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(welcome, "asyncio", types.SimpleNamespace(sleep=sleep, to_thread=asyncio.to_thread))
+    await welcome.keep_running(space)
     # Waits of 0.02, 0.04, 0.08, 0.16 s between tries: a handful, not one per tick.
-    check("it backs off", 2 <= space.started <= 7, str(space.started))
+    check("it backs off", space.started == 5, str(space.started))
 
 
 # ---- updates where the app cannot update itself
@@ -581,12 +641,3 @@ def test_the_page_password_never_reaches_a_log_or_an_answer(phone, workspace, ca
         check("not the password", PASSWORD not in text)
         check("nor its hash", "scrypt:" not in text)
     check("the page's settings are not in its state", "PAGE_PASSWORD" not in state)
-
-
-def test_the_sign_in_page_assets_are_whole():
-    root = Path(welcome.ASSETS)
-    html = (root / "signin.html").read_text(encoding="utf-8")
-    script = (root / "signin.js").read_text(encoding="utf-8")
-    check("no inline script for the CSP to block", "<script>" not in html and 'src="/assets/signin.js"' in html)
-    for key in ("signin_title", "signin_submit", "signin_wrong", "signin_locked", "signin_http", "signin_forgot"):
-        check(f"{key} in both languages", script.count(f"{key}:") == 2)

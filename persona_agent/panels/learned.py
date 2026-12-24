@@ -4,18 +4,18 @@ decides by itself; a person may step in here, never because anything waits."""
 from __future__ import annotations
 
 import asyncio
+import functools
 import os
 import re
 import threading
-import time
 from datetime import datetime
 from pathlib import Path
 
 from fastapi import Request
 
-from .. import access, candidates, channels, dashboard, evidence, lineage, promotion
+from .. import access, bonds, candidates, channels, dashboard, evidence, lineage, promotion
 from .. import connections as conn
-from ..config_env import env_int
+from ..config_env import env_bool, env_float, env_int
 from ..settings import content_lang
 from ..storage import FileLock, LockUnavailable
 
@@ -25,18 +25,18 @@ ERRORS: frozenset[str] = frozenset({
     "learned_unavailable", "learned_failed", "learned_scope"})
 
 ACTOR = "dashboard"
-REASON = "local page"
+REASON = "on the page"
 TABS = {"in_use": (candidates.STATE_PROMOTED,), "observing": (candidates.STATE_PROPOSED,),
         "set_aside": (candidates.STATE_REJECTED, candidates.STATE_ROLLED_BACK,
                       candidates.STATE_SUPERSEDED)}
 TAB_OF = {state: tab for tab, states in TABS.items() for state in states}
 # A person's optional actions, each the dashboard API's own action.
-VERBS = {"use": "promote", "set_aside": "reject", "undo": "rollback", "bring_back": "restore"}
+VERBS = {"undo": "rollback", "bring_back": "restore"}
 CANDIDATE_ID = re.compile(r"[0-9A-Za-z_-]{1,64}")
 POOL = re.compile(r"candidate_ledger\.([a-z]{2,3}(?:-[A-Za-z]{2,4})?)\.jsonl")
 LANG = re.compile(r"[a-z]{2,3}(?:-[A-Za-z]{2,4})?")
 MAX_LIMIT = 500
-# Gaps where putting an item into use is refused: an earlier character or page
+# Gaps where bringing an item back is refused: an earlier character or page
 # chat. Another language's items are used again once the character speaks it.
 FINAL_GAPS = ("persona", "chat")
 MAX_EVIDENCE = 40
@@ -48,16 +48,21 @@ _deciding = threading.Lock()
 class _Pool:
     """One language's ledger, evidence log and policy, read from the files."""
 
-    def __init__(self, runtime: Path, lang: str, env: dict) -> None:
+    def __init__(self, home: Path, runtime: Path, lang: str, env: dict) -> None:
         self.runtime, self.lang, self.env = runtime, lang, env
         self.ledger = candidates.CandidateLedger(runtime / f"candidate_ledger.{lang}.jsonl")
         self.log = evidence.EvidenceLog(runtime / f"evidence.{lang}.jsonl")
         self.policy = promotion.Policy.from_env(env)
-        self.judge = dashboard.Judge.from_env(env, self.policy, access.page_owner(runtime))
+        judging = env_bool("PROMOTE_JUDGE_ENABLED", True, env=env) and self.policy.auto_promote
+        self.observe_days = env_float("PROMOTE_OBSERVE_MAX_DAYS", 30.0, minimum=0.0, env=env) if judging else 0.0
         lin = lineage.PersonaLineage(runtime / lineage.FILE_NAME)
         for version, hashes in lin.versions().items():
             evidence.register_persona_lineage(version, hashes)
-        self.live = _live(runtime, env, lin, lang)
+        self.live = _live(home, runtime, env, lin, lang)
+
+    @functools.cached_property
+    def index(self) -> promotion.EvidenceIndex:
+        return promotion.EvidenceIndex(self.log.all(), self.ledger.all())
 
     def rebuild(self) -> bool:
         try:
@@ -106,13 +111,23 @@ def _open(workspace, lang: str = "") -> _Pool:
     lang = str(lang or "") or _current(env)
     if not LANG.fullmatch(lang):
         raise ValueError("learned_invalid")
-    return _Pool(runtime, lang, env)
+    return _Pool(workspace.home, runtime, lang, env)
 
 
-def _live(runtime: Path, env: dict, lin: lineage.PersonaLineage, pool: str) -> dict:
+def anything(workspace) -> bool:
+    """Whether the present character learned or said something that stays with it."""
+    from persona_agent.memory import SELF_FILE
+    pool = _open(workspace)
+    said = bonds.SelfBook(pool.runtime / SELF_FILE)
+    said.who = lineage.present(workspace.home, pool.runtime, str(pool.env.get("PERSONA_NAME") or "").strip())["id"]
+    return bool(said.own()) or any(_tab(cand, pool.live) == "in_use" for cand in pool.ledger.all())
+
+
+def _live(home: Path, runtime: Path, env: dict, lin: lineage.PersonaLineage, pool: str) -> dict:
     """The scope the running character would use, as views._live_scope builds it."""
     version = str(env.get("PERSONA_VERSION") or "").strip()
-    scope = evidence.normalize_scope({"lang": _current(env), "persona": env.get("PERSONA_NAME"),
+    who = lineage.present(home, runtime, str(env.get("PERSONA_NAME") or "").strip())
+    scope = evidence.normalize_scope({"lang": _current(env), "persona": who["label"],
                                       "persona_version": version})
     page = "".join(channels.learning_key(channels.DM_ROUTING_PREFIX + owner)
                    for owner in sorted(access.page_owner(runtime)))
@@ -172,17 +187,13 @@ def _row(cand: dict, live: dict) -> dict:
     state = str(cand.get("state") or "")
     return {"id": cand.get("candidate_id", ""), "tab": _tab(cand, live),
             "state": state, "gap": _gap(cand, live),
-            # Who put it where it is; an observed item has no decider yet.
-            "by": "" if state == candidates.STATE_PROPOSED or not history
-            else dashboard.decided_by(history[-1])["by"],
             "kind": "wording" if cand.get("type") == candidates.TYPE_PAIR else "repeat",
             "said": dashboard._clip(cand.get("reply"), 400),
             "better": dashboard._clip(cand.get("better"), 400),
             "lesson": dashboard._clip(payload.get("lesson"), 300),
             "chat": _chat(str((cand.get("scope") or {}).get("conv_id") or "")),
             "when": _when(cand.get("created_at")),
-            "changed": _when(history[-1].get("ts")) if history else 0.0,
-            "evidence": len(cand.get("evidence") or [])}
+            "changed": _when(history[-1].get("ts")) if history else 0.0}
 
 
 def _order(cand: dict) -> tuple:
@@ -198,9 +209,6 @@ def overview(workspace, lang: str = "", tab: str = "", limit: int = 30) -> dict:
     limit = max(1, min(int(limit or 30), MAX_LIMIT))
     rows = pool.ledger.all()
     totals = {name: 0 for name in TABS}
-    # Items listed under Set aside only because the character would not use them now.
-    idle = 0
-    chats = set()
     placed = []
     for cand in rows:
         name = _tab(cand, pool.live)
@@ -208,10 +216,6 @@ def overview(workspace, lang: str = "", tab: str = "", limit: int = 30) -> dict:
             continue
         placed.append((name, cand))
         totals[name] += 1
-        if name != TAB_OF.get(cand.get("state")):
-            idle += 1
-        elif name == "in_use":
-            chats.add(str((cand.get("scope") or {}).get("conv_id") or ""))
     # Newest change first, so what was just decided is on top.
     shown = sorted((c for name, c in placed if name == tab), key=_order, reverse=True)
     current = _current(pool.env)
@@ -222,88 +226,41 @@ def overview(workspace, lang: str = "", tab: str = "", limit: int = 30) -> dict:
         langs.append({"code": code, "count": count, "current": code == current})
     payload = {"lang": pool.lang, "current": current, "langs": langs, "tab": tab,
                "running": workspace.services.running("agent"),
-               "totals": totals, "idle": idle, "chats": len(chats - {""}), "count": totals[tab],
-               "items": [_row(c, pool.live) for c in shown[:limit]]}
+               "totals": totals, "count": totals[tab],
+               "items": [_detail(pool, c) for c in shown[:limit]]}
     return dashboard._scrub(payload, _secrets(pool.env))
 
 
 # ------------------------------------------------------------- one item ----
 
-def _standing(pool: _Pool, cand: dict) -> dict:
-    """Where an observed item stands, as the Activity view says it."""
-    index = promotion.EvidenceIndex(pool.log.all(), pool.ledger.all())
-    return dashboard.standing(cand, index, pool.policy, pool.judge, time.time())
+def _expires(pool: _Pool, cand: dict) -> float:
+    """When an observed item is set aside if no new reaction arrives, as
+    learning._expire_observing; 0 while nothing sets it aside."""
+    if not pool.observe_days:
+        return 0.0
+    newest = promotion.newest_reaction(cand, pool.index.linked(cand), pool.index.related(cand),
+                                       policy=pool.policy)
+    return newest + pool.observe_days * 86400.0 if newest else 0.0
 
 
-_REASONS = (
-    (re.compile(r"(\d+) compatible events, \d+ strong"), "agreed"),
-    (re.compile(r"answered by "), "answered"),
-    (re.compile(r"replaced by |supersedes "), "replaced"),
-    (re.compile(r"the person it was for disagreed"), "disagreed"),
-)
-_PLAIN = re.compile(r"local page|operator decision|(promote|reject|rollback|superseded) by operator")
-
-
-def _reason(text, actor: str, decided: dict | None = None) -> dict:
-    """A history reason as a key the page translates; the character's own
-    sentence and the owner's words from the terminal are kept as written."""
-    decided = decided or dashboard.decided_by({"actor": actor, "reason": text})
-    if decided["by"] == "time":
-        return {"key": "expired", "n": decided["days"]}
-    if decided["by"] == "rule":
-        return {"key": f"rule_{decided['why']}", "n": ""}
-    if decided["by"] == "character":
-        return {"key": "said", "n": "", "text": decided["why"]}
-    text = str(text or "").strip()
-    for pattern, key in _REASONS:
-        match = pattern.search(text)
-        if match:
-            return {"key": key, "n": match.group(1) if match.groups() else ""}
-    if actor == candidates.ACTOR_AUTO or not text or _PLAIN.fullmatch(text):
-        return {"key": "", "n": ""}
-    return {"key": "note", "n": "", "text": dashboard._clip(text, 200)}
-
-
-def _by(actor, decided: dict) -> str:
-    """auto, character, rule, time, or for a person: page or terminal."""
-    if decided["by"] in ("character", "rule", "time"):
-        return decided["by"]
-    return {candidates.ACTOR_AUTO: "auto", ACTOR: "page"}.get(str(actor or ""), "terminal")
-
-
-def _step(entry: dict) -> dict:
-    decided = dashboard.decided_by(entry)
-    actor = str(entry.get("actor") or "")
-    return {"state": str(entry.get("state") or ""), "when": _when(entry.get("ts")),
-            "by": _by(actor, decided), "why": _reason(entry.get("reason"), actor, decided)}
-
-
-def _event(ev: dict, cand: dict, pool: _Pool) -> dict:
-    adj = ev.get("adjudication") or {}
-    kind = str(ev.get("kind") or "")
+def _event(ev: dict) -> dict:
     # The page's own chat sends under a placeholder; the page names its person.
-    page = kind == evidence.KIND_REACTION and ev.get("platform") == access.PAGE_PLATFORM
+    page = ev.get("kind") == evidence.KIND_REACTION and ev.get("platform") == access.PAGE_PLATFORM
     return {"who": "" if page else dashboard._clip(ev.get("speaker_name") or "", 64), "self": page,
-            "what": str(ev.get("reaction_type") or "") if kind == evidence.KIND_REACTION else kind,
-            "said": dashboard._clip(ev.get("reaction_text"), 500),
-            "better": dashboard._clip(adj.get("better"), 300),
-            "reading": dashboard._clip(adj.get("reason"), 200),
-            "strong": evidence.classify_strength(ev) == evidence.STRONG,
-            "counts": promotion.supports_candidate(ev, cand, policy=pool.policy),
-            "when": _when(ev.get("ts"))}
+            "said": dashboard._clip(ev.get("reaction_text"), 500), "when": _when(ev.get("ts"))}
 
 
 def _actions(pool: _Pool, cand: dict) -> tuple[list[str], str]:
-    """A person's optional verbs for this item, and the wording putting it
-    into use would retire."""
+    """A person's optional verbs for this item, and the wording bringing it
+    back would retire."""
     legal = dashboard._allowed_actions(str(cand.get("state") or ""), cand)
     verbs = [verb for verb, action in VERBS.items() if action in legal]
     # Using an item the character would not use changes nothing it says.
     if _gap(cand, pool.live) in FINAL_GAPS:
-        verbs = [verb for verb in verbs if verb not in ("use", "bring_back")]
+        verbs = [verb for verb in verbs if verb != "bring_back"]
     replaces = ""
-    if {"use", "bring_back"} & set(verbs):
-        rivals = dashboard._active_rivals(cand, pool.ledger.all(), pool.policy)
+    if "bring_back" in verbs:
+        rivals = promotion.active_rivals(cand, pool.ledger.all(), policy=pool.policy)
         if rivals:
             replaces = dashboard._clip(rivals[0].get("better"), 400)
     return verbs, replaces
@@ -315,24 +272,13 @@ def _detail(pool: _Pool, cand: dict) -> dict:
                     key=lambda ev: _when(ev.get("ts")))
     verbs, replaces = _actions(pool, cand)
     steps = cand.get("history") or []
-    history = [_step(h) for h in steps]
-    review = cand.get("review") or {}
-    if review:
-        # The character's latest look, which changes no state.
-        history.append({"state": "review", "when": _when(review.get("ts")),
-                        "by": "character" if review.get("actor") == candidates.ACTOR_CHARACTER
-                        else "rule", "why": _reason(review.get("reason"), str(review.get("actor") or ""))})
-        history.sort(key=lambda h: h["when"])
     successor = pool.ledger.get(cand.get("superseded_by") or "") if cand.get("superseded_by") else None
-    context = (cand.get("payload") or {}).get("context") or []
     observed = cand.get("state") == candidates.STATE_PROPOSED
     return {**_row(cand, pool.live), "lang": pool.lang,
-            "context": [dashboard._clip(line, 300) for line in context if line][:6],
-            "events": [_event(ev, cand, pool) for ev in linked[-MAX_EVIDENCE:]],
-            "missing": len(cand.get("evidence") or []) - len(linked),
-            "history": history, "actions": verbs, "replaces": replaces,
+            "events": [_event(ev) for ev in linked[-MAX_EVIDENCE:]],
+            "actions": verbs, "replaces": replaces,
             "replacedBy": dashboard._clip(successor.get("better"), 400) if successor else "",
-            "standing": _standing(pool, cand) if observed else None,
+            "expires": _expires(pool, cand) if observed else 0.0,
             "decided": None if observed or not steps else dashboard.decided_by(steps[-1])}
 
 
@@ -358,19 +304,12 @@ def _local(pool: _Pool, cid: str, action: str) -> None:
             raise ValueError("learned_busy") from None
         try:
             cand = ledger.get(cid)
-            verb = "promote" if action == "replace" else action
-            if cand is None or verb not in dashboard._allowed_actions(
+            if cand is None or action not in dashboard._allowed_actions(
                     str(cand.get("state") or ""), cand):
                 raise ValueError("learned_changed")
             ts = datetime.now().isoformat(timespec="seconds")
-            if action == "restore":
-                if not dashboard._restore(pool, cid, ts, REASON):
-                    raise ValueError("learned_changed")
-            elif verb == "promote":
-                if dashboard._promote(pool, cid, action, ts, REASON) is not None:
-                    raise ValueError("learned_changed")
-            elif not {"reject": ledger.reject, "rollback": ledger.rollback}[action](
-                    cid, ts=ts, actor=ACTOR, reason=REASON):
+            if not (dashboard._restore(pool, cid, ts, REASON) if action == "restore"
+                    else ledger.rollback(cid, ts=ts, actor=ACTOR, reason=REASON)):
                 raise ValueError("learned_changed")
             if not pool.rebuild():
                 raise ValueError("learned_failed")
@@ -386,12 +325,11 @@ async def decide(workspace, payload: dict) -> dict:
     cand = pool.ledger.get(cid)
     if cand is None:
         raise ValueError("learned_unknown")
-    verbs, replaces = _actions(pool, cand)
-    if verb in ("use", "bring_back") and _gap(cand, pool.live) in FINAL_GAPS:
+    if verb == "bring_back" and _gap(cand, pool.live) in FINAL_GAPS:
         raise ValueError("learned_scope")
-    if verb not in verbs:
+    if verb not in _actions(pool, cand)[0]:
         raise ValueError("learned_changed")
-    action = "replace" if verb == "use" and replaces else VERBS[verb]
+    action = VERBS[verb]
     # The running character holds its own pool's state, so it decides there.
     remote = None
     if pool.lang == _current(pool.env) and workspace.services.running("agent"):
@@ -410,10 +348,6 @@ def mount(app, workspace, body) -> None:
     @app.get("/api/learned")
     async def learned_overview(lang: str = "", tab: str = "", limit: int = 30):
         return await asyncio.to_thread(overview, workspace, lang, tab, limit)
-
-    @app.get("/api/learned/item")
-    async def learned_item(id: str = "", lang: str = ""):
-        return await asyncio.to_thread(item, workspace, id, lang)
 
     @app.post("/api/learned/decide")
     async def learned_decide(request: Request):

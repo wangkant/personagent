@@ -1,0 +1,26 @@
+/* Settings: what its five sections need beside the common parts. */
+/* What helps to fill in a key is not needed while one is saved. */
+.beside:has(> .value) + :is(#model\.key-note, #search\.key-note) { display: none; }
+.form .short { flex: 0 1 8em; }
+#log { flex-basis: 8em; }
+
+.usage { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.usage :is(th, td) { padding: 5px 0 5px 28px; text-align: right; font-weight: 400; }
+.usage :is(th, td):first-child { padding-left: 0; text-align: left; }
+.usage thead th { color: var(--soft); font-size: 13px; }
+
+/* From the end, where the last lines are. */
+.log { display: flex; flex-direction: column-reverse; max-height: 340px; overflow: auto; margin-top: -8px; padding: 10px 12px; background: var(--pale); border-radius: 8px; scrollbar-width: thin; scrollbar-color: var(--thin) transparent; }
+.log pre { margin-bottom: auto; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Choosing one of many. */
+.find { display: grid; gap: 12px; margin-top: 16px; }
+#dialog .find .line { margin: 0; }
+.find:empty { display: none; }
+.picks { display: grid; align-content: start; margin: 12px -10px 0; max-height: min(46vh, 380px); overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--thin) transparent; }
+.picks button { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 7px 10px; border-radius: 8px; }
+.picks button:hover { background: var(--pale); }
+.picks button[aria-current] { background: var(--tide); font-weight: 650; }
+.picks button:focus-visible { outline-offset: -2px; }
+.picks span { min-width: 0; overflow-wrap: anywhere; }
+.picks small { flex: none; font-size: 13px; font-weight: 400; color: var(--soft); }

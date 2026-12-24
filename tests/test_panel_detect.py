@@ -149,8 +149,8 @@ def test_a_save_takes_the_key_from_the_variable_the_page_names(page, monkeypatch
         return sw.Probe(base, 200)
 
     monkeypatch.setattr(sw, "probe_key", probe)
-    saved = client.post("/api/config", headers=HEADERS, json={
-        "provider": "deepseek", "apiKey": "", "apiKeyFrom": "DEEPSEEK_API_KEY", "lang": "en"})
+    saved = client.post("/api/settings", headers=HEADERS, json={
+        "model": {"provider": "deepseek", "keyFrom": "DEEPSEEK_API_KEY"}})
     assert saved.status_code == 200, saved.text
     assert probed and probed[0][1] == "sk-from-the-shell"
     assert sw.env_get(workspace.home / ".env", "LLM_API_KEY") == "sk-from-the-shell"
@@ -164,10 +164,10 @@ def test_a_variable_of_another_service_or_another_name_gives_no_key(page, monkey
     monkeypatch.setattr(sw, "probe_key", lambda *a, **k: sw.Probe("", 200))
     for provider, variable in (("openrouter", "DEEPSEEK_API_KEY"), ("deepseek", "HOME_SECRET"),
                                ("deepseek", "MOONSHOT_API_KEY")):
-        refused = client.post("/api/config", headers=HEADERS, json={
-            "provider": provider, "apiKey": "", "apiKeyFrom": variable, "lang": "en"})
+        refused = client.post("/api/settings", headers=HEADERS, json={
+            "model": {"provider": provider, "keyFrom": variable}})
         assert refused.status_code == 400, (provider, variable)
-        assert refused.json() == {"error": "key_required"}
+        assert refused.json() == {"error": "key_required", "field": "model.key"}
 
 
 def test_a_key_from_the_environment_goes_only_to_its_own_service(page, monkeypatch) -> None:
@@ -175,13 +175,12 @@ def test_a_key_from_the_environment_goes_only_to_its_own_service(page, monkeypat
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-from-the-shell")
     sent = []
     monkeypatch.setattr(sw, "probe_key", lambda base, key, model, timeout=30: sent.append((base, key)) or sw.Probe(base, 200))
-    refused = client.post("/api/config", headers=HEADERS, json={
-        "provider": "openrouter", "apiKey": "", "apiKeyFrom": "OPENROUTER_API_KEY",
-        "baseUrl": "https://elsewhere.example/v1", "model": "x", "lang": "en"})
-    assert refused.status_code == 400 and refused.json() == {"error": "key_required"}
+    refused = client.post("/api/settings", headers=HEADERS, json={"model": {
+        "provider": "openrouter", "keyFrom": "OPENROUTER_API_KEY", "baseUrl": "https://elsewhere.example/v1", "model": "x"}})
+    assert refused.status_code == 400 and refused.json() == {"error": "key_required", "field": "model.key"}
     assert sent == [], "the key went nowhere"
-    saved = client.post("/api/config", headers=HEADERS, json={
-        "provider": "openrouter", "apiKey": "", "apiKeyFrom": "OPENROUTER_API_KEY", "lang": "en"})
+    saved = client.post("/api/settings", headers=HEADERS, json={
+        "model": {"provider": "openrouter", "keyFrom": "OPENROUTER_API_KEY"}})
     assert saved.status_code == 200 and sent == [("https://openrouter.ai/api/v1", "sk-or-from-the-shell")]
 
 

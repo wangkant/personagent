@@ -90,6 +90,7 @@ def webview(monkeypatch):
     `module.person` is what the person does once the window is up."""
     module = types.ModuleType("webview")
     module.renderer = "edgechromium"
+    module.settings = {}
     module.shows = True
     module.person = lambda shown: shown.press_close()
     gone = threading.Event()
@@ -138,7 +139,7 @@ def test_the_page_opens_in_a_private_window_with_the_app_icon(webview, tmp_path)
     assert app.page_url == f"http://127.0.0.1:1/#token=t&frame={app.frame_key}" and len(app.frame_key) >= 16
     assert app.is_own_page(app.frame_key) and not app.is_own_page("") and not app.is_own_page("guess")
     assert options["text_select"] is True, "a link in the page can be copied"
-    assert webview.started["private_mode"] is True
+    assert webview.started["private_mode"] is True and webview.settings == {"ALLOW_DOWNLOADS": True}
     assert webview.started["storage_path"] == str(tmp_path / "webview")
     assert Path(webview.started["icon"]) == window.icon() and window.icon().is_file()
     assert seen["front"] is True and webview.window.calls == ["show"]
@@ -620,7 +621,7 @@ def test_start_without_a_display_opens_no_browser_and_names_what_serves_the_page
     assert welcome.main([]) == 0
     out = capsys.readouterr().out
     assert not opened.wait(0.2), "Python would start a text browser in this terminal"
-    assert "#token=" in out and "up --page` serves the setup page instead" in out, out
+    assert "#token=" in out and "up --page` serves the page instead" in out, out
     assert "docs/deploy.md#the-page-from-another-device shows how" in out, "a link, not a path in the repository"
     assert welcome.main(["--no-browser"]) == 0
     assert "without a display" not in capsys.readouterr().out and not opened.wait(0.2)

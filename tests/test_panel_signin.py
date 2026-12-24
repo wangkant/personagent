@@ -126,11 +126,10 @@ def page(tmp_path, monkeypatch, openrouter):
     assert not any(KEY in text for text in texts), "a response carried the key"
 
 
-def _start(client, **form) -> dict:
+def _start(client, page_lang="en", **settings) -> dict:
     answer = client.post("/api/signin/start", headers=HEADERS, json={
-        "provider": "openrouter", "pageLang": form.pop("pageLang", "en"),
-        "form": {"model": "openrouter/free", "name": "Mira", "character": "warm-listener",
-                 "lang": "en", **form}})
+        "provider": "openrouter", "pageLang": page_lang,
+        "settings": {"character": {"key": "warm-listener", "name": "Mira", "lang": "en"}, **settings}})
     assert answer.status_code == 200, answer.text
     return answer.json()
 
@@ -154,9 +153,9 @@ def test_the_challenge_is_rfc_7636_s256() -> None:
     assert "callback_url" not in parse_qs(urlsplit(osr.authorize_url(verifier)).query)
 
 
-def test_signing_in_saves_the_form_with_the_new_key_and_never_shows_it(page, openrouter) -> None:
+def test_signing_in_saves_the_settings_with_the_new_key_and_never_shows_it(page, openrouter) -> None:
     client, workspace = page["client"], page["workspace"]
-    started = _start(client, name="Juno", pageLang="zh")
+    started = _start(client, "zh", character={"name": "Juno"}, you={"name": "Robin"}, speaks={"joins": "called"})
     assert started["state"] == "waiting" and started["opened"] is True
     assert page["opened"] == [started["url"]]
     query = parse_qs(urlsplit(started["url"]).query)
@@ -168,22 +167,32 @@ def test_signing_in_saves_the_form_with_the_new_key_and_never_shows_it(page, ope
     back = openrouter.approve(started["url"])
     done = _back(client, {"code": back["code"], "state": back["state"]})
     assert done.status_code == 200 and "已通过 OpenRouter 登录" in done.text
-    assert 'href="/assets/welcome.css"' in done.text
-    assert client.get("/api/signin", headers=HEADERS).json() == {"state": "done", "error": "", "url": "", "byCode": False}
+    assert 'href="/assets/css/signin.css"' in done.text
+    assert client.get("/api/signin", headers=HEADERS).json() == {
+        "id": 1, "state": "done", "error": "", "url": "", "byCode": False}
     assert sw.env_get(workspace.home / ".env", "LLM_API_KEY") == KEY
     assert sw.env_get(workspace.home / ".env", "LLM_BASE_URL") == "https://openrouter.ai/api/v1"
     assert sw.env_get(workspace.home / ".env", "PERSONA_NAME") == "Juno"
+    assert sw.env_get(workspace.home / ".env", "ADMIN_NAME") == "Robin"
+    assert sw.env_get(workspace.home / ".env", "CHAT_ONLY_WHEN_CALLED") == "true"
     assert page["probed"] == [("https://openrouter.ai/api/v1", KEY, "openrouter/free")]
     exchanged = [body for kind, body in openrouter.seen if kind == "keys"]
     assert exchanged[0]["code_verifier"] == attempt.verifier
-    assert client.get("/api/state", headers=HEADERS).json()["configured"] is True
+    assert client.get("/api/state", headers=HEADERS).json()["status"] == "starting"
     # The page reads the outcome once, then the attempt is gone.
     assert client.post("/api/signin/cancel", headers=HEADERS, json={}).json()["state"] == "idle"
 
 
-def test_another_address_in_the_form_falls_back_to_openrouter_s_own(page, openrouter) -> None:
+def test_a_refused_setting_is_told_before_the_browser_opens(page) -> None:
+    refused = page["client"].post("/api/signin/start", headers=HEADERS, json={
+        "provider": "openrouter", "settings": {"character": {"name": " "}}})
+    assert refused.status_code == 400 and refused.json() == {"error": "name_required", "field": "character.name"}
+    assert page["opened"] == [] and page["probed"] == [] and not (page["workspace"].home / ".env").exists()
+
+
+def test_another_address_in_the_settings_falls_back_to_openrouter_s_own(page, openrouter) -> None:
     client, workspace = page["client"], page["workspace"]
-    back = openrouter.approve(_start(client, baseUrl="https://llm.example/v1")["url"])
+    back = openrouter.approve(_start(client, model={"baseUrl": "https://llm.example/v1"})["url"])
     _back(client, {"code": back["code"], "state": back["state"]})
     assert sw.env_get(workspace.home / ".env", "LLM_BASE_URL") == "https://openrouter.ai/api/v1"
 
@@ -201,11 +210,11 @@ def test_only_openrouter_signs_in_and_only_with_the_token(page) -> None:
 
 def test_a_refusal_tells_the_tab_and_cannot_be_used_to_end_someone_s_attempt(page) -> None:
     client = page["client"]
-    started = _start(client, pageLang="zh")
+    started = _start(client, "zh")
     # OpenRouter returns no state when access is denied, and any page the person
     # visits can send the same request: the tab is told, the attempt keeps waiting.
     denied = _back(client, {})
-    assert denied.status_code == 400 and "未在 OpenRouter 上批准访问" in denied.text
+    assert denied.status_code == 400 and "未在 OpenRouter 上确认授权" in denied.text
     assert "可以关闭此标签页" not in denied.text
     assert client.get("/api/signin", headers=HEADERS).json()["state"] == "waiting"
     # With the attempt's own state and no code, it is this attempt that was refused.
@@ -222,7 +231,8 @@ def test_an_exchange_that_fails_says_why(page, openrouter, status, error) -> Non
     openrouter.exchange_status = status
     answer = _back(client, {"code": back["code"], "state": back["state"]})
     assert answer.status_code == 400
-    assert client.get("/api/signin", headers=HEADERS).json() == {"state": "failed", "error": error, "url": "", "byCode": False}
+    assert client.get("/api/signin", headers=HEADERS).json() == {
+        "id": 1, "state": "failed", "error": error, "url": "", "byCode": False}
     assert not (workspace.home / ".env").exists()
 
 
@@ -354,12 +364,13 @@ def test_the_callback_answers_in_the_page_s_language(page, openrouter, monkeypat
     from persona_agent.panels import signin
 
     client = page["client"]
-    monkeypatch.setattr(signin, "_catalog", lambda lang: {"signin_page_title_ok": "<b>サインイン</b>完了"}
-                        if lang == "ja" else {})
-    back = openrouter.approve(_start(client, pageLang="ja")["url"])
+    english = signin._words("en")
+    monkeypatch.setattr(signin, "_words", lambda lang: {"signin.page_title_ok": "<b>サインイン</b>完了"}
+                        if lang == "ja" else english)
+    back = openrouter.approve(_start(client, page_lang="ja")["url"])
     done = _back(client, {"code": back["code"], "state": back["state"]})
     # The catalog's sentence, escaped; a sentence it lacks stays English.
-    assert "&lt;b&gt;サインイン&lt;/b&gt;完了" in done.text and '<html lang="ja" data-theme="light">' in done.text
+    assert "&lt;b&gt;サインイン&lt;/b&gt;完了" in done.text and '<html lang="ja">' in done.text
     assert "You can close this tab" in done.text
     assert "<script" not in done.text
 
@@ -367,21 +378,8 @@ def test_the_callback_answers_in_the_page_s_language(page, openrouter, monkeypat
 def test_a_language_without_a_catalog_and_a_name_that_is_no_language_get_english() -> None:
     from persona_agent.panels import signin
 
-    assert signin._catalog("../../secrets") == {}
-    assert signin._catalog("xx") == {}
-    assert "Signed in with OpenRouter" in signin.page("xx", "") and '<html lang="en" data-theme="light">' in signin.page("xx", "")
-
-
-def test_every_page_language_has_the_callback_page_s_sentences() -> None:
-    from persona_agent import langs
-    from persona_agent.panels import signin
-
-    for code in langs.CODES:
-        if code in ("en", "zh"):
-            continue
-        catalog = signin._catalog(code)
-        missing = [key for key in signin.PAGE_TEXT if not catalog.get("signin_page_" + key)]
-        assert not missing, (code, missing)
+    for name in ("xx", "../../secrets"):
+        assert "Signed in with OpenRouter" in signin.page(name, "") and '<html lang="en">' in signin.page(name, "")
 
 
 def test_from_another_device_the_code_is_pasted_and_no_browser_opens_here(page, openrouter) -> None:
@@ -539,11 +537,11 @@ def test_a_slow_or_huge_listing_is_given_up(listing, openrouter, monkeypatch) ->
     _save(workspace, base)
     monkeypatch.setattr(model_panel, "TIMEOUT_S", 0.3)
     openrouter.listing = {"data": [{"id": "a"}]}
-    openrouter.listing_delay = 1.0
-    started = time.monotonic()
+    openrouter.listing_delay = 10
+    # Given up before it came: read, it would name one model.
     assert client.get("/api/models", headers=HEADERS).json()["models"] is None
-    assert time.monotonic() - started < 3
     model_panel._cache.clear()
+    monkeypatch.setattr(model_panel, "TIMEOUT_S", 60)
     openrouter.listing_delay = 0
     openrouter.listing = {"data": [{"id": f"vendor/model-{i}", "description": "x" * 400} for i in range(3000)]}
     monkeypatch.setattr(model_panel, "MAX_BYTES", 100_000)
@@ -554,12 +552,3 @@ def test_a_slow_or_huge_listing_is_given_up(listing, openrouter, monkeypatch) ->
     models = client.get("/api/models", headers=HEADERS).json()["models"]
     # Hundreds of models arrive whole, up to the cap.
     assert len(models) == 1001 and models[0] == {"id": "openrouter/free", "free": True}
-
-
-def test_the_page_s_sentences_and_routes() -> None:
-    for name in ("signin", "models"):
-        assert name in welcome.PANELS
-    script = (welcome.ASSETS / "panels" / "signin.js").read_text(encoding="utf-8")
-    # The key never passes through the page's script.
-    assert "apiKey" not in script and "LLM_API_KEY" not in script
-    assert "openrouter.ai/keys" in script and "need no credit" in script

@@ -18,7 +18,6 @@ from ..window import ACTIONS
 ERRORS: frozenset[str] = frozenset({
     "background_unavailable", "window_unavailable", "update_none", "update_by_hand", "update_tool_missing",
     "update_clone_changed", "update_not_started", "update_service", "update_remote"})
-LOG_TAIL = 60
 # The key the app window's own page sends to draw and use the window's bar.
 WINDOW_HEADER = "X-Personagent-Window"
 
@@ -120,7 +119,8 @@ def mount(app, workspace, body) -> None:
 
     def frame(window) -> dict:
         # Without a title bar of its own the window leaves the bar and its buttons to the page.
-        return {"frameless": window is not None, "maximized": bool(window is not None and window.maximized)}
+        return {"frameless": window is not None, "maximized": bool(window is not None and window.maximized),
+                "downloads": True}
 
     @app.get("/api/window")
     async def window_frame(request: Request):
@@ -175,14 +175,6 @@ def mount(app, workspace, body) -> None:
         if callback:
             callback()
         return {"ok": True}
-
-    @app.get("/api/runtime/update/log")
-    async def update_log():
-        try:
-            lines = (desktop / "update.log").read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            lines = []
-        return {"lines": lines[-LOG_TAIL:]}
 
     @app.post("/api/runtime/update/seen")
     async def seen(request: Request):

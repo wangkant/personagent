@@ -1,10 +1,9 @@
 """The approvals panel: new chats waiting for the admin, on the platforms that
-ask for approval (approvals.py), the chats approved or declined, and the
-switch that makes a platform ask."""
+ask for approval (approvals.py; the list of chats shows them), the chats
+approved or declined, and the switch that makes a platform ask."""
 from __future__ import annotations
 
 import asyncio
-import os
 import threading
 
 from fastapi import Request
@@ -24,33 +23,18 @@ def _store(workspace) -> approvals.Store:
     return approvals.Store(approvals.store_path(workspace.home))
 
 
+def _row(r: dict) -> dict:
+    # The stored text is cleaned once more: the file is the page's input too.
+    return {"platform": str(r.get("platform") or ""), "kind": r.get("kind"),
+            "name": approvals.clean_text(r.get("name"), approvals.NAME_CHARS),
+            "at": float(r.get("at") or 0), "id": str(r["id"]),
+            "unverified": approvals.unverified(str(r["id"]))}
+
+
 def overview(workspace) -> dict:
-    values = workspace.config()
     data = _store(workspace).snapshot()
-    # The admins the service has: .env, the environment (which may override it) and This is me.
-    admins = (access.identity_from_env(values).admins | access.identity_from_env(os.environ).admins
-              | frozenset(a["id"] for a in data["approved"] if a.get("admin")))
-
-    def admin_there(chat_id: str) -> bool:
-        return bool(access.entries_on(channels.platform_of(chat_id), admins))
-
-    def row(r: dict) -> dict:
-        # The stored text is cleaned once more: the file is the page's input too.
-        return {"platform": str(r.get("platform") or ""), "kind": r.get("kind"),
-                "name": approvals.clean_text(r.get("name"), approvals.NAME_CHARS),
-                "at": float(r.get("at") or 0), "id": str(r["id"]),
-                "unverified": approvals.unverified(str(r["id"]))}
-
-    # No code: This is me asks for the one the owner's own chat received.
-    waiting = [{**row(w), "words": approvals.clean_text(w.get("words"), approvals.WORDS_CHARS),
-                "hasAdmin": admin_there(str(w["id"]))}
-               for w in sorted(data["waiting"], key=lambda w: float(w.get("at") or 0))]
-    full = sorted({f"{w['platform']}:{w['kind']}" for w in waiting
-                   if sum(1 for o in waiting if (o["platform"], o["kind"]) == (w["platform"], w["kind"]))
-                   >= approvals.MAX_WAITING[w["kind"]]})
-    return {"waiting": waiting, "full": full,
-            "approved": [{**row(a), "admin": bool(a.get("admin"))} for a in reversed(data["approved"])],
-            "declined": [row(d) for d in reversed(data["declined"])],
+    return {"approved": [{**_row(a), "admin": bool(a.get("admin"))} for a in reversed(data["approved"])],
+            "declined": [_row(d) for d in reversed(data["declined"])],
             "policy": sorted(approvals.current_policy(workspace.home)),
             "policyLocked": approvals.policy_locked()}
 
@@ -59,7 +43,8 @@ def _chat_id(payload: dict) -> str:
     chat_id = payload.get("id")
     if not isinstance(chat_id, str) or not 0 < len(chat_id) <= approvals.ID_CHARS:
         raise ValueError("approvals_bad_request")
-    return chat_id
+    # A one-to-one chat is kept here under its writer's id.
+    return channels.dm_user(chat_id) or chat_id
 
 
 def decide(workspace, payload: dict) -> dict:

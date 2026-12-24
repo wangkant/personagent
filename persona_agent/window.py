@@ -322,7 +322,7 @@ class AppWindow:
         """The icon a hidden window is reached through. Its handlers stay
         referenced here, or .NET would lose them."""
         from System.Drawing import Icon
-        from System.Windows.Forms import ContextMenuStrip, NotifyIcon, ToolStripMenuItem, ToolTipIcon
+        from System.Windows.Forms import ContextMenuStrip, NotifyIcon, SystemInformation, ToolStripMenuItem, ToolTipIcon
 
         words = {"open": "Open personagent", "quit": "Quit", **self.words()}
         self._tray_info = ToolTipIcon.Info
@@ -331,7 +331,7 @@ class AppWindow:
 
         def make() -> None:
             tray = NotifyIcon()
-            tray.Icon = Icon(str(icon()))
+            tray.Icon = Icon(str(icon()), SystemInformation.SmallIconSize)
             tray.Text = TITLE
             menu = ContextMenuStrip()
             for label, handler in ((words["open"], self._tray_open), (words["quit"], self._tray_quit)):
@@ -460,6 +460,8 @@ class AppWindow:
         try:
             # WebView2 takes its menu setting from the next load on, so Windows
             # starts on an empty page and `ready` loads the real one after it.
+            # Notes, cards and logs are saved as downloads, which it drops by default.
+            webview.settings["ALLOW_DOWNLOADS"] = True
             self._window = webview.create_window(
                 TITLE, None if windows else self.page_url, width=SIZE[0], height=SIZE[1],
                 min_size=MIN_SIZE, text_select=True, zoomable=True,

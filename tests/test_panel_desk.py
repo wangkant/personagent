@@ -45,13 +45,6 @@ def client(workspace):
         yield value
 
 
-@pytest.fixture
-def opened(monkeypatch):
-    seen = []
-    monkeypatch.setattr(desk, "open_path", seen.append)
-    return seen
-
-
 def seed(home):
     sw.write_env(home / ".env", {"LLM_API_KEY": KEY, "LLM_MODEL": "m", "PERSONA_NAME": "Ann"})
     (home / "persona.txt").write_text("You are Ann.\n", encoding="utf-8")
@@ -81,7 +74,7 @@ def post(client, path, payload=None):
 def test_every_route_needs_the_local_token(client):
     assert client.get("/api/desk").status_code == 403
     assert client.post("/api/desk/reset", json={}).status_code == 403
-    assert client.post("/api/desk/open", json={"place": "home"},
+    assert client.post("/api/desk/backup", json={"to": "backups"},
                        headers={**HEADERS, "Origin": "https://other.example"}).status_code == 403
 
 
@@ -91,7 +84,6 @@ def test_overview_shows_where_things_are_and_no_secret(client, workspace, tmp_pa
     assert answer.status_code == 200
     value = answer.json()
     assert value["home"] == str(workspace.home)
-    assert {p["id"] for p in value["places"]} == set(desk.PLACES)
     assert {t["id"]: t["path"] for t in value["targets"]} == {
         "desktop": str(tmp_path / "Desktop"), "documents": str(tmp_path / "Documents"),
         "backups": str(workspace.home / "backups")}
@@ -99,36 +91,9 @@ def test_overview_shows_where_things_are_and_no_secret(client, workspace, tmp_pa
     assert KEY not in answer.text and PLATFORM_SECRET not in answer.text
 
 
-def test_open_shows_only_known_places(client, workspace, opened):
-    seed(workspace.home)
-    home = workspace.home
-    expected = {"home": home, "persona": home / "persona.txt", "logs": home / "runtime" / "desktop",
-                "memory": home / "runtime", "stickers": home / "stickers", "data": home / "data"}
-    for place, path in expected.items():
-        assert post(client, "/open", {"place": place}).json() == {"ok": True}
-        assert opened[-1] == path.resolve() or opened[-1] == path
-    for place in ("..", "C:\\Windows", "../.env", ""):
-        answer = post(client, "/open", {"place": place})
-        assert answer.status_code == 400 and answer.json() == {"error": "desk_invalid_place"}
-    assert len(opened) == len(expected)
-
-
-def test_open_makes_a_missing_folder_but_not_a_missing_persona(client, workspace, opened, monkeypatch):
-    assert post(client, "/open", {"place": "stickers"}).status_code == 200
-    assert (workspace.home / "stickers").is_dir()
-    answer = post(client, "/open", {"place": "persona"})
-    assert answer.json() == {"error": "desk_missing"}
-
-    def broken(path):
-        raise OSError("no file manager")
-    monkeypatch.setattr(desk, "open_path", broken)
-    assert post(client, "/open", {"place": "home"}).json() == {"error": "desk_open_failed"}
-
-
-def test_a_runtime_outside_the_home_is_refused(client, workspace, opened):
+def test_a_runtime_outside_the_home_is_refused(client, workspace):
     sw.write_env(workspace.env, {"AGENT_RUNTIME_DIR": "../elsewhere"})
-    assert post(client, "/open", {"place": "memory"}).json() == {"error": "desk_runtime_elsewhere"}
-    assert opened == []
+    assert post(client, "/backup", {"to": "backups"}).json() == {"error": "desk_runtime_elsewhere"}
 
 
 # -- links ------------------------------------------------------------------
@@ -399,7 +364,7 @@ def test_reset_goes_back_to_the_first_run(client, workspace, monkeypatch):
         assert not (home / gone).exists(), gone
     for kept in ("stickers/cat.png", "runtime/stickers.json", "data/lorebook.en.json"):
         assert (home / kept).exists(), kept
-    assert client.get("/api/state", headers=HEADERS).json()["configured"] is False
+    assert client.get("/api/state", headers=HEADERS).json()["status"] == "setup"
     safety = zipfile.ZipFile(answer.json()["safety"])
     assert ".env" in safety.namelist() and "platforms/direct.json" in safety.namelist()
     assert KEY not in answer.text and PLATFORM_SECRET not in answer.text
@@ -421,17 +386,16 @@ def test_a_startup_link_made_here_reads_as_on(workspace, monkeypatch):
     assert found["startup"] == "other" and found["desktop"] == "other"
 
 
-def test_starting_over_stops_the_panels_children_and_restarts_only_what_ran(client, workspace, monkeypatch):
+def test_starting_over_restarts_only_what_ran(client, workspace, monkeypatch):
     seed(workspace.home)
     calls = stopped_services(workspace, monkeypatch, running={"agent"})
-    client.app.state.closers.append(lambda: calls.append("practice stopped"))
     assert post(client, "/forget").status_code == 200
-    assert settled(workspace, calls) == ["practice stopped", "close", "start agent"]
+    assert settled(workspace, calls) == ["close", "start agent"]
     calls.clear()
     monkeypatch.setattr(workspace.services, "running", lambda name: name == "astrbot")
     monkeypatch.setattr(desk.conn, "connected", lambda data: ["aiocqhttp"])
     assert post(client, "/forget").status_code == 200
-    assert settled(workspace, calls) == ["practice stopped", "close", "start astrbot"]
+    assert settled(workspace, calls) == ["close", "start astrbot"]
 
 
 def test_a_failed_safety_backup_changes_nothing_and_starts_again(client, workspace, monkeypatch):
@@ -513,10 +477,3 @@ def test_nothing_changes_while_a_service_from_elsewhere_holds_the_home(client, w
     assert (workspace.home / "runtime" / "memory.json").exists() and (workspace.home / ".env").exists()
     assert not (workspace.home / "backups").exists()
     assert settled(workspace, calls)[-1] == "start agent"
-
-
-def test_errors_are_ones_the_page_can_show(client):
-    assert all(code.startswith("desk_") for code in desk.ERRORS)
-    js = (welcome.ASSETS / "panels" / "desk.js").read_text(encoding="utf-8")
-    for code in desk.ERRORS:
-        assert js.count(f"    {code}: ") == 2, code

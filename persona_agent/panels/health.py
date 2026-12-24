@@ -27,11 +27,11 @@ ERRORS: frozenset[str] = frozenset({"health_busy", "health_failed", "health_inva
                                     "health_open_failed", "health_nothing_to_fix"})
 
 # The logs under <home>/runtime/desktop the page may read; never a client path.
-LOGS = ("agent", "astrbot", "direct", "install", "app", "practice", "update")
+LOGS = ("agent", "astrbot", "direct", "install", "app", "update")
 SERVICES = ("agent", "astrbot", "direct")
 PROBES = {"Ledger sizes": "ledger", "Custom data files": "data", "DM chat": "dm", "Group replies": "chat",
           "Web search decision": "searchdecide", "Reaction judge": "react",
-          "Learning decisions": "decide", "Reviewing its own replies": "evolve", "Vision": "vision", "Eval": "eval", "Embeddings": "embeddings",
+          "Learning decisions": "decide", "Vision": "vision", "Embeddings": "embeddings",
           "Web search (Tavily)": "search", "OneBot bridge": "onebot"}
 # Probes retry and run concurrently; their worst case is about 90 s.
 CHECK_TIMEOUT = 150
@@ -207,12 +207,12 @@ def run_doctor(home: Path) -> list[dict]:
     return [s for s in services if isinstance(s, dict)]
 
 
-async def ask_agent(workspace) -> list[dict] | None:
+async def ask_agent(workspace, fresh: bool = False) -> list[dict] | None:
     """The running character's own probes; None when it cannot answer them."""
     token = workspace.config().get("CONNECTOR_TOKEN", "")
     try:
         async with httpx.AsyncClient(trust_env=False, timeout=CHECK_TIMEOUT) as client:
-            response = await client.get(workspace.services.agent_url + "/health/details",
+            response = await client.get(workspace.services.agent_url + "/health/details" + "?fresh" * fresh,
                                         headers={"X-Personagent-Token": token})
         services = response.json().get("services") if response.status_code in (200, 503) else None
     except (httpx.HTTPError, ValueError, AttributeError):
@@ -227,8 +227,6 @@ def _finding_kind(level: str, key: str, detail: str) -> str:
         return "bom"
     if detail.startswith("is not a setting"):
         return "unknown"
-    if detail.startswith("is no longer read"):
-        return "dropped"
     if detail.startswith("is empty"):
         return "empty"
     return "other"
@@ -237,14 +235,14 @@ def _finding_kind(level: str, key: str, detail: str) -> str:
 def findings(home: Path, mask: _Masker, retired: set[str]) -> list[dict]:
     from .. import preflight
 
-    rows = []
+    rows = {}  # each setting once for one kind: the page has one sentence for it
     for found in preflight.check_config(root=home):
         if found.level not in ("ERROR", "WARN") or found.key in retired:
             continue
         key = found.key if found.key.isprintable() else repr(found.key)
-        rows.append({"level": found.level, "key": _clip(key), "detail": mask(found.detail),
-                     "kind": _finding_kind(found.level, found.key, found.detail)})
-    return rows
+        kind = _finding_kind(found.level, found.key, found.detail)
+        rows.setdefault((key, kind), {"level": found.level, "key": _clip(key), "detail": mask(found.detail), "kind": kind})
+    return list(rows.values())
 
 
 def failure(workspace, mask: _Masker) -> dict | None:
@@ -299,7 +297,7 @@ def open_folder(path: Path) -> None:
 def mount(app, workspace, body) -> None:
     home = workspace.home
     gate = threading.Lock()
-    last: dict = {"result": None, "stamp": None}
+    last: dict = {"result": None, "stamp": (0, False)}
 
     def stamp() -> tuple:
         try:
@@ -318,13 +316,24 @@ def mount(app, workspace, body) -> None:
         for name in LOGS:
             path = _logs_dir(home) / f"{name}.log"
             if path.is_file():
-                info = path.stat()
-                logs.append({"name": name, "size": info.st_size, "modified": int(info.st_mtime)})
-        return {"agentRunning": workspace.services.running("agent"),
-                "findings": findings(home, mask, {r["old"] for r in retired}),
+                logs.append({"name": name, "size": path.stat().st_size})
+        return {"findings": findings(home, mask, {r["old"] for r in retired}),
                 "retired": retired, "failure": failure(workspace, mask),
                 "platforms": platforms(home), "logs": logs,
-                "checking": gate.locked(), "last": last["result"]}
+                "checking": gate.locked(), "last": latest()}
+
+    def latest() -> dict | None:
+        """The last check, unless the settings have changed since."""
+        return last["result"] if last["stamp"][0] == stamp()[0] else None
+
+    def attention() -> int:
+        """What stands in the settings to be looked at: failed checks and settings under an old name."""
+        from .. import preflight
+
+        failed = [row for row in (latest() or {}).get("services", ()) if row["ok"] is False]
+        return len(failed) + len(preflight.retired_settings(root=home))
+
+    app.state.attention = attention
 
     @app.get("/api/health/state")
     async def health_state():
@@ -342,7 +351,7 @@ def mount(app, workspace, body) -> None:
                     and time.time() - kept["checkedAt"] < REUSE_SECONDS):
                 return {**kept, "reused": True}
             via = "agent"
-            rows = await ask_agent(workspace) if now[1] else None
+            rows = await ask_agent(workspace, bool(payload.get("fresh"))) if now[1] else None
             if rows is None:
                 via = "doctor"
                 rows = await asyncio.to_thread(run_doctor, home)
@@ -379,8 +388,7 @@ def mount(app, workspace, body) -> None:
             from .. import preflight
 
             with workspace._lock:
-                if workspace._future is not None and not workspace._future.done():
-                    raise ValueError("busy")
+                workspace._idle()
                 if not any(where == ".env" for _, _, where in preflight.retired_settings(root=home)):
                     raise ValueError("health_nothing_to_fix")
                 stuck = failure(workspace, _Masker(home)) is not None
@@ -388,15 +396,14 @@ def mount(app, workspace, body) -> None:
                 workspace._restart_agent()
                 # It refused to start on these names: start it again now they are fixed.
                 started = False
-                if stuck and not workspace.services.running("agent") and workspace.config().get("LLM_API_KEY"):
+                if (stuck and not workspace.services.running("agent") and not workspace.paused()
+                        and workspace.config().get("LLM_API_KEY")):
                     workspace.services.stop("agent")
                     workspace.start_job("start")
                     started = True
-                remaining = [{"old": old, "new": new, "where": where}
-                             for old, new, where in preflight.retired_settings(root=home)]
                 return {"changes": [{"old": old, "new": new, "action": action}
                                     for old, new, action in changes],
-                        "remaining": remaining, "backup": ".env.bak", "started": started}
+                        "backup": ".env.bak", "started": started}
         return await asyncio.to_thread(fix)
 
     @app.post("/api/health/open")

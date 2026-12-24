@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from helpers import page_words
 from persona_agent import update_helper, updates, welcome
 from persona_agent import home as homes
 from persona_agent.panels import runtime
@@ -255,10 +256,7 @@ def test_someone_who_asks_is_told_even_with_the_daily_check_off(page, monkeypatc
 def test_the_result_of_the_last_update_shows_once(page) -> None:
     page.desktop.mkdir(parents=True, exist_ok=True)
     (page.desktop / "update-result.json").write_text(json.dumps({"ok": False, "from": "1.0.0", "failed": "pip"}), encoding="utf-8")
-    (page.desktop / "update.log").write_text("\n".join(f"line {n}" for n in range(100)), encoding="utf-8")
     assert page.client.get("/api/runtime", headers=HEADERS).json()["lastUpdate"] == {"ok": False, "from": "1.0.0"}
-    lines = page.client.get("/api/runtime/update/log", headers=HEADERS).json()["lines"]
-    assert len(lines) == runtime.LOG_TAIL and lines[-1] == "line 99"
     assert page.client.post("/api/runtime/update/seen", json={}, headers=HEADERS).json() == {"ok": True}
     assert page.client.get("/api/runtime", headers=HEADERS).json()["lastUpdate"] is None
 
@@ -291,26 +289,7 @@ def test_the_panel_splits_todays_requests_by_purpose(page) -> None:
     book.flush(now)
     seen = page.client.get("/api/runtime", headers=HEADERS).json()["usage"]
     assert seen["todayPurposes"] == {"reply": 2, "gate": 1, "check": 1}
-    source = (welcome.ASSETS / "panels" / "runtime.js").read_text(encoding="utf-8")
-    for label in usage.PURPOSES:
-        assert source.count(f"    runtime_use_{label}: ") == 2, label
-
-
-def test_the_use_line_is_in_every_page_language() -> None:
-    import re
-
-    source = (welcome.ASSETS / "panels" / "runtime.js").read_text(encoding="utf-8")
-    keys = ("runtime_useTitle", "runtime_useToday", "runtime_useWeek", "runtime_useNoCost",
-            "runtime_useNone")
-    for key in keys:
-        assert source.count(f"    {key}: ") == 2, key
-    assert 'id = "runtime-use"' in source
-    for code in welcome.PAGE_LANGUAGES:
-        strings = json.loads((welcome.ASSETS / "i18n" / f"{code}.json").read_text(encoding="utf-8"))["strings"]
-        missing = [k for k in keys if not strings.get(k, "").strip()]
-        assert not missing, (code, missing)
-        for key in ("runtime_useToday", "runtime_useWeek"):
-            assert sorted(re.findall(r"\{\w+\}", strings[key])) == ["{calls}", "{cost}", "{tokens}"], (code, key)
+    assert {f"settings.use_{label}" for label in usage.PURPOSES} <= page_words().keys()
 
 
 # ---------------------------------------------------------------- the window's own bar
@@ -318,7 +297,7 @@ def test_the_use_line_is_in_every_page_language() -> None:
 def test_a_browser_tab_and_a_framed_window_are_told_to_draw_no_bar(page) -> None:
     assert page.client.get("/api/window").status_code == 403
     assert page.client.post("/api/window", json={"action": "minimize"}).status_code == 403
-    assert page.client.get("/api/window", headers=HEADERS).json() == {"frameless": False, "maximized": False}
+    assert page.client.get("/api/window", headers=HEADERS).json() == {"frameless": False, "maximized": False, "downloads": True}
     refused = page.client.post("/api/window", json={"action": "minimize"}, headers=HEADERS)
     assert (refused.status_code, refused.json()) == (400, {"error": "window_unavailable"})
     # A window that kept its title bar: the page's buttons are not shown and do nothing.
@@ -346,29 +325,17 @@ def test_the_bar_s_buttons_reach_the_window(page) -> None:
     # A browser tab on the same address has the token and not the window's key:
     # it draws no window bar, presses no button, and does not count as the page having asked.
     for tab in (HEADERS, {**HEADERS, runtime.WINDOW_HEADER: "guess"}):
-        assert page.client.get("/api/window", headers=tab).json() == {"frameless": False, "maximized": False}
+        assert page.client.get("/api/window", headers=tab).json() == {"frameless": False, "maximized": False, "downloads": True}
         refused = page.client.post("/api/window", json={"action": "close"}, headers=tab)
         assert (refused.status_code, refused.json()) == (400, {"error": "window_unavailable"})
     assert seen == [] and asked == []
-    assert page.client.get("/api/window", headers=own).json() == {"frameless": True, "maximized": False}
+    assert page.client.get("/api/window", headers=own).json() == {"frameless": True, "maximized": False, "downloads": True}
     assert seen == [1], "the window is told the page draws the bar"
     done = page.client.post("/api/window", json={"action": "maximize"}, headers=own)
-    assert done.json() == {"frameless": True, "maximized": True}
+    assert done.json() == {"frameless": True, "maximized": True, "downloads": True}
     assert page.client.post("/api/window", json={"action": "minimize"}, headers=own).status_code == 200
     # Not one of the four, and one the window could not do.
     for action in ("resize-top", "", "close"):
         refused = page.client.post("/api/window", json={"action": action}, headers=own)
         assert (refused.status_code, refused.json()) == (400, {"error": "window_unavailable"}), action
     assert asked == ["maximize", "minimize", "close"]
-
-
-def test_the_background_switch_stays_in_place_while_the_panel_is_drawn_again():
-    """A switch that is replaced as it is turned jumps, and the keyboard loses it."""
-    js = (welcome.ASSETS / "panels" / "runtime.js").read_text(encoding="utf-8")
-    assert js.count('.id = "runtime-background"') == 1
-    made, draw = js.index('bgBox.id = "runtime-background"'), js.index("function background() {")
-    assert made < draw, "made once, not at every draw"
-    render = js[js.index("function render() {"):js.index("async function load() {")]
-    assert "replaceChildren" not in render and "if (!bgCard.isConnected) root.append(bgCard);" in render
-    # Disabled, it would let the focus go while it saves.
-    assert "bgBox.disabled" not in js

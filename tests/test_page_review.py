@@ -12,11 +12,11 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from helpers import check
+from helpers import check, page_words
 from persona_agent import pageaccess
 from persona_agent import setup_wizard as sw
 from persona_agent import welcome
-from persona_agent.panels import agents
+from persona_agent.panels import astrbot
 
 TOKEN = "test-local-capability"
 PASSWORD = "plum-orchard-41-lantern"
@@ -150,33 +150,31 @@ def _astrbot(folder: Path, token: str) -> Path:
     return data
 
 
-def test_another_device_cannot_connect_coding_assistants_or_name_an_astrbot_folder(app, workspace, tmp_path):
+def test_another_device_cannot_name_an_astrbot_folder(app, workspace, tmp_path):
     connected = _astrbot(tmp_path / "connected", "conn-token")
     other = _astrbot(tmp_path / "other", "conn-token")
-    agents._remember(workspace, connected)
+    astrbot._remember(workspace, connected)
     with TestClient(app, base_url=SERVER, client=("192.168.1.20", 50000)) as phone:
         assert phone.post("/auth/signin", json={"password": PASSWORD}).status_code == 200
-        for path, payload in (("coding", {"target": "claude-code", "connect": True}),
-                              ("astrbot", {"dataDir": str(other)}),
-                              ("astrbot/remove", {"dataDir": str(other)})):
-            answer = phone.post(f"/api/agents/{path}", json=payload, headers=SESSION)
+        for path in ("connect", "remove"):
+            answer = phone.post(f"/api/astrbot/{path}", json={"dataDir": str(other)}, headers=SESSION)
             check(path, answer.status_code == 403 and answer.json()["error"] == "local_only", answer.text)
         check("the other folder's plugin is still there", (other / "plugins" / sw.PLUGIN_NAME).is_dir())
-        refused = phone.post("/api/agents/astrbot/allow", json={"dataDir": str(other), "groups": ["g1"]},
+        refused = phone.post("/api/astrbot/allow", json={"dataDir": str(other), "groups": ["g1"]},
                              headers=SESSION)
         check("reply lists of another folder: refused", refused.status_code == 400
               and refused.json()["error"] == "local_only", refused.text)
         check("left as it was", "groups" not in sw.read_astrbot_config(other))
-        allowed = phone.post("/api/agents/astrbot/allow", json={"dataDir": str(connected), "groups": ["g1"]},
+        allowed = phone.post("/api/astrbot/allow", json={"dataDir": str(connected), "groups": ["g1"]},
                              headers=SESSION)
         check("reply lists of the AstrBot connected here: allowed", allowed.status_code == 200, allowed.text)
         check("and saved", sw.read_astrbot_config(connected).get("groups") == ["g1"])
 
 
-def test_on_this_computer_the_agents_routes_are_unchanged(app, workspace, tmp_path):
+def test_on_this_computer_any_astrbot_folder_of_ours_is_taken(app, workspace, tmp_path):
     other = _astrbot(tmp_path / "other", "conn-token")
     with TestClient(app, base_url="http://127.0.0.1:8090", client=("127.0.0.1", 50000)) as here:
-        answer = here.post("/api/agents/astrbot/allow", json={"dataDir": str(other), "groups": ["g2"]},
+        answer = here.post("/api/astrbot/allow", json={"dataDir": str(other), "groups": ["g2"]},
                            headers={welcome.TOKEN_HEADER: TOKEN})
         check("any folder of ours, as before", answer.status_code == 200, answer.text)
 
@@ -194,8 +192,9 @@ def test_a_host_without_the_port_the_browser_used_is_named_on_the_sign_in(app):
               dropped.status_code == 403 and dropped.json() == {"error": "signin_origin"}, dropped.text)
         api = phone.get("/api/state", headers={**SESSION, "Origin": "https://evil.example"})
         check("the API still says no more than before", api.json() == {"error": "forbidden"})
-    script = (ROOT / "persona_agent" / "static" / "welcome" / "signin.js").read_text(encoding="utf-8")
-    check("the sign-in page has its sentence", script.count("signin_origin:") == 2)
+    script = (ROOT / "persona_agent" / "static" / "welcome" / "js" / "signin.js").read_text(encoding="utf-8")
+    check("the sign-in page has its sentence", 'signin_origin: () => ["signin.origin"]' in script
+          and all(page_words(code)["signin.origin"] for code in ("en", *welcome.PAGE_LANGUAGES)))
 
 
 def test_every_deploy_guide_passes_the_host_with_its_port():

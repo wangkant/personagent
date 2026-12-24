@@ -1,0 +1,57 @@
+/* Character: its four sections, and the characters to choose from, here and in the first run. */
+.face.large { width: 72px; height: 72px; border-radius: 18px; margin-right: 8px; }
+.face.large b { font-size: 28px; }
+.face.large img { height: 90px; margin-top: -3px; }
+.face.large img.own { width: 72px; height: 72px; margin: 0; }
+#idea { margin-top: 14px; }
+/* It grows with the text as long as the count under it stays in view. */
+.field.persona { max-height: max(20em, 62vh); }
+.persona + p { font-variant-numeric: tabular-nums; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 10px; background: var(--pale); }
+.chips button:hover { background: var(--tide); }
+.chips button[aria-checked="true"] { background: var(--tide); color: var(--voice); font-weight: 650; }
+.chips .icon { width: 16px; height: 16px; stroke-width: 2.2; }
+
+/* ---- Choosing a character or a picture ---- */
+.cast { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.cast .option { display: grid; grid-template-rows: auto 1fr; justify-items: center; gap: 8px; padding: 12px 2px 10px; text-align: center; }
+.cast .figure { display: grid; place-items: end center; height: clamp(104px, min(21vh, 14vw), 176px); }
+.cast .figure > * { grid-area: 1 / 1; min-height: 0; }
+.cast img { width: auto; height: 100%; max-width: 100%; object-fit: contain; object-position: bottom; }
+/* No bolder when chosen: the row would move. */
+.cast b { font-weight: 400; line-height: 1.35; line-break: strict; text-wrap: balance; hyphens: auto; overflow-wrap: anywhere; }
+.cast .blank { display: grid; place-items: center; align-self: center; width: 56px; height: 56px; border-radius: 50%; background: var(--tide); color: var(--voice); }
+.option[aria-checked="true"] .blank { background: #fff; }
+.cast img.own { align-self: center; height: auto; max-height: 100%; width: 88px; aspect-ratio: 1; object-fit: cover; border-radius: 14px; }
+.excerpt { display: flex; flex-direction: column; }
+.excerpt .turn:first-child { margin-top: 0; }
+
+#dialog:has(.cast) { width: min(824px, 100vw - 32px); }
+#dialog .cast { gap: 4px; margin: 18px -8px 0; }
+#dialog .cast .figure { height: 124px; }
+#dialog .cast b { font-size: 14px; }
+/* The dialog keeps its height from one character to the next. */
+.looked { min-height: 208px; margin: 14px 0 12px; }
+.looked .excerpt { margin-top: 12px; }
+#dialog:has(.faces) { width: min(564px, 100vw - 32px); }
+.faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 4px; margin: 18px -8px 0; }
+.faces .option { display: grid; justify-items: center; padding: 8px; }
+.faces .face { width: 56px; height: 56px; border-radius: 15px; }
+.faces .face img { height: 70px; }
+
+@media (max-height: 640px) {
+  #dialog:has(.cast) { max-height: calc(100vh - 24px); }
+  #dialog .cast { margin-top: 10px; }
+  #dialog .cast .figure { height: 88px; }
+  .looked { min-height: 0; }
+}
+@media (max-width: 1080px) { .cast b { font-size: 14px; } }
+@media (max-width: 820px) {
+  .cast, #dialog .cast { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0 -6px; }
+  .cast .option { padding: 8px 2px; gap: 6px; }
+  .cast .figure { height: 104px; }
+  .cast b, #dialog .cast b { font-size: 13px; }
+  #dialog .cast { margin-top: 14px; }
+  #dialog .cast .figure { height: 80px; }
+}

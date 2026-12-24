@@ -4,17 +4,18 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
-import json
+import io
 import os
-import re
 import time
 
 from fastapi.testclient import TestClient
 import httpx
+from PIL import Image
 import pytest
 
+from helpers import page_words
 from persona_agent import setup_wizard as sw
-from persona_agent import welcome
+from persona_agent import pagechat, welcome
 from persona_agent.llm import ProviderError
 from persona_agent.outbox import HandleStore, Outbox
 
@@ -52,24 +53,57 @@ def _replying(monkeypatch, workspace, replies, events=None):
                 events.append(event)
             return {"replies": replies}
 
-    monkeypatch.setattr(welcome, "_connector_type", lambda: Connector)
+    monkeypatch.setattr(pagechat, "_connector_type", lambda: Connector)
 
 
 def test_a_picture_reply_is_kept_shown_and_served_only_to_the_page(client, workspace, monkeypatch):
     _replying(monkeypatch, workspace, [{"type": "text", "text": "look"},
                                        {"type": "image", "b64": base64.b64encode(PNG).decode()}])
     answer = client.post("/api/chat", headers=HEADERS, json={"text": "hi"}).json()
-    picture = answer["messages"][-1]["picture"]
-    assert [m.get("text") for m in answer["messages"][:2]] == ["hi", "look"]
-    assert welcome.PICTURE_NAME.fullmatch(picture)
+    picture = answer["rows"][-1]["picture"]
+    assert [row.get("text") for row in answer["rows"][:2]] == ["hi", "look"]
+    assert pagechat.PICTURE_NAME.fullmatch(picture)
     served = client.get(f"/api/chat/picture/{picture}", headers=HEADERS)
     assert served.status_code == 200 and served.content == PNG
     assert served.headers["content-type"] == "image/png"
     assert client.get(f"/api/chat/picture/{picture}").status_code == 403
+
+    # One of yours: chosen, then sent above its words. Without a model for pictures the page offers none.
+    def choose(data):
+        return client.post("/api/chat/picture", headers=HEADERS, content=data).json()
+
+    assert client.get("/api/state", headers=HEADERS).json()["pictures"] is False
+    sw.write_env(workspace.env, {f"VISION_{name}": "https://x.example/v1" for name in ("MODEL", "API_KEY", "BASE_URL")})
+    assert client.get("/api/state", headers=HEADERS).json()["pictures"] is True
+    assert [choose(data)["error"] for data in (b"<svg/>", PNG[:20], PNG + b"0" * pagechat.MAX_PICTURE)] == [
+        "avatar_type", "avatar_type", "avatar_too_large"]
+    large, bitmap = io.BytesIO(), Image.effect_noise((2000, 1000), 90)
+    bitmap.save(large, format="PNG")
+    mine = [choose(PNG)["name"], choose(large.getvalue())["name"]]
+    assert client.get(f"/api/chat/picture/{mine[1]}", headers=HEADERS).status_code == 404
+    events = []
+    _replying(monkeypatch, workspace, [{"type": "image", "reason": "excuse", "b64": ""}], events)
+    for wrong in (["../../.env"], ["a" * 40 + ".png"], [f"{n}" for n in range(9)]):
+        assert client.post("/api/chat", headers=HEADERS, json={"pictures": wrong}).json()["error"] == "invalid_message"
+    assert client.post("/api/chat", headers=HEADERS, json={"text": "these", "pictures": mine}).status_code == 502
+    last = workspace.thread()[-1]
+    assert [row.get("failed") for row in client.get("/api/chats/messages?id=page", headers=HEADERS).json()["rows"][-3:]] == [
+        None, None, "chat_failed"]
+    _replying(monkeypatch, workspace, [{"type": "text", "text": "nice"}], events)
+    rows = client.post("/api/chat", headers=HEADERS, json={"text": "these", "retry": last["seq"], "after": last["seq"]}
+                       ).json()["rows"]
+    assert [(row["text"], row.get("picture"), row.get("failed")) for row in rows] == [
+        ("", mine[0], None), ("", mine[1], None), ("these", None, None), ("nice", None, None)]
+    assert events[0]["segments"] == events[1]["segments"]
+    small, reduced, words = events[1]["segments"]
+    assert base64.b64decode(small["b64"]) == PNG and words == {"type": "text", "text": "\nthese"}
+    assert Image.open(io.BytesIO(base64.b64decode(reduced["b64"]))).size == (1600, 800)
+    assert client.get(f"/api/chat/picture/{mine[1]}", headers=HEADERS).content == large.getvalue()
+
     # Still there for a page opened again.
     again = welcome.Workspace(workspace.home)
     try:
-        assert again.history()["messages"][-1]["picture"] == picture
+        assert [m["picture"] for m in again.thread() if m.get("picture")] == [picture, *mine]
     finally:
         again.close()
 
@@ -153,9 +187,115 @@ def test_a_removed_picture_is_missing_and_what_is_not_a_picture_is_not_kept(clie
 def test_pictures_leave_with_the_messages_that_showed_them(monkeypatch, workspace):
     _replying(monkeypatch, workspace, [{"type": "image", "b64": base64.b64encode(PNG).decode()}])
     asyncio.run(workspace.chat("hi"))
-    assert list(workspace._pictures.iterdir())
     workspace.reset_chat()
+    assert list(workspace._pictures.iterdir()), "New chat keeps what was said before it"
+    workspace.clear_chat()
     assert not list(workspace._pictures.iterdir())
+    asyncio.run(workspace.chat("hi"))
+    sw.write_env(workspace.env, {"MEMORY_KEEP_RECENT": "false"})
+    workspace.reset_chat()
+    assert not workspace._history and not list(workspace._pictures.iterdir()), "nothing is kept without a log"
+
+
+def test_new_chat_keeps_the_earlier_one_above_a_break_and_from_the_character(client, workspace, monkeypatch):
+    from persona_agent import dm
+    _replying(monkeypatch, workspace, [{"type": "text", "text": "here"}])
+    client.post("/api/chat", headers=HEADERS, json={"text": "first"})
+    rows = client.post("/api/chat/reset", headers=HEADERS, json={}).json()["rows"]
+    assert [row["kind"] for row in rows] == ["said", "self", "break"]
+    rows = client.post("/api/chat", headers=HEADERS, json={"text": "second", "after": rows[-1]["seq"]}).json()["rows"]
+    assert [(row["kind"], row.get("text")) for row in rows] == [("break", None), ("said", "second"), ("self", "here")]
+    assert [turn["content"] for turn in dm._page_turns(workspace._history_path, workspace._conversation)] == [
+        "second", "here"]
+    sw.write_env(workspace.env, {"PERSONA_NAME": "Mira", "AGENT_LANG": "en"})
+    client.post("/api/chat", headers=HEADERS, json={"text": "Mira remember I row"})
+    assert [turn["content"] for turn in dm._page_turns(workspace._history_path, workspace._conversation)] == [
+        "second", "here"], "a memory command is no turn"
+
+
+def test_a_turn_without_an_answer_says_why_and_a_paused_character_is_not_started(client, workspace, monkeypatch):
+    from persona_agent.chatlog import ChatLog
+    _replying(monkeypatch, workspace, [])
+    log, key = ChatLog(workspace.home / "runtime" / "log"), workspace._page_key()
+
+    async def send(url, token, conversation, text, pictures):
+        log.note(key, "owner", False, "passed", 1, why="Only a greeting.")
+        log.take(key, [])
+        return {"replies": [], "quiet": "passed"}
+
+    monkeypatch.setattr(pagechat, "send_chat_items", send)
+    said = client.post("/api/chat", headers=HEADERS, json={"text": "hi"}).json()
+    assert [(row["kind"], row.get("reason"), row.get("why")) for row in said["rows"]] == [
+        ("said", None, None), ("quiet", "passed", "Only a greeting.")]
+    assert "greeting" not in workspace._history_path.read_text(encoding="utf-8")
+    log.forget_whys(key)
+    again = client.get("/api/chats/messages?id=page", headers=HEADERS).json()
+    assert again["rows"][-1]["why"] == "" and again["cut"] != said["cut"]
+    (page, *_rest) = client.get("/api/chats", headers=HEADERS).json()["chats"]
+    assert page["id"] == "page" and page["quiet"] == {"reason": "passed", "count": 1}
+    started = []
+    monkeypatch.setattr(workspace.services, "start_agent", lambda: started.append(1))
+    workspace.held = True
+    refused = client.post("/api/chat", headers=HEADERS, json={"text": "hi"})
+    assert refused.status_code == 400 and refused.json() == {"error": "paused"} and not started
+
+
+def test_a_line_that_left_the_characters_record_leaves_the_page(client, workspace, monkeypatch):
+    """By whichever way of forgetting, in an earlier chat of the page too."""
+    from persona_agent.chatlog import ChatLog
+    _replying(monkeypatch, workspace, [{"type": "text", "text": "noted"}])
+    log = ChatLog(workspace.home / "runtime" / "log")
+    client.post("/api/chat", headers=HEADERS, json={"text": "I keep bees"})
+    key = workspace._page_key()
+    log.take(key, [{"seq": 1, "t": time.time(), "user_id": "browser:x", "text": "I keep bees"},
+                   {"seq": 2, "t": time.time(), "self": True, "text": "noted"}])
+    client.post("/api/chat/reset", headers=HEADERS, json={})
+    before = client.get("/api/chats/messages?id=page", headers=HEADERS).json()
+    client.get("/api/chats", headers=HEADERS)
+    log.forget(key, lambda row: "bees" in row["text"])
+    client.get("/api/chats", headers=HEADERS)
+    after = client.get("/api/chats/messages?id=page", headers=HEADERS).json()
+    assert [row.get("text") for row in after["rows"]] == ["noted", None]
+    assert after["cut"] != before["cut"]
+    assert "bees" not in workspace._history_path.read_text(encoding="utf-8")
+    # Forgotten in the terminal while the page was closed: it is gone when the page opens.
+    log.forget(key, lambda row: row["text"] == "noted")
+    again = welcome.Workspace(workspace.home)
+    try:
+        again.tidy()
+        assert [m["role"] for m in again._history] == ["break"]
+    finally:
+        again.close()
+
+
+def test_without_a_log_a_line_the_character_no_longer_holds_leaves_the_page(client, workspace, monkeypatch):
+    """What only grew too old stays; what was forgotten would else be read back as history."""
+    from persona_agent.recent import RecentStore
+    sw.write_env(workspace.env, {"MEMORY_LOG_DAYS": "0"})
+    _replying(monkeypatch, workspace, [{"type": "text", "text": "noted"}])
+    bees = "I keep bees " + "x" * 3000
+    for text in (bees, "I like rain"):
+        client.post("/api/chat", headers=HEADERS, json={"text": text})
+    workspace._append([{"role": "user", "text": "hello?", "failed": "chat_failed"}])
+    now, key = time.time(), workspace._page_key()
+    rows = [{"role": role, "content": text, "t": now, "seq": seq} for seq, (role, text) in enumerate(
+        (("user", bees), ("assistant", "noted"), ("user", "I like rain"), ("assistant", "noted")), 2)]
+
+    def kept(held: list, seq: int = 5) -> list:
+        store = RecentStore(workspace.home / "runtime" / "recent.json")
+        if held:
+            store.put(key, {"dm": held, "seq": seq, "last_at": now})
+        store.write()
+        shown = client.get("/api/chats/messages?id=page", headers=HEADERS).json()["rows"]
+        return [row["text"] for row in shown if row["kind"] == "said"]
+    both = [bees, "I like rain", "hello?"]
+    assert kept(rows) == both, "one that was never answered stands in no line, and stays"
+    assert kept([]) == both and kept(rows) == both, "the whole chat was too old"
+    assert kept(rows[2:], seq=60) == both and kept(rows) == both, "the first lines were too many"
+    # Read back from the page four days later, as lines without a time.
+    back = [{**row, "t": 0.0} for row in rows]
+    assert kept(back) == both and kept(back[1:]) == both[1:]
+    assert "bees" not in workspace._history_path.read_text(encoding="utf-8")
 
 
 def test_a_failed_message_is_kept_unanswered_and_can_be_sent_again(monkeypatch, workspace, tmp_path):
@@ -168,24 +308,23 @@ def test_a_failed_message_is_kept_unanswered_and_can_be_sent_again(monkeypatch, 
         async def send_event(self, event):
             raise ConnectionError("down")
 
-    monkeypatch.setattr(welcome, "_connector_type", lambda: Connector)
+    monkeypatch.setattr(pagechat, "_connector_type", lambda: Connector)
     with pytest.raises(ConnectionError):
         asyncio.run(workspace.chat("hi"))
-    expected = [{"role": "user", "text": "hi", "seq": 1, "failed": "chat_failed"}]
-    assert workspace.history()["messages"] == expected
+    expected = workspace.thread()
+    assert [(m["seq"], m["text"], m["failed"]) for m in expected] == [(1, "hi", "chat_failed")]
     again = welcome.Workspace(workspace.home)
     try:
-        assert again.history()["messages"] == expected, "a restart keeps it"
+        assert again.thread() == expected, "a restart keeps it"
     finally:
         again.close()
     # The character never had that turn.
     from persona_agent import dm
     assert dm._page_turns(workspace._history_path, workspace._conversation) == []
     _replying(monkeypatch, workspace, [{"type": "text", "text": "here"}])
-    answer = asyncio.run(workspace.chat("hi", retry=1))
-    assert [(m["text"], m.get("failed")) for m in workspace.history()["messages"]] == [
+    asyncio.run(workspace.chat("hi", retry=1))
+    assert [(m["text"], m.get("failed")) for m in workspace.thread()] == [
         ("hi", None), ("here", None)]
-    assert [m["text"] for m in answer["messages"]] == ["hi", "here"]
 
 
 def _failing_first(monkeypatch, workspace, on_loss, losses=1):
@@ -204,7 +343,7 @@ def _failing_first(monkeypatch, workspace, on_loss, losses=1):
                 raise ConnectionError("gone")
             return {"replies": [{"type": "text", "text": "here"}]}
 
-    monkeypatch.setattr(welcome, "_connector_type", lambda: Connector)
+    monkeypatch.setattr(pagechat, "_connector_type", lambda: Connector)
     return sent
 
 
@@ -212,16 +351,16 @@ def _failing_first(monkeypatch, workspace, on_loss, losses=1):
 def test_a_setting_saved_during_a_reply_does_not_cost_the_reply(monkeypatch, workspace, saves):
     """Each save restarts the character under the message; the page would blame the model service."""
     sent = _failing_first(monkeypatch, workspace, workspace._restart_agent, saves)
-    assert asyncio.run(workspace.chat("hi"))["reply"] == "here"
+    asyncio.run(workspace.chat("hi"))
     assert sent == ["hi"] * (saves + 1)
-    assert [(m["text"], m.get("failed")) for m in workspace.history()["messages"]] == [("hi", None), ("here", None)]
+    assert [(m["text"], m.get("failed")) for m in workspace.thread()] == [("hi", None), ("here", None)]
 
 
 def test_a_reply_lost_without_a_restart_is_not_asked_for_twice(monkeypatch, workspace):
     sent = _failing_first(monkeypatch, workspace, lambda: None)
     with pytest.raises(ConnectionError):
         asyncio.run(workspace.chat("hi"))
-    assert sent == ["hi"] and workspace.history()["messages"][-1]["failed"] == "chat_failed"
+    assert sent == ["hi"] and workspace.thread()[-1]["failed"] == "chat_failed"
 
 
 def test_a_reply_lost_after_a_restart_is_told_once_the_restarts_end(monkeypatch, workspace):
@@ -229,19 +368,7 @@ def test_a_reply_lost_after_a_restart_is_told_once_the_restarts_end(monkeypatch,
     sent = _failing_first(monkeypatch, workspace, lambda: next(saved, lambda: None)(), 9)
     with pytest.raises(ConnectionError):
         asyncio.run(workspace.chat("hi"))
-    assert sent == ["hi", "hi"] and workspace.history()["messages"][-1]["failed"] == "chat_failed"
-
-
-def test_a_page_opened_during_a_reply_hears_that_it_failed(monkeypatch, workspace):
-    """It has the message's number already, so the messages after it say nothing."""
-    _failing_first(monkeypatch, workspace, lambda: None)
-    assert workspace.history()["unanswered"] is None
-    with pytest.raises(ConnectionError):
-        asyncio.run(workspace.chat("hi"))
-    later = workspace.history(1)
-    assert later["messages"] == [] and later["unanswered"] == {"seq": 1, "code": "chat_failed"}
-    asyncio.run(workspace.chat("hi", retry=1))
-    assert workspace.history()["unanswered"] is None
+    assert sent == ["hi", "hi"] and workspace.thread()[-1]["failed"] == "chat_failed"
 
 
 def test_a_character_that_does_not_start_keeps_the_message(monkeypatch, workspace):
@@ -251,40 +378,24 @@ def test_a_character_that_does_not_start_keeps_the_message(monkeypatch, workspac
     monkeypatch.setattr(workspace.services, "start_agent", broken)
     with pytest.raises(RuntimeError):
         asyncio.run(workspace.chat("hello"))
-    assert workspace.history()["messages"][-1]["failed"] == "agent_failed"
+    assert workspace.thread()[-1]["failed"] == "agent_failed"
 
 
-def test_the_kept_chat_starts_at_a_turn_and_says_it_was_cut(monkeypatch, workspace):
+def test_without_a_log_the_kept_chat_starts_at_a_turn(monkeypatch, workspace):
+    sw.write_env(workspace.env, {"MEMORY_LOG_DAYS": "0"})
     replies = [{"type": "text", "text": "one"}, {"type": "text", "text": "two"},
                {"type": "text", "text": "three"}]
     _replying(monkeypatch, workspace, replies)
     for n in range(13):
         asyncio.run(workspace.chat(f"m{n}"))
-    seen = workspace.history()
-    assert seen["trimmed"] is True
-    assert seen["messages"][0]["role"] == "user", "never the tail of a reply"
-    assert len(seen["messages"]) <= welcome.CHAT_KEPT
+    seen, cut = workspace.thread(), workspace._cut
+    assert seen[0]["role"] == "user" and seen[0]["text"] != "m0", "never the tail of a reply"
+    assert len(seen) <= pagechat.CHAT_KEPT
     again = welcome.Workspace(workspace.home)
     try:
-        assert again.history()["trimmed"] is True and again.history()["messages"] == seen["messages"]
+        assert (again.thread(), again._cut) == (seen, cut)
     finally:
         again.close()
-    workspace.reset_chat()
-    assert workspace.history()["trimmed"] is False
-
-
-def test_a_full_chat_from_an_earlier_release_is_read_from_its_first_turn(workspace):
-    messages = [{"role": "assistant" if n % 3 else "user", "text": str(n), "seq": n + 1}
-                for n in range(1, welcome.CHAT_KEPT + 1)]
-    workspace._history_path.parent.mkdir(parents=True, exist_ok=True)
-    workspace._history_path.write_text(json.dumps({"conversation": "c", "seq": 60, "messages": messages}),
-                                       encoding="utf-8")
-    old = welcome.Workspace(workspace.home)
-    try:
-        seen = old.history()
-        assert seen["trimmed"] is True and seen["messages"][0]["text"] == "3"
-    finally:
-        old.close()
 
 
 def test_the_service_can_reach_the_page_chat_after_a_message(monkeypatch, workspace, tmp_path):
@@ -295,28 +406,28 @@ def test_the_service_can_reach_the_page_chat_after_a_message(monkeypatch, worksp
     _replying(monkeypatch, workspace, [{"type": "text", "text": "ok"}], events)
     asyncio.run(workspace.chat("hi"))
     outbox = Outbox(HandleStore(tmp_path / "handles.json"))
-    connector = event_connector({**events[0], "connector_id": welcome.PAGE_CONNECTOR})
+    connector = event_connector({**events[0], "connector_id": pagechat.PAGE_CONNECTOR})
     outbox.handles.record(workspace._page_key(), **connector, platform="browser", native=False,
                           conversation_type="dm", conversation_id=workspace._conversation)
     assert outbox.route(workspace._page_key()) is None   # nobody pulls for it yet
-    outbox._stamp(welcome.PAGE_CONNECTOR)
-    assert outbox.route(workspace._page_key())["connector_id"] == welcome.PAGE_CONNECTOR
+    outbox._stamp(pagechat.PAGE_CONNECTOR)
+    assert outbox.route(workspace._page_key())["connector_id"] == pagechat.PAGE_CONNECTOR
 
 
 def test_a_later_message_reaches_the_page_and_its_history_in_order(monkeypatch, workspace):
     _replying(monkeypatch, workspace, [{"type": "text", "text": "first"}])
     asyncio.run(workspace.chat("hi"))
-    seen = workspace.history()["last"]
+    seen = workspace._seq
     status = workspace.take_delivery({"conversation_key": workspace._page_key(), "reason": "follow_up",
                                       "items": [{"type": "text", "text": "noted"},
                                                 {"type": "image", "b64": base64.b64encode(PNG).decode()}]})
     assert status == ("sent", 2)
-    later = workspace.history(seen)["messages"]
+    later = [m for m in workspace.thread() if m["seq"] > seen]
     assert [m.get("text") for m in later] == ["noted", None] and later[1]["picture"]
     assert [m["seq"] for m in later] == [seen + 1, seen + 2]
     again = welcome.Workspace(workspace.home)
     try:
-        assert [m.get("text") for m in again.history()["messages"]] == ["hi", "first", "noted", None]
+        assert [m.get("text") for m in again.thread()] == ["hi", "first", "noted", None]
     finally:
         again.close()
     # A chat that was replaced gets nothing more, and the service stops trying.
@@ -324,7 +435,7 @@ def test_a_later_message_reaches_the_page_and_its_history_in_order(monkeypatch, 
     workspace.reset_chat()
     assert workspace.take_delivery({"conversation_key": old, "items": [{"type": "text", "text": "x"}]}) \
         == ("unsupported", 0)
-    assert workspace.history()["messages"] == []
+    assert workspace.thread() == []
 
 
 def test_the_page_pulls_only_its_own_deliveries_and_a_connector_keeps_its_own(monkeypatch, workspace, tmp_path):
@@ -333,24 +444,24 @@ def test_the_page_pulls_only_its_own_deliveries_and_a_connector_keeps_its_own(mo
     async def scenario():
         outbox = Outbox(HandleStore(tmp_path / "handles.json"))
         page_key = workspace._page_key()
-        page = {"reply_handle": "", "connector_id": welcome.PAGE_CONNECTOR, "capabilities": ["outbox"],
+        page = {"reply_handle": "", "connector_id": pagechat.PAGE_CONNECTOR, "capabilities": ["outbox"],
                 "platform": "browser", "native": False, "conversation_type": "dm",
                 "conversation_id": workspace._conversation}
         other = {**page, "connector_id": "telegram-bot", "platform": "telegram", "conversation_id": "42"}
         outbox._stamp("telegram-bot")
         pulls = []
 
-        class Connector(welcome._connector_type()):
+        class Connector(pagechat._connector_type()):
             async def pull_once(self, *, wait_s=25, max_deliveries=10):
                 acks, self._pending_acks = self._pending_acks, []
                 pulls.append(self.connector_id)
                 return await outbox.pull(self.connector_id, wait_s=min(wait_s, 0.5), acks=acks)
 
-        monkeypatch.setattr(welcome, "_connector_type", lambda: Connector)
+        monkeypatch.setattr(pagechat, "_connector_type", lambda: Connector)
         monkeypatch.setattr(workspace.services, "running", lambda name: name == "agent")
         loop = asyncio.create_task(workspace.outbox_loop())
         for _ in range(100):
-            if outbox.live(welcome.PAGE_CONNECTOR):
+            if outbox.live(pagechat.PAGE_CONNECTOR):
                 break
             await asyncio.sleep(0.02)
         theirs = asyncio.create_task(outbox.deliver("telegram:42", other,
@@ -359,78 +470,13 @@ def test_the_page_pulls_only_its_own_deliveries_and_a_connector_keeps_its_own(mo
         ours = await asyncio.wait_for(outbox.deliver(page_key, page, [{"type": "text", "text": "for the page"}],
                                                      reason="follow_up"), 10)
         assert ours.status == "sent"
-        assert [m["text"] for m in workspace.history()["messages"]] == ["for the page"]
+        assert [m["text"] for m in workspace.thread()] == ["for the page"]
         assert not theirs.done() and outbox._queues["telegram:42"][0].items[0]["text"] == "for telegram"
-        assert set(pulls) == {welcome.PAGE_CONNECTOR}
+        assert set(pulls) == {pagechat.PAGE_CONNECTOR}
         workspace._closed = True
         loop.cancel()
         theirs.cancel()
         await outbox.aclose()
-
-    asyncio.run(scenario())
-
-
-def test_after_a_coding_assistant_speaks_the_character_still_reaches_the_page(monkeypatch, workspace, tmp_path):
-    """A real agent and outbox: the page speaks, a coding assistant speaks in
-    the same chat, then the character speaks first and the page shows it."""
-    from helpers import CLOSED_ONEBOT_URL, isolated_agent
-
-    async def scenario():
-        agent = isolated_agent(tmp_path / "agent", qq_onebot_url=CLOSED_ONEBOT_URL)
-        agent._typing_delay = lambda chunk: 0.0
-        said = []
-
-        async def chat_dm(history, is_admin=False, pkey="", proactive=False, proactive_cue=""):
-            said.append(proactive)
-            return ("good evening" if proactive else "hi back"), ""
-
-        agent._chat_dm = chat_dm
-        agent.proactive_dm_min_silence_s = 0
-        agent.proactive_dm_cooldown_s = 0
-        agent.proactive_dm_prob = 1.0
-
-        class Connector(welcome._connector_type()):
-            async def send_event(self, event):
-                return await agent.handle_event({**event, "connector_id": event.get(
-                    "connector_id", self.connector_id)})
-
-            async def pull_once(self, *, wait_s=25, max_deliveries=10):
-                acks, self._pending_acks = self._pending_acks, []
-                return await agent.outbox.pull(self.connector_id, wait_s=min(wait_s, 0.3), acks=acks)
-
-        monkeypatch.setattr(welcome, "_connector_type", lambda: Connector)
-        monkeypatch.setattr(workspace.services, "start_agent", lambda: None)
-        monkeypatch.setattr(workspace.services, "running", lambda name: name == "agent")
-        key = workspace._page_key()
-        loop = asyncio.create_task(workspace.outbox_loop())
-        try:
-            page = await workspace.chat("hello")
-            assert page["reply"] == "hi back"
-            # The page keeps its route only while it is seen pulling: wait for its first pull.
-            for _ in range(250):
-                if agent.outbox.live(welcome.PAGE_CONNECTOR):
-                    break
-                await asyncio.sleep(0.02)
-            assert agent.outbox.live(welcome.PAGE_CONNECTOR)
-            coding = await welcome.send_chat_items(
-                workspace.services.agent_url, "token", workspace._conversation, "from the terminal",
-                connector_id="coding-agent", timeout_s=5)
-            # What the coding assistant gets back is unchanged.
-            assert [i.get("text") for i in coding if i.get("type") == "text"] == ["hi back"]
-            assert agent.connector_handles.get(key)["connector_id"] == welcome.PAGE_CONNECTOR
-            for _ in range(100):
-                if agent.outbox.live(welcome.PAGE_CONNECTOR):
-                    break
-                await asyncio.sleep(0.02)
-            agent.last_dm_activity_at[f"{welcome.access.PAGE_PLATFORM}:{workspace._conversation}"] = time.time() - 1
-            assert await asyncio.wait_for(agent._maybe_proactive_dms(), 10) is True
-            assert said[-1] is True
-            texts = [m.get("text") for m in workspace.history()["messages"]]
-            assert texts[-1] == "good evening" and texts.count("good evening") == 1
-        finally:
-            workspace._closed = True
-            loop.cancel()
-            await agent.outbox.aclose()
 
     asyncio.run(scenario())
 
@@ -454,7 +500,7 @@ def test_a_delivery_during_forgetting_is_not_counted_as_shown(monkeypatch, works
         release.set()
         await forgetting
         assert status == ("failed", 0)
-        assert workspace.history()["messages"] == [] and workspace._page_key() != old
+        assert workspace.thread() == [] and workspace._page_key() != old
         # Afterwards the new chat takes deliveries again.
         assert workspace.take_delivery({"conversation_key": workspace._page_key(),
                                         "items": [{"type": "text", "text": "next"}]}) == ("sent", 1)
@@ -478,12 +524,12 @@ def test_one_page_runs_one_pull_loop(monkeypatch, workspace):
 def test_a_restarted_service_is_pulled_at_once_after_its_outbox_was_off(monkeypatch, workspace):
     """A 404 pauses the pulls for a minute, but a service started since may have the outbox on."""
     async def scenario():
-        monkeypatch.setattr(welcome, "OUTBOX_IDLE_S", 0.05)
+        monkeypatch.setattr(pagechat, "OUTBOX_IDLE_S", 0.05)
         monkeypatch.setattr(workspace.services, "running", lambda name: name == "agent")
         workspace.services.processes["agent"] = object()
         pulls = []
 
-        class Connector(welcome._connector_type()):
+        class Connector(pagechat._connector_type()):
             async def pull_once(self, *, wait_s=25, max_deliveries=10):
                 pulls.append(time.monotonic())
                 if len(pulls) == 1:
@@ -493,7 +539,7 @@ def test_a_restarted_service_is_pulled_at_once_after_its_outbox_was_off(monkeypa
                 await asyncio.sleep(0.2)
                 return {"deliveries": []}
 
-        monkeypatch.setattr(welcome, "_connector_type", lambda: Connector)
+        monkeypatch.setattr(pagechat, "_connector_type", lambda: Connector)
         loop = asyncio.create_task(workspace.outbox_loop())
         try:
             await asyncio.sleep(0.5)
@@ -512,37 +558,36 @@ def test_a_restarted_service_is_pulled_at_once_after_its_outbox_was_off(monkeypa
     asyncio.run(scenario())
 
 
-def test_history_since_a_number_and_older_files_without_numbers(client, workspace):
+def test_an_older_file_without_numbers(client, workspace):
     workspace._history_path.parent.mkdir(parents=True, exist_ok=True)
     workspace._history_path.write_text(
         '{"conversation": "c1", "messages": [{"role": "user", "text": "a"}, {"role": "assistant", "text": "b"}]}',
         encoding="utf-8")
     older = welcome.Workspace(workspace.home)
     try:
-        assert [m["seq"] for m in older.history()["messages"]] == [1, 2]
-        assert older.history(1)["messages"] == [{"role": "assistant", "text": "b", "seq": 2}]
+        assert [(m["text"], m["seq"]) for m in older.thread()] == [("a", 1), ("b", 2)]
     finally:
         older.close()
-    assert client.get("/api/chat/history?after=0", headers=HEADERS).json()["messages"] == []
-    assert client.get("/api/chat/history?after=x", headers=HEADERS).status_code == 422
-    assert workspace.history()["kept"] == welcome.CHAT_KEPT
+    empty = client.get("/api/chats/messages?id=page&after=0", headers=HEADERS).json()
+    assert empty["rows"] == [] and empty["last"] == 0
+    assert client.get("/api/chats/messages?id=page&after=x", headers=HEADERS).status_code == 422
 
 
 def test_the_pull_loop_outlives_settings_it_cannot_read(monkeypatch, workspace):
     """A bad SERVER_PORT, say, while the page runs: the loop waits and pulls once it is fixed."""
     async def scenario():
-        monkeypatch.setattr(welcome, "OUTBOX_IDLE_S", 0.02)
+        monkeypatch.setattr(pagechat, "OUTBOX_IDLE_S", 0.02)
         monkeypatch.setattr(workspace.services, "running", lambda name: name == "agent")
         sw.write_env(workspace.env, {"LLM_API_KEY": "key", "CONNECTOR_TOKEN": "token", "SERVER_PORT": "80 80"})
         pulls = []
 
-        class Connector(welcome._connector_type()):
+        class Connector(pagechat._connector_type()):
             async def pull_once(self, *, wait_s=25, max_deliveries=10):
                 pulls.append(wait_s)
                 await asyncio.sleep(0.05)
                 return {"deliveries": []}
 
-        monkeypatch.setattr(welcome, "_connector_type", lambda: Connector)
+        monkeypatch.setattr(pagechat, "_connector_type", lambda: Connector)
         loop = asyncio.create_task(workspace.outbox_loop())
         try:
             await asyncio.sleep(0.2)
@@ -566,11 +611,11 @@ def test_only_what_the_page_can_show_is_acknowledged_as_sent(workspace):
     broken = {"type": "image", "b64": base64.b64encode(b"not a picture").decode()}
     assert workspace.take_delivery({"conversation_key": key, "items": [broken]}) == ("failed", 0)
     assert workspace.take_delivery({"conversation_key": key, "items": [{"type": "voice"}]}) == ("failed", 0)
-    assert workspace.history()["messages"] == []
+    assert workspace.thread() == []
     status = workspace.take_delivery({"conversation_key": key, "items": [
         {"type": "text", "text": "look"}, picture, {"type": "video"}, {"type": "text", "text": "after"}]})
     assert status == ("partial", 2)
-    shown = workspace.history()["messages"]
+    shown = workspace.thread()
     assert [m.get("text") for m in shown] == ["look", None] and shown[1]["picture"]
     assert all(m.get("picture") != "" for m in shown)
 
@@ -578,7 +623,7 @@ def test_only_what_the_page_can_show_is_acknowledged_as_sent(workspace):
 def test_a_reply_that_cannot_be_shown_leaves_no_empty_picture(monkeypatch, workspace):
     _replying(monkeypatch, workspace, [{"type": "text", "text": "here"}, {"type": "image", "b64": "x"}])
     asyncio.run(workspace.chat("hi"))
-    assert [m.get("text") for m in workspace.history()["messages"]] == ["hi", "here"]
+    assert [m.get("text") for m in workspace.thread()] == ["hi", "here"]
 
 
 def _page_agent(tmp_path, fail):
@@ -597,11 +642,11 @@ def _page_agent(tmp_path, fail):
 
 
 def _through(monkeypatch, workspace, agent):
-    class Connector(welcome._connector_type()):
+    class Connector(pagechat._connector_type()):
         async def send_event(self, event):
             return await agent.handle_event({**event, "connector_id": self.connector_id})
 
-    monkeypatch.setattr(welcome, "_connector_type", lambda: Connector)
+    monkeypatch.setattr(pagechat, "_connector_type", lambda: Connector)
     monkeypatch.setattr(workspace.services, "start_agent", lambda: None)
 
 
@@ -622,12 +667,12 @@ def test_a_model_failure_is_reported_in_the_page_and_never_stored(monkeypatch, w
         for _ in range(2):
             answer = client.post("/api/chat", headers=HEADERS, json={"text": "hi"})
             assert answer.status_code == 502 and answer.json() == {"error": "chat_failed"}
-            assert workspace.history()["messages"][-1]["failed"] == "chat_failed"
+            assert workspace.thread()[-1]["failed"] == "chat_failed"
         fail[0] = False
         answer = client.post("/api/chat", headers=HEADERS, json={"text": "hi"}).json()
-    assert answer["reply"] == "hi back"
+    assert answer["rows"][-1]["text"] == "hi back"
     # The excuse never becomes a message; the unanswered ones stay marked.
-    assert [(m["text"], m.get("failed")) for m in workspace.history()["messages"]] == [
+    assert [(m["text"], m.get("failed")) for m in workspace.thread()] == [
         ("hi", "chat_failed"), ("hi", "chat_failed"), ("hi", None), ("hi back", None)]
 
 
@@ -679,9 +724,8 @@ def test_a_failed_reply_says_whether_the_quota_or_the_key_is_the_reason(
         answer = client.post("/api/chat", headers=HEADERS, json={"text": "hi"})
     assert (answer.status_code, answer.json()) == (502, {"error": code})
     # Kept with the message, so a page opened again says the same.
-    assert workspace.history()["messages"][-1]["failed"] == code
-    page = (welcome.ASSETS / "welcome.js").read_text(encoding="utf-8")
-    assert len(re.findall(rf"^    {code}:", page, re.M)) == 2, "a sentence in en and zh"
+    assert workspace.thread()[-1]["failed"] == code
+    assert f"error.{code}" in page_words()
 
 
 @pytest.mark.parametrize("backup_key, refused_at, cause", [
@@ -733,24 +777,3 @@ def test_a_chat_platform_keeps_its_marked_excuse(tmp_path):
              "segments": [{"type": "text", "text": "hi"}]}
     replies = asyncio.run(agent.handle_event(event))["replies"]
     assert len(replies) == 1 and replies[0]["text"] and replies[0]["reason"] == "excuse"
-
-
-def test_the_page_chat_shows_in_activity_once_with_what_was_said(monkeypatch, workspace, tmp_path):
-    from persona_agent import dashboard, decision_log
-
-    agent = _page_agent(tmp_path, False)
-    _through(monkeypatch, workspace, agent)
-    runtime = workspace._runtime()
-    monkeypatch.setattr(dashboard, "runtime_dir", lambda: runtime)
-    decision_log.LOG.clear()
-    try:
-        asyncio.run(workspace.chat("first chat"))
-        workspace.reset_chat()
-        asyncio.run(workspace.chat("hello there"))
-        page = [c for c in dashboard.conversations_payload(agent)["conversations"]
-                if c["platform"] == welcome.access.PAGE_PLATFORM]
-        assert [c["id"] for c in page] == [workspace._page_key()]
-        recent = dashboard.conversation_payload(agent, workspace._page_key())["decisions"]
-        assert [(d["answered"], d["excerpt"], d["spoke"]) for d in recent] == [("hello there", "hi back", True)]
-    finally:
-        decision_log.LOG.clear()
