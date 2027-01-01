@@ -16,7 +16,7 @@ from pathlib import Path
 
 
 from . import (access, adoption, candidates, channels, chatlangs, evidence,
-               promotion, reactions)
+               promotion, reactions, turns)
 from .textproc import TextProcessing
 from .paths import read_jsonl
 from .storage import append_jsonl_rotating
@@ -641,7 +641,8 @@ class Learning:
                 await line.wait()
                 # Their complaint may have been held behind it; its own turn
                 # begins once the debounce is over.
-                await asyncio.sleep(self.message_debounce_sec and self.message_debounce_sec + 0.5)
+                longest = max(self.message_debounce_sec, turns.BARE_CALL_DEBOUNCE_S)
+                await asyncio.sleep(longest and longest + 0.5)
             # Any forget: the question may be about what it took.
             if self._memory_gen(route_key) != gen:
                 return

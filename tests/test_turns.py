@@ -15,6 +15,8 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
+import pytest
+
 from persona_agent import decision_log, memory, reactions, turns
 from persona_agent.agent import Agent
 from persona_agent.prompts import MODEL_FAILURE_EXCUSES
@@ -791,10 +793,14 @@ async def test_the_quote_index_keeps_200_characters(tmp: Path) -> None:
           repr(len(agent._msg_index.get("long1", ""))))
 
 
-def test_a_follow_up_question_lets_a_held_complaint_be_answered_first(tmp: Path) -> None:
+@pytest.mark.parametrize("complaint_text, debounce", [
+    ("not what I meant", 2.0), ("no", 2.0), ("no", 0.0)])
+def test_a_follow_up_question_lets_a_held_complaint_be_answered_first(
+        tmp: Path, monkeypatch, complaint_text: str, debounce: float) -> None:
     """Asked as soon as the turn in flight ended, it went out just before the
     answer to the complaint that had waited behind that turn."""
-    agent = make_agent(tmp, message_debounce_sec=2.0)
+    monkeypatch.setattr(turns, "BARE_CALL_DEBOUNCE_S", 5.0)   # what "no" waits
+    agent = make_agent(tmp, message_debounce_sec=debounce)
     agent.react_elicit_delay_s = 0.0
 
     async def main():
@@ -809,7 +815,7 @@ def test_a_follow_up_question_lets_a_held_complaint_be_answered_first(tmp: Path)
         pending.record(GROUP, reply="chips", ctx_lines=[], mode="called",
                        target_uid="7", ts=time.time())
         complaint = asyncio.create_task(agent.handle_onebot(
-            _group("not what I meant", "h1", at_bot=True)))
+            _group(complaint_text, "h1", at_bot=True)))
         await asyncio.sleep(0.1)
         ask = asyncio.create_task(agent._maybe_elicit(
             GROUP, {"reply": "chips", "ctx_lines": [], "mode": "called",
