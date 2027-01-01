@@ -284,9 +284,9 @@ class PromptBuilder:
         # Static prefix first, then what changes per turn after the turns.
         system = (
             f"<persona>\n{self.persona}\n</persona>\n\n"
-            f"{talk_page(self.reply_style)}\n\n"
+            f"{talk_page(self.reply_style, length=self.persona_style.length)}\n\n"
             f"{place_page(dm=True, closest=self._closest_line(dm=True) if is_admin else '', style=self.persona_style)}\n\n"
-            f"{answer_format(dm=True)}"
+            f"{answer_format(dm=True, length=self.persona_style.length)}"
             f"{self._stickers_for_prompt()}"
         )
         # Read back from the namespace _handle_dm writes (private:<uid>).
