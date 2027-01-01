@@ -477,6 +477,17 @@ class DirectMessages:
                     {"role": "assistant", "content": spoken,
                      "t": time.time(), "seq": self._next_seq(pkey)}])
 
+            def await_reaction(spoken: str) -> None:
+                # A proactive reply answers no message of the reader's. On
+                # record before the line moves: the next message may react.
+                if self.react_learn_enabled and not proactive:
+                    self.pending_reactions.record(
+                        channels.dm_learning_key(user_id), reply=spoken,
+                        ctx_lines=[f"{nickname}: {_truncate_framed(text, 100)}"],
+                        mode=ADMIN_MODE if is_admin else "called",
+                        target_uid=user_id, mids=send_result.message_ids,
+                        ts=time.time())
+
             async with self._dm_sending(pkey):
                 send_result = await self._send_dm(user_id, reply)
             if self._forgotten(pkey, gen, user_id):
@@ -493,6 +504,7 @@ class DirectMessages:
                             self._dm_answered(user_id)
                         commit(send_result.delivered)
                         committed = True
+                        await_reaction(send_result.delivered)
                     record(send_result.delivered)
                 else:
                     silent("delivery failed")
@@ -508,15 +520,7 @@ class DirectMessages:
                         self._save_auto_memory(pkey, auto_mem)
                     self._mark_used(pkey, reply)
                 self._maybe_consolidate(pkey, "trim")
-                # A proactive reply answers no message of the reader's. On
-                # record before the line moves: the next message may react.
-                if self.react_learn_enabled and not proactive:
-                    self.pending_reactions.record(
-                        channels.dm_learning_key(user_id), reply=reply,
-                        ctx_lines=[f"{nickname}: {_truncate_framed(text, 100)}"],
-                        mode=ADMIN_MODE if is_admin else "called",
-                        target_uid=user_id, mids=send_result.message_ids,
-                        ts=time.time())
+                await_reaction(reply)
             record(reply)
             logger.info("[Agent] DM reply (%s): %s", user_id, reply[:80])
             return True

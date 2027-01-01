@@ -14,6 +14,7 @@ import logging
 import time
 from collections import deque
 from pathlib import Path
+from typing import Iterable
 
 from . import langs
 from .storage import atomic_write_text, load_rebuildable_json, save_state_text
@@ -237,6 +238,11 @@ class PendingReplies:
         while len(self._last_reply_to) > self.max_conversations:
             self._last_reply_to.pop(next(iter(self._last_reply_to)))
 
+    def replied_since(self, conv_id: str, uid: str, seq: int | None) -> bool:
+        """Has `uid` been sent a reply after the one numbered `seq`."""
+        return (isinstance(seq, int)
+                and self._last_reply_to.get(conv_id, {}).get(str(uid), 0) > seq)
+
     @staticmethod
     def _fix_of(bad: dict) -> dict:
         """What a retry carries about the reply it may be fixing. `target_uid`
@@ -263,7 +269,10 @@ class PendingReplies:
                mode: str, intent: str = "", target_uid: str = "",
                target_name: str = "", mids: list[str] | None = None,
                elicited_uid: str = "", ts: float = 0.0,
-               parent_evidence_id: str = "") -> None:
+               parent_evidence_id: str = "",
+               also_to: Iterable[str] = ()) -> None:
+        """Keep a sent reply until its reaction. `also_to`: the others it
+        answered beside `target_uid`, when several called at once."""
         reply = (reply or "").strip()
         if not reply or reply.upper() == "PASS":
             return
@@ -294,7 +303,8 @@ class PendingReplies:
         self._seq = entry["seq"]
         # A re-registered rejected reply was not sent again: not a retry.
         if not entry["elicited_uid"]:
-            self._note_reply_to(conv_id, entry["target_uid"], self._seq)
+            for uid in dict.fromkeys((*map(str, also_to), entry["target_uid"])):
+                self._note_reply_to(conv_id, uid, self._seq)
         self._touch(conv_id)
         self._by_conv.setdefault(
             conv_id, deque(maxlen=self.max_per_conv)).append(entry)
@@ -321,7 +331,7 @@ class PendingReplies:
                 if queued.get("target_uid") == complainant
                 and not queued.get("elicited_uid") and "fixes" not in queued
                 and int(queued.get("seq") or 0) > after), None)
-            replied = self._last_reply_to.get(conv_id, {}).get(complainant, 0) > after
+            replied = self.replied_since(conv_id, complainant, after)
             if retry is not None or replied:
                 if not slots:
                     self._awaiting_fix.pop(conv_id, None)

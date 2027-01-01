@@ -23,7 +23,7 @@ from persona_agent.textproc import TextProcessing
 from persona_agent.transport import SendResult
 
 from helpers import check
-from test_turns import (NOTED, SEEDS, Storm, _dm, _dm_event, _settle,
+from test_turns import (GROUP, NOTED, SEEDS, Storm, _dm, _dm_event, _settle,
                         make_agent, on_a_virtual_clock)
 
 PKEY = "private:42"
@@ -248,6 +248,97 @@ async def test_a_follow_up_question_waits_for_the_turn_and_stays_on_record(
                          _bot("wait, what did you mean?"),
                          _user("I meant the other one")], repr(seen[1][0]))
     check("nothing stays held", PKEY not in agent._pending_outbound)
+
+
+async def test_a_follow_up_question_survives_a_restart(tmp: Path) -> None:
+    """It was appended without a time or number and never marked for saving,
+    so a restart before the next turn lost it."""
+    agent = make_agent(tmp)
+    agent.react_elicit_delay_s = 0.0
+    sent = _collect_dms(agent)
+    _hang_the_first_call(agent)[1].set()
+    await agent.handle_onebot(_dm("question one", "d0"))
+    agent._maybe_flush_recent(force=True)
+    await agent._maybe_elicit(
+        "dm:42", {"reply": "answer 1", "ctx_lines": [], "mode": "called"},
+        "wait, what did you mean?", "42", True)
+    check("the question went out", sent[-1] == ("42", "wait, what did you mean?"), repr(sent))
+    rows = agent.dm_history["42"]
+    check("it has a time and the next number",
+          rows[-1]["t"] > 0 and rows[-1]["seq"] == rows[-2]["seq"] + 1, repr(rows))
+    await agent.aclose()
+    again = make_agent(tmp)
+    check("the next run reads it",
+          _said(again.dm_history.get("42", [])) == [
+              _user("question one"), _bot("answer 1"), _bot("wait, what did you mean?")],
+          repr(again.dm_history))
+    await again.aclose()
+
+
+async def test_a_forget_takes_back_the_follow_up_question(tmp: Path) -> None:
+    """Forgotten while the question waited, the chat was asked all the same,
+    and the question was written into its emptied history."""
+    for name, is_dm in (("dm", True), ("group", False)):
+        for when in ("waiting", "sending"):
+            agent = make_agent(tmp / f"{name}-{when}")
+            agent.react_elicit_delay_s = 0.05
+            route, conv = (PKEY, "dm:42") if is_dm else (GROUP, GROUP)
+            sent: list = []
+
+            async def deliver(to, text, at_user_id=""):
+                sent.append(text)
+                if when == "sending":
+                    agent._forget_chat(route)
+                return SendResult(success=True)
+            agent._send_dm = agent._send_group = deliver
+            ask = asyncio.create_task(agent._maybe_elicit(
+                conv, {"reply": "answer 1", "ctx_lines": [], "mode": "called"},
+                "wait, what did you mean?", "42", is_dm))
+            await asyncio.sleep(0)
+            if when == "waiting":
+                agent._forget_chat(route)
+            await ask
+            case = f"{name}, forgotten while {when}"
+            check(f"{case}: sent only if it was on its way", len(sent) == (when == "sending"), repr(sent))
+            check(f"{case}: nothing is kept of it",
+                  not agent.dm_history.get("42") and not agent.buffers.get(GROUP)
+                  and agent.pending_reactions.match(
+                      conv, sender_uid="42", is_dm=is_dm, now=time.time()) is None)
+            await agent.aclose()
+
+
+async def test_a_follow_up_question_keeps_the_history_of_an_evicted_chat(tmp: Path) -> None:
+    agent = make_agent(tmp)
+    agent.react_elicit_delay_s = 0.0
+    _collect_dms(agent)
+    _hang_the_first_call(agent)[1].set()
+    await agent.handle_onebot(_dm("question one", "d0"))
+    agent._evict_conversation(PKEY)
+    check("the chat is not held", "42" not in agent.dm_history)
+    await agent._maybe_elicit(
+        "dm:42", {"reply": "answer 1", "ctx_lines": [], "mode": "called"},
+        "wait, what did you mean?", "42", True)
+    check("the question follows what was said before",
+          _said(agent.dm_history["42"]) == [
+              _user("question one"), _bot("answer 1"), _bot("wait, what did you mean?")],
+          repr(agent.dm_history["42"]))
+    await agent.aclose()
+
+
+async def test_a_reply_sent_in_part_counts_as_an_answer(tmp: Path) -> None:
+    """Only whole replies did, so the follow-up question came after one."""
+    agent = make_agent(tmp)
+
+    async def half(user_id, text):
+        return SendResult(success=False, partial=True, delivered="answer")
+    _hang_the_first_call(agent)[1].set()
+    agent._send_dm = half
+    await agent.handle_onebot(_dm("that is wrong", "d0"))
+    check("they have been answered", agent.pending_reactions.replied_since("dm:42", "42", 0))
+    entry = agent.pending_reactions.match("dm:42", sender_uid="42", is_dm=True, now=time.time())
+    check("a reaction is judged against what arrived",
+          entry is not None and entry["reply"] == "answer", repr(entry))
+    await agent.aclose()
 
 
 async def test_a_dm_that_cannot_be_read_gives_its_place_back(

@@ -318,7 +318,7 @@ NapCat이 `/v1/onebot`으로 직접 전송하는 방식은 사용이 중단될 �
 | **교정을 통한 학습** | | |
 | `REACT_LEARN_ENABLED` | `true` | 답장에 대한 반응을 읽습니다. |
 | `REACT_LEARN_ADMIN_ONLY` | `false` | 본인의 교정만 학습합니다. |
-| `REACT_ELICIT_ENABLED` | `true` | 답장에 부정적인 반응을 받으면 무엇이 잘못되었는지 한 번 묻습니다. |
+| `REACT_ELICIT_ENABLED` | `true` | 답장에 부정적인 반응을 받고 아직 다시 답하지 않았으면 무엇이 잘못되었는지 한 번 묻습니다. |
 | `REACT_ELICIT_DELAY_S`, `REACT_ELICIT_COOLDOWN_S` | `120`, `3600` | 묻기 전에 기다리는 시간과 질문 사이의 간격 |
 | `REACT_TTL_S`, `REACT_MAX_PENDING` | `900`, `4` | 답장이 반응을 기다리는 시간과 동시에 기다리는 답장의 수 |
 | `REACT_FIX_WINDOW_S` | `600` | 교정 후 다음 답장을 개선된 답장으로 보는 시간 |

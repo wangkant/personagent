@@ -318,7 +318,7 @@ Every setting, with its default. Names ending in `_S` are in seconds. The first 
 | **Learning from corrections** | | |
 | `REACT_LEARN_ENABLED` | `true` | Reads reactions to its replies |
 | `REACT_LEARN_ADMIN_ONLY` | `false` | Learns only from you |
-| `REACT_ELICIT_ENABLED` | `true` | Asks once what was wrong after a rejection |
+| `REACT_ELICIT_ENABLED` | `true` | Asks once what was wrong after a rejection that got no reply |
 | `REACT_ELICIT_DELAY_S`, `REACT_ELICIT_COOLDOWN_S` | `120`, `3600` | Wait before asking, and between two questions |
 | `REACT_TTL_S`, `REACT_MAX_PENDING` | `900`, `4` | How long a reply waits for a reaction, and how many replies wait at once |
 | `REACT_FIX_WINDOW_S` | `600` | How long after a correction the next reply counts as the improved one |

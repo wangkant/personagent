@@ -1158,7 +1158,7 @@ class Turns:
                 intent=_intent,
                 target_uid=self._reaction_recipient(group_id, mode, at_uid, user_id),
                 target_name=nickname, mids=send_result.message_ids,
-                ts=time.time(),
+                ts=time.time(), also_to=[uid for _nick, uid, _said in together],
             )
 
         if self.on_reply and committed:

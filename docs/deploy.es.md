@@ -318,7 +318,7 @@ Todos los ajustes, con su valor predeterminado. Los nombres terminados en `_S` s
 | **Aprendizaje de las correcciones** | | |
 | `REACT_LEARN_ENABLED` | `true` | Lee las reacciones a sus respuestas |
 | `REACT_LEARN_ADMIN_ONLY` | `false` | Aprende solo de usted |
-| `REACT_ELICIT_ENABLED` | `true` | Tras un rechazo, pregunta una vez qué estaba mal |
+| `REACT_ELICIT_ENABLED` | `true` | Tras un rechazo que quedó sin respuesta, pregunta una vez qué estaba mal |
 | `REACT_ELICIT_DELAY_S`, `REACT_ELICIT_COOLDOWN_S` | `120`, `3600` | Espera antes de preguntar y entre dos preguntas |
 | `REACT_TTL_S`, `REACT_MAX_PENDING` | `900`, `4` | Cuánto tiempo espera una respuesta a una reacción y cuántas respuestas esperan a la vez |
 | `REACT_FIX_WINDOW_S` | `600` | Cuánto tiempo después de una corrección la respuesta siguiente cuenta como la mejorada |

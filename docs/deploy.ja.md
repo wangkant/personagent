@@ -330,7 +330,7 @@ NapCat から `/v1/onebot` に直接送信する方法は非推奨で、1.x の�
 | **訂正からの学習** | | |
 | `REACT_LEARN_ENABLED` | `true` | 返信への反応を読み取ります |
 | `REACT_LEARN_ADMIN_ONLY` | `false` | あなたの訂正だけから学習します |
-| `REACT_ELICIT_ENABLED` | `true` | 返信が否定された後、何が違っていたかを 1 回尋ねます |
+| `REACT_ELICIT_ENABLED` | `true` | 返信が否定され、その後まだ返事をしていないときに、何が違っていたかを 1 回尋ねます |
 | `REACT_ELICIT_DELAY_S`、`REACT_ELICIT_COOLDOWN_S` | `120`、`3600` | 尋ねるまでの時間と、次に尋ねるまでの間隔 |
 | `REACT_TTL_S`、`REACT_MAX_PENDING` | `900`、`4` | 返信への反応を待つ時間と、同時に反応を待つ返信の数 |
 | `REACT_FIX_WINDOW_S` | `600` | 訂正の後、次の返信を改善された返信とみなす時間 |

@@ -932,6 +932,9 @@ def test_two_people_calling_within_one_debounce_are_answered_together(
     check("the decision log says Bo was answered together with Cy",
           len(together) == 1 and together[0]["sender"] == "Bo"
           and together[0]["spoke"] is False, repr(rows))
+    check("both count as answered, so neither is asked later what they meant",
+          all(agent.pending_reactions.replied_since(GROUP, uid, 0) for uid in ("8", "9"))
+          and not agent.pending_reactions.replied_since(GROUP, "7", 0))
     check("nothing is left for the next turn", not agent.__dict__.get(
         "_turn_callers") and GROUP not in agent._sticky_call, repr(agent._sticky_call))
 
