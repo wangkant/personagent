@@ -159,10 +159,12 @@ class Workspace(PageChat):
 
     def config(self) -> dict:
         # Parsed again only when the file changed: several polls a second ask.
+        # A file written just now may change again within one tick of its time.
         stamp = file_stamp(self.env)
         if self._config[0] != stamp:
             values = past_others(lambda: dotenv_values(self.env))
-            self._config = stamp, {k: str(v or "") for k, v in values.items()}
+            settled = time.time_ns() - stamp[1] > 1_000_000_000
+            self._config = stamp if settled else None, {k: str(v or "") for k, v in values.items()}
         return dict(self._config[1])
 
     def paused(self) -> bool:
