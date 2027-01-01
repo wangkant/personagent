@@ -284,7 +284,7 @@ def figures(monkeypatch, tmp_path_factory):
     return folder
 
 
-def test_the_catalog_names_each_character_its_figure_and_its_ink(workspace, figures):
+def test_the_catalog_names_each_character_its_figure(workspace, figures):
     (figures / "deepseek" / "rest.webp").unlink()
     # The figures are read as the page starts.
     client = TestClient(welcome.create_app(workspace.home, TOKEN, workspace=workspace), base_url="http://127.0.0.1")
@@ -293,7 +293,6 @@ def test_the_catalog_names_each_character_its_figure_and_its_ink(workspace, figu
     assert characters["claude"]["defaultNames"]["en"] == "Claude-chan"
     assert characters["claude"]["defaultNames"]["zh"] == "Claude娘"
     assert characters["claude"]["figure"] == {"peek": [5, 3], "rest": [4, 6]}
-    assert (characters["claude"]["ink"], characters["claude"]["weight"]) == ("#B93A12", 460)
     assert characters["deepseek"]["defaultNames"]["ja"] == "DeepSeekちゃん" and characters["deepseek"]["figure"] is None
     assert characters["gamer"]["defaultNames"] is None and characters["gamer"]["figure"] is None
 

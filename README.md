@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/assets/personagent-cover.webp" alt="personagent and its seven characters, standing side by side" width="100%">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/persona_agent/static/app.png" alt="" width="88">
 </p>
 
-<h3 align="center">An agent that behaves like a person, on every platform you use.</h3>
+<h1 align="center">personagent</h1>
+
+<p align="center">An agent that behaves like a person, on every platform you use.</p>
 
 <p align="center">
   <a href="https://pypi.org/project/personagent/"><img src="https://img.shields.io/pypi/v/personagent?style=flat-square&label=PyPI&labelColor=24292f&color=0969da&cacheSeconds=3600" alt="PyPI"></a>
@@ -20,40 +22,15 @@ It is free and runs on your own computer, with a language model you choose; some
 [**Install**](#install) | [Platforms](#platforms) | [What it costs](#what-it-costs) | [Guide](https://github.com/wangkant/personagent/blob/main/docs/guide.md) | [What is new](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/talk.en.webp" alt="A group chat about Friday's board games. Sam cannot come and gives no reason. Nova, the character, remembers the fourth driving test on Saturday morning, says to mind the mirrors and promises to keep a chair free." width="920">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.jpg" alt="The page of personagent: the chats of all platforms at the left, an open group chat in the middle with a line that says why the character did not reply, and at the right a summary of the chat and what the character remembers from it" width="920">
 </p>
 
-## It knows when to speak
+## Features
 
-In a group it answers when it is addressed and joins in when it has something to say. Otherwise it stays quiet, and personagent shows you the reason, which nobody else sees.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/quiet.en.webp" alt="Two moments of a group chat. Somebody asks for the spare key and gets an answer: the character says nothing, and a line reads: No reply: nothing to add. Then the group votes on pineapple on pizza, and the character votes yes." width="920">
-</p>
-
-## It remembers people
-
-What they told it, how long it has known them and what is still to come. You can read, correct and remove what it remembers.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/memory.en.webp" alt="What the character remembers of Lena, each note with its date, among them an allergy to peanuts. In the chat it advises Lena against the satay because of it." width="920">
-</p>
-
-## Seven characters, or your own
-
-Choose a ready character, describe one in a sentence, or import a character card. Asked sincerely whether it is an AI, every character says yes.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/cast.en.webp" alt="The seven ready characters, each with a short example of how it talks: DeepSeek-chan, Claude-chan, GPT-chan, the warm listener, the bookworm, the gamer and the dry-witted friend" width="920">
-</p>
-
-## One page for everything
-
-The chats of all your apps, the people, the character and the settings are on one page on your computer. The character is the same in every app and answers only the chats you approve.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/welcome.jpg" alt="The page of personagent: the chats of all platforms at the left, an open group chat in the middle with a line that says why the character did not reply, and the character at the right" width="920">
-</p>
+- **It knows when to speak.** In a group it answers when it is addressed and joins in when it has something to say. Otherwise it stays quiet, and personagent shows you the reason, which nobody else sees.
+- **It remembers people.** What they told it, how long it has known them and what is still to come. You can read, correct and remove what it remembers.
+- **Seven characters, or your own.** Choose a ready character, describe one in a sentence, or import a character card. Asked sincerely whether it is an AI, every character says yes.
+- **One page for everything.** The chats of all your apps, the people, the character and the settings are on one page on your computer. The character is the same in every app and answers only the chats you approve.
 
 ## Install
 

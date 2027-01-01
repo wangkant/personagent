@@ -1,4 +1,4 @@
-// The characters to choose from: how each is called and described, its figure, and an example of how it talks.
+// The characters to choose from: how each is called and described, its picture, and an example of how it talks.
 import { initial, roam } from "../controls.js";
 import { h } from "../dom.js";
 import { character, portrait } from "../figure.js";
@@ -28,7 +28,7 @@ export const roster = ({ label, current, onpick, picture, autofocus = false }) =
   h("div.cast", { role: "radiogroup", "aria-label": label, onkeydown: roam("button", true) }, cast().map((id) => {
     const on = id === current;
     return h("button.option", { key: id, type: "button", role: "radio", "aria-checked": on, tabindex: on ? "0" : "-1", autofocus: autofocus && on, onclick: () => onpick(id) },
-      h("span.figure", portrait(id) || (id === OWN && picture) || h("span.blank", id === OWN ? icon("plus") : initial(title(id)))), h("b", title(id)));
+      h("span.face.large", portrait(id) || (id === OWN && picture) || (id === OWN ? icon("plus") : initial(title(id)))), h("b", title(id)));
   }));
 
 // Bubbles as in a chat.

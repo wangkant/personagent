@@ -5,7 +5,7 @@ import { $, h } from "./dom.js";
 import { day, has, hours, moment, sentences, t, time } from "./i18n.js";
 import { icon } from "./icons.js";
 import { entrySeen } from "./router.js";
-import { app, drawNow, redraw } from "./store.js";
+import { app, characterName, drawNow, redraw } from "./store.js";
 import { onlyEmoji, words } from "./words.js";
 
 /* ---- Reading ---- */
@@ -232,6 +232,7 @@ export function thread({ log, rows = log.rows, group = false, partner = false, t
     const who = item.who === "self" ? "self" : item.who === "you" || partner ? "mine" : "other";
     return h("div.turn", { key: item.key, class: who },
       group && who === "other" && h("a.by", { key: "by", href: person(item.who), tabindex: "-1" }, item.name),
+      group && who === "self" && h("span.by", { key: "by" }, characterName()),
       item.rows.map((row) => bubble(row, extra, actions)));
   };
   return h("div.thread", { key: log.id, ref: follow, after: (root) => { rove(root); log.markSeen(); }, onkeydown: walk, role: "log", "aria-label": t("chats.messages"), "aria-live": "off" },

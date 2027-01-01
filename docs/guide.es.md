@@ -80,7 +80,7 @@ personagent es una sola página, en su propia ventana o en el navegador. Tiene c
 | **Apps** | Conexión de las plataformas |
 | **Ajustes** | Modelo, respuestas, acceso, general y datos |
 
-![La vista Chats: la lista de chats con una solicitud en la parte superior, un grupo abierto con una línea que indica por qué el personaje no respondió y, a la derecha, el personaje](pictures/page-chats.es.webp)
+![La vista Chats: la lista de chats con una solicitud en la parte superior, un grupo abierto con una línea que indica por qué el personaje no respondió y, a la derecha, un resumen y lo que el personaje recuerda del chat](pictures/page-chats.es.webp)
 
 ## El personaje
 

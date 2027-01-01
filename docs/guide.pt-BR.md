@@ -80,7 +80,7 @@ O personagent funciona em uma única página, em uma janela própria ou no naveg
 | **Apps** | Conexão dos apps de mensagens |
 | **Configurações** | Modelo, respostas, acesso, opções gerais e dados |
 
-![A área Conversas: a lista de conversas com uma solicitação no topo, um grupo aberto com uma linha que diz por que o personagem não respondeu e o personagem à direita](pictures/page-chats.pt-BR.webp)
+![A área Conversas: a lista de conversas com uma solicitação no topo, um grupo aberto com uma linha que diz por que o personagem não respondeu e, à direita, um resumo e o que o personagem lembra](pictures/page-chats.pt-BR.webp)
 
 ## O personagem
 

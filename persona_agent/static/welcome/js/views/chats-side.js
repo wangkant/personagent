@@ -49,5 +49,6 @@ function person(id, uid, about) {
     more && link(t("common.show_all"), address("people", uid || "you")));
 }
 
+// null until it was read.
 export const side = (id, about) => about
-  ? [story(id, about), about.kind === "group" ? group(id, about) : person(id, about.person, about)].flat(2).filter(Boolean) : [];
+  ? [story(id, about), about.kind === "group" ? group(id, about) : person(id, about.person, about)].flat(2).filter(Boolean) : null;

@@ -3,7 +3,6 @@
 import { get, post } from "../api.js";
 import { busy, button, roam, run, tell } from "../controls.js";
 import { $, h } from "../dom.js";
-import { portrait } from "../figure.js";
 import { language, LANGUAGES, moment, t, useLanguage, why } from "../i18n.js";
 import { icon } from "../icons.js";
 import { loadChats, loadState } from "../live.js";
@@ -204,12 +203,9 @@ export const setup = {
   poll: async () => under() || chosen.signing || busy("restore") || elsewhere(),
   draw() {
     const now = stage();
-    const figure = !STEPS.slice(0, 2).includes(now) && portrait(chosen.character);
     return {
-      key: now, steps: steps(), colourOf: chosen.character, foot: h("div.next", message(), feet[now](connection.signingIn())),
-      full: h("div.step", { key: now, class: figure && "with-guest", ref: focusStep },
-        h("div", h("h1", titles[now] ? titles[now]() : t(`setup.${now}_title`)), bodies[now]()),
-        figure && h("div.guest", { "aria-hidden": "true" }, figure)),
+      key: now, steps: steps(), foot: h("div.next", message(), feet[now](connection.signingIn())),
+      full: h("div.step", { key: now, ref: focusStep }, h("h1", titles[now] ? titles[now]() : t(`setup.${now}_title`)), bodies[now]()),
     };
   },
 };
