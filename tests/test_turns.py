@@ -791,6 +791,39 @@ async def test_the_quote_index_keeps_200_characters(tmp: Path) -> None:
           repr(len(agent._msg_index.get("long1", ""))))
 
 
+def test_a_follow_up_question_lets_a_held_complaint_be_answered_first(tmp: Path) -> None:
+    """Asked as soon as the turn in flight ended, it went out just before the
+    answer to the complaint that had waited behind that turn."""
+    agent = make_agent(tmp, message_debounce_sec=2.0)
+    agent.react_elicit_delay_s = 0.0
+
+    async def main():
+        sent = _collect_sends(agent)
+        _prompting_think(agent)
+
+        async def not_judged(*_args, **_kw):
+            pass
+        agent._process_reaction = not_judged
+        gate = agent._begin_turn(GROUP)
+        pending = agent.pending_reactions
+        pending.record(GROUP, reply="chips", ctx_lines=[], mode="called",
+                       target_uid="7", ts=time.time())
+        complaint = asyncio.create_task(agent.handle_onebot(
+            _group("not what I meant", "h1", at_bot=True)))
+        await asyncio.sleep(0.1)
+        ask = asyncio.create_task(agent._maybe_elicit(
+            GROUP, {"reply": "chips", "ctx_lines": [], "mode": "called",
+                    "match_seq": pending.now()}, "what did you mean then", "7", False))
+        await asyncio.sleep(0.1)
+        agent._end_turn(GROUP, gate)
+        await asyncio.gather(complaint, ask)
+        return sent
+
+    sent = on_a_virtual_clock(main())
+    check("only the answer goes out", len(sent) == 1
+          and sent[0][1] != "what did you mean then", repr(sent))
+
+
 # ---- the follow-up window ------------------------------------------------------
 
 def _followup_scene(tmp: Path, monkeypatch, followup_answers: list):
@@ -935,8 +968,8 @@ def test_two_people_calling_within_one_debounce_are_answered_together(
           len(together) == 1 and together[0]["sender"] == "Bo"
           and together[0]["spoke"] is False, repr(rows))
     check("both count as answered, so neither is asked later what they meant",
-          all(agent.pending_reactions.replied_since(GROUP, uid, 0) for uid in ("8", "9"))
-          and not agent.pending_reactions.replied_since(GROUP, "7", 0))
+          all(agent.pending_reactions.answered_since(GROUP, uid, 0) for uid in ("8", "9"))
+          and not agent.pending_reactions.answered_since(GROUP, "7", 0))
     check("nothing is left for the next turn", not agent.__dict__.get(
         "_turn_callers") and GROUP not in agent._sticky_call, repr(agent._sticky_call))
 

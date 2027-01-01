@@ -605,4 +605,5 @@ class QQ(Platform):
     async def close(self) -> None:
         for timer, _, _ in self.held.values():
             timer.cancel()
+        self.held.clear()
         await self.client.aclose()

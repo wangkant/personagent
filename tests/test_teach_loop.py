@@ -679,6 +679,40 @@ def test_only_a_reply_begun_after_the_complaint_answers_it() -> None:
     check("n: it answers nobody else", not pending.answered_since(CONV, "7", seq))
 
 
+def test_a_retry_is_a_later_reply_to_the_complainant(tmp_path: Path) -> None:
+    """Whether the complaint was judged before or after the reply was sent."""
+    def scene(name: str, judged_first: bool, *, to: str, under_way: bool):
+        pending = reactions.PendingReplies(state_file=tmp_path / f"{name}-{judged_first}.json")
+
+        def reply(text, began, **who):
+            pending.record(CONV, reply=text, ctx_lines=[], mode="called", ts=3.0, began=began, **who)
+        reply("bad", pending.now(), target_uid="42")
+        before = pending.now()
+        entry = pending.match(CONV, sender_uid="42", at_bot=True, now=2.0)
+
+        def judge():
+            pending.note_rejection(CONV, entry, 2.0, complainant_uid="42")
+        if judged_first:
+            judge()
+        reply("between", before if under_way else pending.now(), target_uid=to, also_to=["42"])
+        if not judged_first:
+            judge()
+        check(f"o: {name}, judged first {judged_first}: not the retry",
+              "fixes" not in pending._by_conv[CONV][-1])
+        pending.flush()
+        again = reactions.PendingReplies(state_file=pending.state_file)
+        for one in (again, pending):
+            one.record(CONV, reply="good", ctx_lines=[], mode="called", ts=4.0,
+                       target_uid="42", began=one.now())
+            fixes = one._by_conv[CONV][-1].get("fixes") or {}
+            check(f"o: {name}, judged first {judged_first}: the next one is",
+                  fixes.get("reply") == "bad", repr(fixes))
+    for judged_first in (True, False):
+        scene("for another", judged_first, to="8", under_way=False)
+        scene("a follow-up", judged_first, to="", under_way=True)
+        scene("already being written", judged_first, to="42", under_way=True)
+
+
 async def test_a_bystanders_complaint_does_not_revoke_what_was_taught(tmp: Path) -> None:
     a = make_agent(tmp)
     await complain(a, REJECTION)
