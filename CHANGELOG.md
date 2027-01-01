@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The page has one plain look for every character.** It no longer takes on a colour of the character's own: surfaces are grey, and a single blue marks what can be pressed, what is selected and what is new. The large figure of the character beside the chats is gone; its portrait and name remain. Navigation labels no longer break inside a word in the longer languages.
 - **The README is shorter,** in all ten languages.
 
+### Fixed
+
+- **`length: medium` and `length: long` in a `[style]` block work.** The page the model reads still asked for about ten words a line and very short replies. Without the setting, nothing changes. ([#7](https://github.com/wangkant/personagent/issues/7))
+
 ## [1.7.0] — 2026-12-24
 
 personagent now does one thing: a character that talks like a person in the chats you use. The page is new, the character remembers people and stands by what it has said, and what served other purposes is gone.
