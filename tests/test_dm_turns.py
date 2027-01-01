@@ -334,7 +334,7 @@ async def test_a_reply_sent_in_part_counts_as_an_answer(tmp: Path) -> None:
     _hang_the_first_call(agent)[1].set()
     agent._send_dm = half
     await agent.handle_onebot(_dm("that is wrong", "d0"))
-    check("they have been answered", agent.pending_reactions.replied_since("dm:42", "42", 0))
+    check("they have been answered", agent.pending_reactions.answered_since("dm:42", "42", 0))
     entry = agent.pending_reactions.match("dm:42", sender_uid="42", is_dm=True, now=time.time())
     check("a reaction is judged against what arrived",
           entry is not None and entry["reply"] == "answer", repr(entry))

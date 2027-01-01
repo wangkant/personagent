@@ -648,6 +648,9 @@ def test_qq_counts_a_held_group_message_as_taken_in(monkeypatch):
         assert bot.taking_in and not seen         # a stop waits for it
         await asyncio.sleep(0.1)
         assert not bot.taking_in and len(seen) == 1
+        await bot._dispatch("GROUP_MESSAGE_CREATE", dict(plain, id="m10"), on_event, lambda: None)
+        await bot.close()
+        assert not bot.taking_in                  # nor does it once closed
     run(scenario())
 
 

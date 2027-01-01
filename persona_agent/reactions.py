@@ -135,10 +135,12 @@ class PendingReplies:
         # Order of record() calls. A counter, not the clock: a coarse clock
         # gives a reply and the match of its complaint the same timestamp.
         self._seq = 0
-        # conv -> {target uid: (seq of the bot's last reply to them, seq when
-        # it began to be written)}. Outlives the queue: a retry someone
-        # already reacted to is gone from it.
-        self._last_reply_to: dict[str, dict[str, tuple[int, int]]] = {}
+        # conv -> {uid: where the count stood when the bot's last reply to them
+        # was begun}. Outlives the queue: a retry someone already reacted to
+        # is gone from it.
+        self._last_reply_to: dict[str, dict[str, int]] = {}
+        # The same, with those a reply answered though it was for another.
+        self._last_answer_to: dict[str, dict[str, int]] = {}
         self._load()
 
     def _touch(self, conv_id: str) -> None:
@@ -156,6 +158,8 @@ class PendingReplies:
         for key, rows, slots in state or ():
             for row in rows:
                 self._seq = max(self._seq, row.get("seq", 0))
+            for bad in slots.values():
+                self._seq = max(self._seq, bad.get("match_seq") or 0)
             if rows:
                 self._by_conv[key] = deque(rows[-self.max_per_conv:],
                                            maxlen=self.max_per_conv)
@@ -185,6 +189,7 @@ class PendingReplies:
             armed_ok = all(
                 isinstance(bad["reply"], str)
                 and isinstance(bad.get("rejected_ts", 0.0), (int, float))
+                and isinstance(bad.get("match_seq") or 0, int)
                 for bad in armed)
             if not (rows_ok and armed_ok):
                 raise ValueError("malformed pending reactions state")
@@ -217,42 +222,39 @@ class PendingReplies:
 
     def conversations(self) -> set[str]:
         """Every conversation with a reply still awaiting a reaction."""
-        return set(self._by_conv) | set(self._awaiting_fix) | set(self._last_reply_to)
+        return set(self._by_conv) | set(self._awaiting_fix) | set(self._last_answer_to)
 
     def drop_conversation(self, conv_id: str, *, persist: bool = True) -> None:
         self._by_conv.pop(conv_id, None)
         self._awaiting_fix.pop(conv_id, None)
         self._conversation_order.pop(conv_id, None)
         self._last_reply_to.pop(conv_id, None)
+        self._last_answer_to.pop(conv_id, None)
         if persist:
             self._save()
 
-    def _note_reply_to(self, conv_id: str, target_uid: str, seq: int, began: int) -> None:
-        if not target_uid:
+    def _note_last(self, last: dict[str, dict[str, int]], conv_id: str,
+                   uid: str, began: int) -> None:
+        if not uid:
             return
-        seen = self._last_reply_to.pop(conv_id, None) or {}
-        seen.pop(target_uid, None)
-        seen[target_uid] = seq, began
+        seen = last.pop(conv_id, None) or {}
+        seen.pop(uid, None)
+        seen[uid] = began
         while len(seen) > 64:
             seen.pop(next(iter(seen)))
-        self._last_reply_to[conv_id] = seen
-        while len(self._last_reply_to) > self.max_conversations:
-            self._last_reply_to.pop(next(iter(self._last_reply_to)))
-
-    def replied_since(self, conv_id: str, uid: str, seq: int | None) -> bool:
-        """Has `uid` been sent a reply after the one numbered `seq`."""
-        return (isinstance(seq, int)
-                and self._last_reply_to.get(conv_id, {}).get(str(uid), (0, 0))[0] > seq)
+        last[conv_id] = seen
+        while len(last) > self.max_conversations:
+            last.pop(next(iter(last)))
 
     def now(self) -> int:
         """Where the count stands: for `record` to know when a reply was begun."""
         return self._seq
 
     def answered_since(self, conv_id: str, uid: str, seq: int | None) -> bool:
-        """Has `uid` been sent a reply that was begun after the match numbered
+        """Has `uid` been answered by a reply begun after the match numbered
         `seq`: one already being written then did not know of it."""
         return (isinstance(seq, int)
-                and self._last_reply_to.get(conv_id, {}).get(str(uid), (0, -1))[1] >= seq)
+                and self._last_answer_to.get(conv_id, {}).get(str(uid), -1) >= seq)
 
     @staticmethod
     def _fix_of(bad: dict) -> dict:
@@ -287,6 +289,7 @@ class PendingReplies:
         reply = (reply or "").strip()
         if not reply or reply.upper() == "PASS":
             return
+        began = self._seq if began is None else began
         entry = {
             "reply": reply,
             "ctx_lines": list(ctx_lines or [])[-4:],
@@ -298,24 +301,28 @@ class PendingReplies:
             "elicited_uid": str(elicited_uid or ""),
             "ts": ts,
             "seq": self._seq + 1,
+            "began": began,
             # The rejection an elicitation chases, so the answer is its child.
             "parent_evidence_id": str(parent_evidence_id or ""),
         }
-        # Only a reply to the complainant is their retry.
+        # Only a reply to the complainant, begun after they complained, is
+        # their retry.
         slots = self._awaiting_fix.get(conv_id)
         if slots:
             for who, bad in list(slots.items()):
                 if ts - bad.get("rejected_ts", 0.0) > self.fix_window_sec:
                     del slots[who]
-            if not entry["elicited_uid"] and entry["target_uid"] in slots:
+            if (not entry["elicited_uid"] and entry["target_uid"] in slots
+                    and began >= (slots[entry["target_uid"]].get("match_seq") or 0)):
                 entry["fixes"] = self._fix_of(slots.pop(entry["target_uid"]))
             if not slots:
                 self._awaiting_fix.pop(conv_id, None)
         self._seq = entry["seq"]
         # A re-registered rejected reply was not sent again: not a retry.
         if not entry["elicited_uid"]:
+            self._note_last(self._last_reply_to, conv_id, entry["target_uid"], began)
             for uid in dict.fromkeys((*map(str, also_to), entry["target_uid"])):
-                self._note_reply_to(conv_id, uid, self._seq, self._seq if began is None else began)
+                self._note_last(self._last_answer_to, conv_id, uid, began)
         self._touch(conv_id)
         self._by_conv.setdefault(
             conv_id, deque(maxlen=self.max_per_conv)).append(entry)
@@ -326,7 +333,7 @@ class PendingReplies:
                        complainant_uid: str = "", lesson: str = "") -> None:
         """Arm `complainant_uid`'s complaint: the next reply to them is the
         candidate fix. Adjudication runs beside the turn, so a reply already
-        queued after ``match_seq`` is linked now instead."""
+        begun and queued after ``match_seq`` is linked now instead."""
         complainant = complainant_uid
         if not complainant:
             return
@@ -341,8 +348,9 @@ class PendingReplies:
                 queued for queued in self._by_conv.get(conv_id) or ()
                 if queued.get("target_uid") == complainant
                 and not queued.get("elicited_uid") and "fixes" not in queued
-                and int(queued.get("seq") or 0) > after), None)
-            replied = self.replied_since(conv_id, complainant, after)
+                and int(queued.get("seq") or 0) > after
+                and int(queued.get("began", after)) >= after), None)
+            replied = self._last_reply_to.get(conv_id, {}).get(complainant, -1) >= after
             if retry is not None or replied:
                 if not slots:
                     self._awaiting_fix.pop(conv_id, None)

@@ -639,6 +639,9 @@ class Learning:
             # on record where the next turn reads it.
             while (line := self._pending_outbound.get(route_key)) is not None:
                 await line.wait()
+                # Their complaint may have been held behind it; its own turn
+                # begins once the debounce is over.
+                await asyncio.sleep(self.message_debounce_sec and self.message_debounce_sec + 0.5)
             # Any forget: the question may be about what it took.
             if self._memory_gen(route_key) != gen:
                 return
