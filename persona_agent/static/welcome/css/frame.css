@@ -137,7 +137,7 @@ body { --rail: 92px; }
   .framed.aside #side { padding-top: 44px; }
   #tabs { z-index: 5; inset: auto 0 0; width: auto; height: calc(56px + env(safe-area-inset-bottom)); padding: 0 0 env(safe-area-inset-bottom); flex-direction: row; gap: 0; background: #fff; border: 0; border-top: 1px solid var(--rule); }
   #tabs::before { display: none; }
-  #tabs .place { flex: 1 1 0; gap: 2px; min-width: 0; min-height: 56px; padding: 0 2px; border-radius: 0; font-size: 11px; }
+  #tabs .place { flex: 1 1 0; gap: 2px; min-width: min-content; min-height: 56px; padding: 0 2px; border-radius: 0; font-size: 11px; }
   #tabs .place > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #tabs .place:last-child { margin: 0; }
   #tabs .place:is(:hover, [aria-current]) { background: none; }

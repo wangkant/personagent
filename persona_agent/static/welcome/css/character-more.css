@@ -1,8 +1,8 @@
 /* Character, More: two sections, each a heading with what can be done at its right. */
 .files { flex: 1 0 auto; max-width: 42em; padding: 4px 0 32px; }
 .files > section + section { margin-top: 26px; }
-.files header { display: flex; align-items: center; gap: 2px; min-height: 40px; margin-right: -10px; }
-.files h2 { flex: 1; min-width: 0; }
+.files header { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 40px; margin-right: -10px; }
+.files h2 { flex: 1 0 auto; max-width: 100%; }
 .files .search { margin: 4px 0 8px; }
 .dropping #body { background: var(--wash); }
 
