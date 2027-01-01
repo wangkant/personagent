@@ -597,6 +597,11 @@ class QQ(Platform):
             sent += 1
         return sent
 
+    @property
+    def taking_in(self) -> bool:
+        """A plain group message waiting for its @ copy has arrived as well."""
+        return bool(self.held) or super().taking_in
+
     async def close(self) -> None:
         for timer, _, _ in self.held.values():
             timer.cancel()
