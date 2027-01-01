@@ -41,7 +41,7 @@
 "is set, but EMBEDDING_MODEL is blank, so retrieval ranks without embeddings and this has no effect": "задан, но EMBEDDING_MODEL пуст, поэтому поиск в памяти работает без эмбеддингов и настройка не действует",
 "is on while ADMIN_IDS is empty, so no reaction on a chat platform teaches the character; only corrections in the page's own chat do. Add your accounts to ADMIN_IDS": "включён, но ADMIN_IDS пуст, поэтому реакции в мессенджерах ничему не учат персонажа; учитываются только исправления в чате на странице. Добавьте свои аккаунты в ADMIN_IDS",
 "Stopped what an earlier personagent left running: {0}.": "Остановлены процессы, оставшиеся от прежнего запуска personagent: {0}.",
-"Finishing the replies under way. Press Ctrl+C again to stop without them.": "Завершается отправка начатых ответов. Нажмите Ctrl+C ещё раз, чтобы остановить без них.",
+"Finishing the replies under way. Press Ctrl+C again to stop without them.": "Завершается отправка начатых ответов. Нажмите Ctrl+C ещё раз, чтобы остановить, не отправляя их.",
 "personagent is running ({0}). Press Ctrl+C to stop.": "personagent работает ({0}). Нажмите Ctrl+C, чтобы остановить.",
 "{0} stopped; see runtime/desktop/{1}.log.": "{0} остановился; см. runtime/desktop/{1}.log.",
 "Start personagent and its connected platforms together": "Запускает personagent вместе с подключёнными мессенджерами",

@@ -251,7 +251,7 @@
 "start over: clear this chat and what the trial learned": "recomeçar: apagar esta conversa e o que o teste aprendeu",
 "leave": "sair",
 "No model key yet. Run {init} to choose a model and key.": "Ainda não há chave do modelo. Execute {init} para escolher o modelo e a chave.",
-"Another `personagent chat` is open with this folder, and two would overwrite what the other learns. Close that one first, or give this one its own folder with --home DIR.": "Outro `personagent chat` está aberto com esta pasta, e dois ao mesmo tempo sobrescreveriam o que o outro aprende. Feche-o primeiro ou atribua a este uma pasta própria com --home DIR.",
+"Another `personagent chat` is open with this folder, and two would overwrite what the other learns. Close that one first, or give this one its own folder with --home DIR.": "Outro `personagent chat` está aberto com esta pasta, e cada um sobrescreveria o que o outro aprende. Feche-o primeiro ou atribua a este uma pasta própria com --home DIR.",
 "Goodbye.": "Até logo.",
 "(started over: this chat and what the trial learned have been cleared)": "(recomeçou: esta conversa e o que o teste aprendeu foram apagados)",
 "(no reply from {name} is waiting to be quoted)": "(não há resposta de {name} para citar)",
