@@ -644,7 +644,7 @@ class Learning:
                 return
             # Answered since they complained: to ask now would go back to what
             # the conversation has left behind.
-            if self.pending_reactions.replied_since(
+            if self.pending_reactions.answered_since(
                     conv_id, reactor_uid, entry.get("match_seq")):
                 return
             now_mono = time.time()
@@ -666,12 +666,13 @@ class Learning:
                         result = await self._send_background(
                             route_key, lambda: self._send_dm(uid, ask),
                             reason="follow_up")
-                    if result.success and not self._forgotten(route_key, gen, uid):
+                    said = ask if result.success else result.delivered
+                    if said and not self._forgotten(route_key, gen, uid):
                         # An eviction while the question waited let go of the history.
                         self._wake(route_key)
                         self._commit_dm_history(uid, route_key, [
                             *self.dm_history.get(uid, []),
-                            {"role": "assistant", "content": ask,
+                            {"role": "assistant", "content": said,
                              "t": time.time(), "seq": self._next_seq(route_key)}])
                 else:
                     async with self.send_locks[conv_id]:
@@ -679,11 +680,11 @@ class Learning:
                             conv_id,
                             lambda: self._send_group(conv_id, ask, reactor_uid),
                             reason="follow_up")
-                    if result.success and not self._forgotten(route_key, gen, reactor_uid):
-                        self._append_buffer(conv_id, self.persona_name, ask)
-                if not result.success:
-                    logger.warning("[Agent] elicitation delivery failed "
-                                   "(conv=%s, partial=%s)", conv_id, result.partial)
+                    said = ask if result.success else result.delivered
+                    if said and not self._forgotten(route_key, gen, reactor_uid):
+                        self._append_buffer(conv_id, self.persona_name, said)
+                if not said:
+                    logger.warning("[Agent] elicitation delivery failed (conv=%s)", conv_id)
                     if self._last_elicit_at[conv_id] == now_mono:
                         self._last_elicit_at[conv_id] = spent_before
                     return

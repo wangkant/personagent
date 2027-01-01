@@ -822,11 +822,13 @@ async def test_a_bystanders_lol_does_not_close_the_window(tmp: Path, monkeypatch
     check("...and is recorded as below the trigger count",
           _last_reason() == "below the trigger count",
           repr(decision_log.LOG.recent(GROUP)))
+    asked = agent.pending_reactions.now()
     await agent.handle_onebot(_group("wait what snacks are you bringing?", "f3",
                                      user="1", name="Alex"))
     check("the next real line still gets a follow-up turn",
           calls[-1] == ("followup", "wait what snacks are you bringing?")
           and sent[-1] == (GROUP, "chips, obviously"), repr((calls, sent)))
+    check("Alex counts as answered", agent.pending_reactions.answered_since(GROUP, "1", asked))
 
 
 async def test_a_followup_pass_closes_the_window_only_for_that_sender(

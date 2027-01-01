@@ -1025,6 +1025,7 @@ class Turns:
             # arrives from here on is held behind it.
             gate = self._begin_turn(group_id)
             gen = self._memory_gen(group_id)
+            began = self.pending_reactions.now()
 
         asked = mode in ("called", access.ADMIN_MODE)
         log_ctx = f"mode={mode}, group={group_id}"
@@ -1158,7 +1159,10 @@ class Turns:
                 intent=_intent,
                 target_uid=self._reaction_recipient(group_id, mode, at_uid, user_id),
                 target_name=nickname, mids=send_result.message_ids,
-                ts=time.time(), also_to=[uid for _nick, uid, _said in together],
+                ts=time.time(), began=began,
+                # Whoever it @'s, it answers those whose lines it was written for.
+                also_to=[*([user_id] if asked or mode == "followup" else ()),
+                         *(uid for _nick, uid, _said in together)],
             )
 
         if self.on_reply and committed:

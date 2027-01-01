@@ -632,6 +632,25 @@ def test_qq_lets_the_at_copy_of_a_group_message_through_as_addressed(monkeypatch
     assert [(e["message_id"], e["addressed"]) for e in seen] == [("m9", True), ("m10", False)]
 
 
+def test_qq_counts_a_held_group_message_as_taken_in(monkeypatch):
+    monkeypatch.setattr(qq, "AT_GRACE_S", 0.05)
+    bot = qq.QQ({"appid": "1", "secret": "good"}, client=mock(qq_rest([])))
+    plain = {"id": "m9", "group_openid": "G", "content": "nova 在吗", "timestamp": "2026-10-14T10:00:00+08:00",
+             "author": {"member_openid": "U"}}
+    seen = []
+
+    async def on_event(event, target):
+        seen.append(event)
+
+    async def scenario():
+        assert not bot.taking_in
+        await bot._dispatch("GROUP_MESSAGE_CREATE", plain, on_event, lambda: None)
+        assert bot.taking_in and not seen         # a stop waits for it
+        await asyncio.sleep(0.1)
+        assert not bot.taking_in and len(seen) == 1
+    run(scenario())
+
+
 def test_telegram_and_wechat_report_connected_again_after_a_drop(tmp_path, monkeypatch):
     async def instant(seconds):
         await asyncio.sleep(0)

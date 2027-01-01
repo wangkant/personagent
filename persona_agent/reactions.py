@@ -135,9 +135,10 @@ class PendingReplies:
         # Order of record() calls. A counter, not the clock: a coarse clock
         # gives a reply and the match of its complaint the same timestamp.
         self._seq = 0
-        # conv -> {target uid: seq of the bot's last reply to them}. Outlives
-        # the queue: a retry someone already reacted to is gone from it.
-        self._last_reply_to: dict[str, dict[str, int]] = {}
+        # conv -> {target uid: (seq of the bot's last reply to them, seq when
+        # it began to be written)}. Outlives the queue: a retry someone
+        # already reacted to is gone from it.
+        self._last_reply_to: dict[str, dict[str, tuple[int, int]]] = {}
         self._load()
 
     def _touch(self, conv_id: str) -> None:
@@ -226,12 +227,12 @@ class PendingReplies:
         if persist:
             self._save()
 
-    def _note_reply_to(self, conv_id: str, target_uid: str, seq: int) -> None:
+    def _note_reply_to(self, conv_id: str, target_uid: str, seq: int, began: int) -> None:
         if not target_uid:
             return
         seen = self._last_reply_to.pop(conv_id, None) or {}
         seen.pop(target_uid, None)
-        seen[target_uid] = seq
+        seen[target_uid] = seq, began
         while len(seen) > 64:
             seen.pop(next(iter(seen)))
         self._last_reply_to[conv_id] = seen
@@ -241,7 +242,17 @@ class PendingReplies:
     def replied_since(self, conv_id: str, uid: str, seq: int | None) -> bool:
         """Has `uid` been sent a reply after the one numbered `seq`."""
         return (isinstance(seq, int)
-                and self._last_reply_to.get(conv_id, {}).get(str(uid), 0) > seq)
+                and self._last_reply_to.get(conv_id, {}).get(str(uid), (0, 0))[0] > seq)
+
+    def now(self) -> int:
+        """Where the count stands: for `record` to know when a reply was begun."""
+        return self._seq
+
+    def answered_since(self, conv_id: str, uid: str, seq: int | None) -> bool:
+        """Has `uid` been sent a reply that was begun after the match numbered
+        `seq`: one already being written then did not know of it."""
+        return (isinstance(seq, int)
+                and self._last_reply_to.get(conv_id, {}).get(str(uid), (0, -1))[1] >= seq)
 
     @staticmethod
     def _fix_of(bad: dict) -> dict:
@@ -270,9 +281,9 @@ class PendingReplies:
                target_name: str = "", mids: list[str] | None = None,
                elicited_uid: str = "", ts: float = 0.0,
                parent_evidence_id: str = "",
-               also_to: Iterable[str] = ()) -> None:
-        """Keep a sent reply until its reaction. `also_to`: the others it
-        answered beside `target_uid`, when several called at once."""
+               also_to: Iterable[str] = (), began: int | None = None) -> None:
+        """Keep a sent reply until its reaction. `also_to`: whom it answered
+        beside `target_uid`; `began`: `now()` when it began to be written."""
         reply = (reply or "").strip()
         if not reply or reply.upper() == "PASS":
             return
@@ -304,7 +315,7 @@ class PendingReplies:
         # A re-registered rejected reply was not sent again: not a retry.
         if not entry["elicited_uid"]:
             for uid in dict.fromkeys((*map(str, also_to), entry["target_uid"])):
-                self._note_reply_to(conv_id, uid, self._seq)
+                self._note_reply_to(conv_id, uid, self._seq, self._seq if began is None else began)
         self._touch(conv_id)
         self._by_conv.setdefault(
             conv_id, deque(maxlen=self.max_per_conv)).append(entry)
@@ -374,6 +385,7 @@ class PendingReplies:
         del q[i]
         entry["matched_by"] = how
         entry["matched_at"] = now
+        self._seq += 1
         entry["match_seq"] = self._seq
         self._drop_empty_pending(conv_id)
         self._save()
@@ -415,6 +427,7 @@ class PendingReplies:
             if sender and sender not in latest.get("reacted_by", ()):
                 latest["reacted_by"] = [*latest.get("reacted_by", ()), sender][-16:]
                 seen = {k: v for k, v in latest.items() if k != "reacted_by"}
+                self._seq += 1
                 seen.update(matched_by="at", matched_at=now, match_seq=self._seq)
                 self._save()
                 return seen

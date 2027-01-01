@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrading
 
 - **A service installed with an earlier version** still ends after 45 seconds. Run `personagent service install` again to give it the time a stop may now take.
-- **A container started with `docker run`** is ended by Docker after 10 seconds. Create it again with `--stop-timeout 60`, as [docs/deploy.md](docs/deploy.md) now shows, and remove it with `docker stop` and `docker rm` rather than `docker rm -f`. Compose needs no change.
+- **A container started with `docker run`** is ended by Docker after 10 seconds. Create it again with `--stop-timeout 60`, as [docs/deploy.md](docs/deploy.md) now shows, and remove it with `docker stop` and `docker rm` rather than `docker rm -f`. With Compose, add `stop_grace_period: 1m` to the service in your `compose.yaml`, or download the file again.
 
 ## [1.7.0] — 2026-12-24
 

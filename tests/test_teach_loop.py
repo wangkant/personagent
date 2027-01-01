@@ -646,6 +646,39 @@ async def test_a_failed_ask_leaves_the_cooldown_unspent(tmp: Path) -> None:
           a.pending_reactions.match(CONV, sender_uid="42", now=time.time()) is not None)
 
 
+async def test_an_ask_sent_in_part_counts_as_asked(tmp: Path) -> None:
+    a = make_agent(tmp)
+    asking(a)
+    sent: list = []
+
+    async def half(group_id, text, at_user_id=""):
+        sent.append(text)
+        return SendResult(success=False, partial=True, delivered="wait,")
+    a._send_group = half
+    await complain(a, REJECTION)
+    await settle(a)
+    check("m: what arrived is in the chat", a.buffers[CONV][-1]["text"] == "wait,",
+          repr(list(a.buffers[CONV])))
+    check("m: the cooldown is spent", a._last_elicit_at[CONV] > 0)
+    check("m: their answer finds the reply",
+          a.pending_reactions.match(CONV, sender_uid="42", now=time.time()) is not None)
+
+
+def test_only_a_reply_begun_after_the_complaint_answers_it() -> None:
+    pending = reactions.PendingReplies()
+
+    def reply(began, **to):
+        pending.record(CONV, reply="ok", ctx_lines=[], mode="called", ts=1.0, began=began, **to)
+    reply(pending.now(), target_uid="42")
+    under_way = pending.now()
+    seq = pending.match(CONV, sender_uid="42", at_bot=True, now=2.0)["match_seq"]
+    reply(under_way, target_uid="42")
+    check("n: one already being written does not", not pending.answered_since(CONV, "42", seq))
+    reply(pending.now(), target_uid="8", also_to=["42"])
+    check("n: the next one does, whoever it @'s", pending.answered_since(CONV, "42", seq))
+    check("n: it answers nobody else", not pending.answered_since(CONV, "7", seq))
+
+
 async def test_a_bystanders_complaint_does_not_revoke_what_was_taught(tmp: Path) -> None:
     a = make_agent(tmp)
     await complain(a, REJECTION)
