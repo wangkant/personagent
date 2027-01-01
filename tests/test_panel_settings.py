@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 from fastapi.testclient import TestClient
 import pytest
@@ -234,6 +235,15 @@ def test_an_app_the_page_cannot_show_stays_among_those_it_speaks_first_on(client
     sw.write_env(workspace.env, {"PROACTIVE_PLATFORMS": "qq,telegram"})
     save(client, speaks={"firstApps": []})
     assert workspace.config()["PROACTIVE_PLATFORMS"] == "qq"
+
+
+def test_two_changes_at_the_same_moment_are_both_read(workspace):
+    sw.write_env(workspace.env, {"PERSONA_NAME": "Lea"})
+    assert workspace.config()["PERSONA_NAME"] == "Lea"
+    moment = workspace.env.stat().st_mtime_ns
+    sw.write_env(workspace.env, {"PERSONA_NAME": "Zoe"})
+    os.utime(workspace.env, ns=(moment, moment))
+    assert workspace.config()["PERSONA_NAME"] == "Zoe"
 
 
 def test_a_new_name_or_language_reaches_a_shipped_persona_and_one_line_of_a_custom_one(client, workspace):

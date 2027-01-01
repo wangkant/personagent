@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **No late "what did you mean?"** once the character has answered the person after their complaint, including with a reply to several people at once or one that was delivered only in part. Nor is the question sent when something in the chat was forgotten in the meantime. ([#9](https://github.com/wangkant/personagent/issues/9))
 - **That question stays in the history of a private chat** after a restart. ([#10](https://github.com/wangkant/personagent/issues/10))
 - **Ctrl+C on `personagent up` no longer drops a reply being written.** On the platforms personagent connects itself, it takes no new message, sends the replies under way for up to 30 seconds and then stops; a second Ctrl+C stops without them. A message whose picture is still being downloaded is answered as well. ([#11](https://github.com/wangkant/personagent/issues/11))
+- **Two changes of a setting in quick succession are both used.** On Windows the page could go on with the first when the second came at the same moment and was of the same length.
 
 ### Upgrading
 
