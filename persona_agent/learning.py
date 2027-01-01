@@ -674,8 +674,11 @@ class Learning:
                     if said and not self._forgotten(route_key, gen, uid):
                         # An eviction while the question waited let go of the history.
                         self._wake(route_key)
+                        # What it asks about stands before it.
                         self._commit_dm_history(uid, route_key, [
                             *self.dm_history.get(uid, []),
+                            *({"role": "user", "content": str(one), "name": one.name, "t": one.at,
+                               "seq": one.seq} for one in self._dm_answered(uid, passed=True)),
                             {"role": "assistant", "content": said,
                              "t": time.time(), "seq": self._next_seq(route_key)}])
                 else:

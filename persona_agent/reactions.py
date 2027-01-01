@@ -132,8 +132,8 @@ class PendingReplies:
         # conv -> {complainant uid: the reply they rejected}, oldest first.
         self._awaiting_fix: dict[str, dict[str, dict]] = {}
         self._conversation_order: dict[str, None] = {}
-        # Order of record() calls. A counter, not the clock: a coarse clock
-        # gives a reply and the match of its complaint the same timestamp.
+        # Order of record() calls and matches. A counter, not the clock: a coarse
+        # clock gives a reply and the match of its complaint the same timestamp.
         self._seq = 0
         # conv -> {uid: where the count stood when the bot's last reply to them
         # was begun}. Outlives the queue: a retry someone already reacted to
