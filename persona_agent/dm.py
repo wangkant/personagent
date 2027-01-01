@@ -295,13 +295,20 @@ class DirectMessages:
                 if self._dm_send_tasks.get(pkey) is asyncio.current_task():
                     self._dm_send_tasks.pop(pkey, None)
 
-    def _dm_answered(self, user_id: str) -> None:
-        for said in self._dm_unanswered.pop(user_id, None) or ():
+    def _dm_answered(self, user_id: str, *, passed: bool = False) -> list[Waiting]:
+        """Their waiting messages no longer wait; with `passed` only those a
+        turn has let pass, not one whose turn is still to come. Returns them."""
+        held = self._dm_unanswered.pop(user_id, None) or []
+        done = [said for said in held if said.seq] if passed else held
+        if len(done) < len(held):
+            self._dm_unanswered[user_id] = [said for said in held if not said.seq]
+        for said in done:
             if getattr(said, "kept", False):
                 # Its resend, should one come, is known by its id.
                 self._seen_msg_ids.append(said.mid)
                 self._kept_answered.add(said.mid)
                 self._msg_answered(said.mid)
+        return done
 
     def _commit_dm_history(self, user_id: str, pkey: str, history: list[dict]) -> None:
         """Keep `history` as the reader's turns, trimmed; the unconsolidated

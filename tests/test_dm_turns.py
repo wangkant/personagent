@@ -275,6 +275,36 @@ async def test_a_follow_up_question_survives_a_restart(tmp: Path) -> None:
     await again.aclose()
 
 
+async def test_a_follow_up_question_stands_after_the_complaint_it_is_about(tmp: Path) -> None:
+    """The complaint the character let pass was added only with the next reply."""
+    agent = make_agent(tmp)
+    agent.react_elicit_delay_s = 0.0
+    _collect_dms(agent)
+    _started, release, seen = _hang_the_first_call(agent)
+    release.set()
+    await agent.handle_onebot(_dm("question one", "d0"))
+    answers, agent._chat_dm = agent._chat_dm, _always_pass
+    await agent.handle_onebot(_dm("no, that is wrong", "d1"))
+    agent._chat_dm = answers
+    await agent._maybe_elicit(
+        "dm:42", {"reply": "answer 1", "ctx_lines": [], "mode": "called"},
+        "wait, what did you mean?", "42", True)
+    rows = agent.dm_history["42"]
+    check("in the order it was said", _said(rows) == [
+        _user("question one"), _bot("answer 1"), _user("no, that is wrong"),
+        _bot("wait, what did you mean?")], repr(rows))
+    check("with rising numbers", [r["seq"] for r in rows] == sorted({r["seq"] for r in rows}), repr(rows))
+    await agent.handle_onebot(_dm("I meant the other one", "d2"))
+    check("the next turn reads each line once", seen[-1][0] == [
+        _user("question one"), _bot("answer 1"), _user("no, that is wrong"),
+        _bot("wait, what did you mean?"), _user("I meant the other one")], repr(seen[-1][0]))
+    await agent.aclose()
+
+
+async def _always_pass(*_args, **_kw) -> tuple[str, str]:
+    return "PASS", ""
+
+
 async def test_a_forget_takes_back_the_follow_up_question(tmp: Path) -> None:
     """Forgotten while the question waited, the chat was asked all the same,
     and the question was written into its emptied history."""
