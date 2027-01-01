@@ -155,14 +155,15 @@ class Telegram(Platform):
                 failures += 1
                 continue
             before = self.offset
-            for update in updates or []:
-                # Not the highest seen: after a week without updates Telegram numbers them anew.
-                self.offset = int(update.get("update_id", 0)) + 1
-                message = update.get("message")
-                if isinstance(message, dict):
-                    await self._receive(message, on_event)
-            if self.offset != before:
-                self._save_state()
+            with self.reading():
+                for update in updates or []:
+                    # Not the highest seen: after a week without updates Telegram numbers them anew.
+                    self.offset = int(update.get("update_id", 0)) + 1
+                    message = update.get("message")
+                    if isinstance(message, dict):
+                        await self._receive(message, on_event)
+                if self.offset != before:
+                    self._save_state()
 
     async def _receive(self, message: dict, on_event) -> None:
         chat = str((message.get("chat") or {}).get("id"))

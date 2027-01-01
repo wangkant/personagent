@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Two `personagent chat` sessions no longer overwrite each other's memory.** A second session with the same folder is refused with an explanation, also after the memory has been cleared on the page; `--home` gives it a folder of its own. ([#8](https://github.com/wangkant/personagent/issues/8))
 - **No late "what did you mean?"** once the character has answered the person after their complaint, including with a reply to several people at once or one that was delivered only in part. Nor is the question sent when something in the chat was forgotten in the meantime. ([#9](https://github.com/wangkant/personagent/issues/9))
 - **That question stays in the history of a private chat** after a restart. ([#10](https://github.com/wangkant/personagent/issues/10))
+- **Ctrl+C on `personagent up` no longer drops a reply being written.** On the platforms personagent connects itself, it takes no new message, sends the replies under way for up to 30 seconds and then stops; a second Ctrl+C stops without them. A message whose picture is still being downloaded is answered as well. ([#11](https://github.com/wangkant/personagent/issues/11))
+
+### Upgrading
+
+- **A service installed with an earlier version** still ends after 45 seconds. Run `personagent service install` again to give it the time a stop may now take.
+- **A container started with `docker run`** is ended by Docker after 10 seconds. Create it again with `--stop-timeout 60`, as [docs/deploy.md](docs/deploy.md) now shows, and remove it with `docker stop` and `docker rm` rather than `docker rm -f`. Compose needs no change.
 
 ## [1.7.0] — 2026-12-24
 

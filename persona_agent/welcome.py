@@ -809,6 +809,9 @@ def create_app(home: Path, token: str, *, workspace: Workspace | None = None,
                     await task
             if app.state.door:
                 await app.state.door.close()
+            if headless:
+                with contextlib.suppress(OSError):
+                    await asyncio.to_thread(workspace.services.finish_replies, app.state.at_once)
             await asyncio.to_thread(workspace.close)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -817,6 +820,8 @@ def create_app(home: Path, token: str, *, workspace: Workspace | None = None,
     app.state.headless = headless
     # What lets other devices in while the page runs; set by who serves it.
     app.state.door = None
+    # Whether a stop may no longer wait for the replies under way; set by who serves it.
+    app.state.at_once = lambda: False
 
     def refuse(code: str = "forbidden", status: int = 403) -> JSONResponse:
         return JSONResponse({"error": code}, status_code=status)
@@ -1439,7 +1444,10 @@ def serve_headless(home: Path) -> int:
         app.state.door = pageaccess.Door(app, gate, settings, port)
         server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=port, log_level="warning"))
         app.state.shutdown = lambda: setattr(server, "should_exit", True)
-        server.run(sockets=sockets)
+        app.state.at_once = lambda: server.force_exit      # a second Ctrl+C
+        # uvicorn raises the Ctrl+C again once everything has stopped.
+        with contextlib.suppress(KeyboardInterrupt):
+            server.run(sockets=sockets)
         return 0
     finally:
         for sock in sockets:

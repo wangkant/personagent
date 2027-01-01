@@ -9,6 +9,8 @@ services:
     build: .
     init: true
     restart: unless-stopped
+    # Time to send the replies under way.
+    stop_grace_period: 1m
     ports:
       # "127.0.0.1:8090:8090" keeps the page to this computer and an SSH tunnel.
       - "8090:8090"

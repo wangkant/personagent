@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import logging
 import signal
 import sys
@@ -12,7 +13,7 @@ from dotenv import dotenv_values
 
 from persona_agent import langs
 from . import platform_for
-from .base import FINISH_S, Bridge, Status, load_credentials, sdk, stop_path
+from .base import FINISH_S, FOR_GOOD, Bridge, Status, load_credentials, sdk, stop_path
 
 
 def admits(home: Path):
@@ -92,6 +93,10 @@ async def serve(home: Path) -> int:
     async def end_when_asked() -> None:
         while not stop_path(home).exists():
             await asyncio.sleep(0.2)
+        with contextlib.suppress(OSError):
+            if stop_path(home).read_text(encoding="utf-8") == FOR_GOOD:
+                for bridge in bridges:
+                    bridge.take_no_more()
         until = loop.time() + FINISH_S
         while any(bridge.busy for bridge in bridges) and loop.time() < until:
             await asyncio.sleep(0.1)

@@ -292,22 +292,23 @@ class Weixin(Platform):
             if answer.get("longpolling_timeout_ms"):
                 timeout = max(5, int(answer["longpolling_timeout_ms"]) // 1000)
             changed = False
-            for message in answer.get("msgs") or []:
-                if not isinstance(message, dict) or message.get("message_type") != 1:
-                    continue
-                uid = str(message.get("from_user_id") or "")
-                if message.get("context_token") and uid:
-                    self.contexts[uid] = str(message["context_token"])
+            with self.reading():
+                for message in answer.get("msgs") or []:
+                    if not isinstance(message, dict) or message.get("message_type") != 1:
+                        continue
+                    uid = str(message.get("from_user_id") or "")
+                    if message.get("context_token") and uid:
+                        self.contexts[uid] = str(message["context_token"])
+                        changed = True
+                    event = self.event(message)
+                    if event:
+                        await self._see(event, message)
+                        await on_event(event, uid)
+                if answer.get("get_updates_buf"):
+                    self.cursor = str(answer["get_updates_buf"])
                     changed = True
-                event = self.event(message)
-                if event:
-                    await self._see(event, message)
-                    await on_event(event, uid)
-            if answer.get("get_updates_buf"):
-                self.cursor = str(answer["get_updates_buf"])
-                changed = True
-            if changed:
-                self._save()
+                if changed:
+                    self._save()
 
     def event(self, message: dict) -> dict | None:
         uid = str(message.get("from_user_id") or "")

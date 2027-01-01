@@ -132,7 +132,7 @@ docker compose logs personagent      # zeigt das erzeugte Passwort der Seite
 Ohne Compose:
 
 ```
-docker run -d --name personagent --init --restart unless-stopped \
+docker run -d --name personagent --init --restart unless-stopped --stop-timeout 60 \
   -p 8090:8090 -v personagent-data:/data ghcr.io/wangkant/personagent
 ```
 
@@ -156,7 +156,7 @@ personagent fragt höchstens einmal am Tag bei pypi.org, ob es eine neuere Versi
 | pip | `python -m pip install -U personagent` |
 | Klon | `git pull`, danach `python -m pip install -e .` |
 | Docker mit Compose | `docker compose pull && docker compose up -d` |
-| Docker ohne Compose | `docker pull ghcr.io/wangkant/personagent`, `docker rm -f personagent`, danach `docker run` wie zuvor; das Volume bleibt erhalten |
+| Docker ohne Compose | `docker pull ghcr.io/wangkant/personagent`, `docker stop personagent && docker rm personagent`, danach `docker run` wie zuvor; das Volume bleibt erhalten |
 
 Speichern Sie zuerst unter **Einstellungen > Daten** eine Sicherung; bei Docker kopieren Sie sie mit `docker compose cp personagent:/data/backups .` aus dem Container. Beenden Sie personagent vor dem Update und starten Sie es danach; bei einem Dienst unter Linux oder macOS führen Sie nach dem Update `personagent service restart` aus.
 

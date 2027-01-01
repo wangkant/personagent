@@ -182,15 +182,16 @@ class VK(Platform):
             if failed:
                 raise ConnectionError(f"poll: failed {failed}")
             session["ts"] = str(answer.get("ts") or session["ts"])
-            for update in answer.get("updates") or []:
-                if update.get("type") != "message_new":
-                    continue
-                payload = update.get("object") or {}
-                message = payload.get("message") if isinstance(payload.get("message"), dict) else payload
-                event = await self.digest(self.event(message))
-                if event:
-                    await on_event(event, event["reply_handle"])
-            self._save(session["ts"])
+            with self.reading():
+                for update in answer.get("updates") or []:
+                    if update.get("type") != "message_new":
+                        continue
+                    payload = update.get("object") or {}
+                    message = payload.get("message") if isinstance(payload.get("message"), dict) else payload
+                    event = await self.digest(self.event(message))
+                    if event:
+                        await on_event(event, event["reply_handle"])
+                self._save(session["ts"])
 
     def _load(self) -> str:
         saved = load_rebuildable_json(self.state_path, dict) if self.state_path else None

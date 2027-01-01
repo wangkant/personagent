@@ -132,7 +132,7 @@ docker compose logs personagent      # shows the generated page password
 Compose を使用しない場合：
 
 ```
-docker run -d --name personagent --init --restart unless-stopped \
+docker run -d --name personagent --init --restart unless-stopped --stop-timeout 60 \
   -p 8090:8090 -v personagent-data:/data ghcr.io/wangkant/personagent
 ```
 
@@ -156,7 +156,7 @@ personagent は、1 日に最大 1 回、新しいバージョンの有無を py
 | pip | `python -m pip install -U personagent` |
 | クローン | `git pull` を実行してから `python -m pip install -e .` |
 | Docker（Compose を使用） | `docker compose pull && docker compose up -d` |
-| Docker（Compose を使用しない） | `docker pull ghcr.io/wangkant/personagent`、`docker rm -f personagent` の順に実行し、最初と同じ `docker run` を実行します。ボリュームは残ります。 |
+| Docker（Compose を使用しない） | `docker pull ghcr.io/wangkant/personagent`、`docker stop personagent && docker rm personagent` の順に実行し、最初と同じ `docker run` を実行します。ボリュームは残ります。 |
 
 事前に **設定 > データ** でバックアップを保存してください。Docker では、`docker compose cp personagent:/data/backups .` でバックアップをコンテナーの外にコピーできます。更新の前に personagent を停止し、更新の後に起動してください。Linux と macOS のサービスでは、更新した後に `personagent service restart` を実行します。
 
