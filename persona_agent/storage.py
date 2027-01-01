@@ -195,6 +195,13 @@ class RuntimeInstanceLock(FileLock):
             deployment_root / ".personagent.instance.lock", timeout=0.0)
 
 
+#: In the runtime folder, held while `personagent chat` is open: each session
+#: keeps all it learned in memory and writes whole files, so a second one would
+#: undo the first. Beside the trial's own folder, which /reset deletes, and left
+#: alone when the page clears the runtime folder.
+TRIAL_LOCK = ".trial.lock"
+
+
 def append_lock_path(path: str | Path) -> Path:
     path = Path(path)
     return path.with_name(f".{path.name}.append.lock")

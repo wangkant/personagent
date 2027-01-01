@@ -10,6 +10,8 @@ import builtins
 import contextlib
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import httpx
@@ -1462,3 +1464,36 @@ def test_chat_speaks_the_language_of_the_rest_of_the_command_line(
     assert built == ["ja"] and "scripted、ja）" in out and "再见" not in out
     monkeypatch.setenv("AGENT_LANG", "zh-TW")
     assert asyncio.run(session([]))[0] == ["zh-TW"]
+
+
+async def test_a_second_trial_of_the_same_folder_is_refused(tmp: Path, monkeypatch, capsys) -> None:
+    """Two at once each wrote their whole memory over the other's."""
+    monkeypatch.setenv("LLM_API_KEY", "k")
+    monkeypatch.setenv("AGENT_LANG", "en")
+    monkeypatch.setenv("PERSONA_NAME", NOVA)
+    monkeypatch.delenv("AGENT_RUNTIME_DIR", raising=False)
+    monkeypatch.setattr(chat.sys.stdin, "isatty", lambda: False, raising=False)
+    with scripted_model.throwaway_home(str(tmp)):
+        second = []
+        lines = iter(["Nova remember the library opens on Saturdays", "/reset", "second",
+                      "Nova remember the bakery opens on Sundays", "/quit"])
+
+        def typed(prompt=""):
+            line = next(lines)
+            if line == "second":
+                # Also after /reset, which deletes the trial's folder.
+                done = subprocess.run([sys.executable, "-m", "persona_agent", "chat", "--dm"],
+                                      input="/quit\n", capture_output=True, text=True,
+                                      encoding="utf-8", timeout=60)
+                second.append((done.returncode, done.stdout, done.stderr))
+                line = next(lines)
+            return line
+        monkeypatch.setattr(builtins, "input", typed)
+        assert await chat.main(["--dm"]) == 0
+        [(code, out, err)] = second
+        assert code == 1 and "Another `personagent chat` is open" in err, (code, out, err)
+        assert "you > " not in out
+        # Free again once the first has ended.
+        _feed(monkeypatch, ["/quit"])
+        assert await chat.main(["--dm"]) == 0
+    capsys.readouterr()

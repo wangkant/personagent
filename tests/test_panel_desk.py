@@ -332,6 +332,19 @@ def test_restore_refusals(client, workspace, tmp_path, monkeypatch):
 
 # -- starting over ----------------------------------------------------------
 
+def test_a_running_chat_keeps_its_lock_when_the_runtime_is_cleared(client, workspace, monkeypatch):
+    """Deleted, it let a second `personagent chat` in beside the first."""
+    from persona_agent.storage import TRIAL_LOCK, FileLock, LockUnavailable
+    seed(workspace.home)
+    stopped_services(workspace, monkeypatch)
+    lock = workspace.home / "runtime" / TRIAL_LOCK
+    with FileLock(lock, timeout=0.0):
+        for action in ("/forget", "/reset"):
+            assert post(client, action).status_code == 200, action
+            with pytest.raises(LockUnavailable):
+                FileLock(lock, timeout=0.0).acquire()
+
+
 def test_forget_keeps_settings_persona_and_stickers(client, workspace, monkeypatch):
     seed(workspace.home)
     home = workspace.home

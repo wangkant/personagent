@@ -24,7 +24,8 @@ from .. import setup_wizard as sw
 from ..astrbot_install import AstrBotInstallation
 from ..direct import base as direct_base
 from ..stickers import drop_contexts
-from ..storage import PRIVATE_FILE_MODE, LockUnavailable, RuntimeInstanceLock, atomic_write_text, replace
+from ..storage import (PRIVATE_FILE_MODE, TRIAL_LOCK, LockUnavailable, RuntimeInstanceLock,
+                       atomic_write_text, replace)
 from . import chats
 
 ERRORS: frozenset[str] = frozenset({
@@ -397,7 +398,8 @@ class Desk:
         if not runtime.is_dir():
             return
         for path in runtime.iterdir():
-            if path.resolve() == logs or path.name in keep:
+            # A lock deleted while it is held lets a second holder in.
+            if path.resolve() == logs or path.name in keep or path.name == TRIAL_LOCK:
                 continue
             if path.is_dir() and not path.is_symlink():
                 shutil.rmtree(path)

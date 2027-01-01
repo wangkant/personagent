@@ -251,6 +251,7 @@
 "start over: clear this chat and what the trial learned": "начать заново: удалить этот чат и усвоенное в нём",
 "leave": "выйти",
 "No model key yet. Run {init} to choose a model and key.": "Ключа модели пока нет. Запустите {init}, чтобы выбрать модель и ключ.",
+"Another `personagent chat` is open with this folder, and two would overwrite what the other learns. Close that one first, or give this one its own folder with --home DIR.": "С этой папкой уже открыт другой `personagent chat`, а два сразу затирали бы то, что узнал другой. Сначала закройте его или дайте этому свою папку через --home DIR.",
 "Goodbye.": "До свидания.",
 "(started over: this chat and what the trial learned have been cleared)": "(начато заново: этот чат и усвоенное в нём удалены)",
 "(no reply from {name} is waiting to be quoted)": "(нет ответа персонажа {name}, который можно процитировать)",
