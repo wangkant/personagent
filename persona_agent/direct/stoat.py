@@ -261,7 +261,8 @@ class Stoat(Platform):
             # Beside the reading: a slow picture or a limit waited out must not cost the connection its Pong.
             try:
                 while (frame := await inbox.get()) is not None:
-                    await self._frame(frame, state, ponged, on_event, connected)
+                    with self.reading():
+                        await self._frame(frame, state, ponged, on_event, connected)
             except Exception:
                 await socket.close()
                 raise

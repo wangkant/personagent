@@ -56,6 +56,8 @@ _KILL_ON_JOB_CLOSE = 0x2000
 _STILL_ACTIVE = 259
 
 
+# A stop that waits for replies longer than this says so.
+FINISH_NOTICE_S = 1.5
 # Bytes of one child's log before it is set aside at the next start.
 LOG_LIMIT = 10 * 1024 * 1024
 # Set by the service files: which manager started this process.
@@ -570,6 +572,25 @@ class Services:
                 between()
             self.start_direct()
 
+    def finish_replies(self, at_once: Callable[[], bool] = lambda: False) -> None:
+        """Before a stop: let the platforms personagent connects itself take
+        nothing new and send the replies under way, until `at_once()`."""
+        from .direct.base import FINISH_S, FOR_GOOD, stop_path
+
+        process = self.processes.get("direct")
+        if process is None or process.poll() is not None or not self.running("agent"):
+            return
+        atomic_write_text(stop_path(self.home), FOR_GOOD, fsync=False)
+        started, said = time.monotonic(), False
+        while process.poll() is None and not at_once():
+            waited = time.monotonic() - started
+            if waited >= FINISH_S + 5:
+                return
+            if waited >= FINISH_NOTICE_S and not said:
+                said = True
+                print(langs.term("Finishing the replies under way. Press Ctrl+C again to stop without them."))
+            time.sleep(0.1)
+
     def stop(self, name: str) -> None:
         with self._lock:
             process = self.processes.pop(name, None)
@@ -754,6 +775,8 @@ def _up(argv: list[str] | None, prog: str) -> int:
         print(langs.term(f"{stopped} stopped; see runtime/desktop/{stopped}.log."), file=sys.stderr)
         return 1
     except KeyboardInterrupt:
+        with contextlib.suppress(KeyboardInterrupt, OSError):    # a second Ctrl+C
+            services.finish_replies()
         return 0
     except (OSError, ValueError, RuntimeError) as exc:
         print(langs.term(str(exc)), file=sys.stderr)

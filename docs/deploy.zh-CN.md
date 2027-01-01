@@ -128,7 +128,7 @@ docker compose logs personagent      # 显示自动生成的页面密码
 不使用 Compose：
 
 ```
-docker run -d --name personagent --init --restart unless-stopped \
+docker run -d --name personagent --init --restart unless-stopped --stop-timeout 60 \
   -p 8090:8090 -v personagent-data:/data ghcr.io/wangkant/personagent
 ```
 
@@ -152,7 +152,7 @@ personagent 每天最多向 pypi.org 查询一次是否有新版本；设置 `UP
 | pip | `python -m pip install -U personagent` |
 | 克隆的仓库 | `git pull`，然后 `python -m pip install -e .` |
 | Docker，使用 Compose | `docker compose pull && docker compose up -d` |
-| Docker，不使用 Compose | `docker pull ghcr.io/wangkant/personagent`，`docker rm -f personagent`，然后以相同方式执行 `docker run`；卷会保留 |
+| Docker，不使用 Compose | `docker pull ghcr.io/wangkant/personagent`，`docker stop personagent && docker rm personagent`，然后以相同方式执行 `docker run`；卷会保留 |
 
 请先在「设置 > 数据」中保存一份备份；在 Docker 中，可用 `docker compose cp personagent:/data/backups .` 将其复制出来。更新前请停止 personagent，更新后重新启动；在 Linux 和 macOS 上以服务运行时，更新后执行 `personagent service restart`。
 

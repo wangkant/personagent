@@ -754,3 +754,156 @@ def test_sign_in_flows_take_the_form_values_only_where_they_need_them(monkeypatc
     assert seen == [("qq", "c", "s"), ("twitch", "c", "s", {"twitch_client_id": "x"})]
     assert direct.sign_in_for("weixin_oc")[1] is weixin.LoginFailed
     assert direct.sign_in_for("telegram") is None and direct.sign_in_for("matrix") is None
+
+
+# ---------------------------------------------------------------- stopping
+
+def _stopped_while_answering(tmp_path, *, in_session=False, last_orders=True):
+    """One message is being answered when the stop comes, and one more
+    arrives after it: what was sent, and whether it still received."""
+    sent, still = [], []
+
+    class Chatty(FakePlatform):
+        sends_in_session = in_session
+
+        async def run(self, on_event, connected):
+            connected()
+            await on_event({"sender_id": "42", "conversation_type": "dm", "text": "first"}, "42")
+            try:
+                await asyncio.sleep(0.15)
+                still.append(True)
+                await on_event({"sender_id": "42", "conversation_type": "dm", "text": "late"}, "42")
+                await asyncio.Event().wait()
+            finally:
+                still.append("ended")
+
+        async def send(self, target, items):
+            sent.extend(item["text"] for item in items)
+            return len(items)
+
+    class Slow:
+        async def send_event(self, event):
+            await asyncio.sleep(0.4)
+            return {"replies": [{"type": "text", "text": f"re: {event['text']}"}]}
+
+        async def run_outbox(self, deliver, stop=None):
+            await stop.wait()
+
+    async def scenario():
+        stop = asyncio.Event()
+        bridge = base.Bridge(Chatty(), Slow(), base.Status(tmp_path))
+        running = asyncio.create_task(bridge.run(stop))
+        await asyncio.sleep(0.05)
+        if last_orders:
+            bridge.take_no_more()
+            while bridge.busy:
+                await asyncio.sleep(0.02)
+        stop.set()
+        await asyncio.wait_for(running, 3)
+    run(scenario())
+    return sent, still
+
+
+def test_a_stop_sends_the_reply_under_way_and_takes_nothing_new(tmp_path):
+    assert _stopped_while_answering(tmp_path) == (["re: first"], ["ended"])
+    # IRC speaks over the connection it listens on, which has to stay open.
+    assert _stopped_while_answering(tmp_path, in_session=True) == (["re: first"], [True, "ended"])
+    assert _stopped_while_answering(tmp_path, last_orders=False) == ([], ["ended"])
+
+
+@pytest.mark.parametrize("beside", [False, True])
+def test_a_stop_waits_for_a_message_whose_picture_is_still_fetched(tmp_path, beside):
+    """`beside`: fetched in a task of its own, as Telegram and Discord do. Either
+    way the place is saved once, with every message before it handed over."""
+    sent, saved = [], []
+
+    class Pictures(FakePlatform):
+        async def run(self, on_event, connected):
+            connected()
+
+            async def hand_over():
+                await asyncio.sleep(0.2)
+                await on_event({"sender_id": "42", "conversation_type": "dm", "text": "picture"}, "42")
+            with self.reading():
+                if beside:
+                    self._handing = {asyncio.create_task(hand_over())}
+                    for task in self._handing:
+                        task.add_done_callback(self._handing.discard)
+                else:
+                    await hand_over()
+                saved.append("place")
+            await asyncio.Event().wait()
+
+        async def send(self, target, items):
+            sent.extend(item["text"] for item in items)
+            return len(items)
+
+    async def scenario():
+        stop = asyncio.Event()
+        bridge = base.Bridge(Pictures(), FakeAgentUntil(), base.Status(tmp_path))
+        bridge.paced = False
+        running = asyncio.create_task(bridge.run(stop))
+        await asyncio.sleep(0.05)
+        assert bridge.busy
+        bridge.take_no_more()
+        while bridge.busy:
+            await asyncio.sleep(0.02)
+        stop.set()
+        await asyncio.wait_for(running, 3)
+    run(scenario())
+    assert (sent, saved) == (["hey"], ["place"])
+
+
+def test_telegram_answers_a_picture_it_was_fetching_when_the_stop_came(tmp_path):
+    """Its place is saved before the picture is there, so Telegram does not send it again."""
+    sent = []
+
+    async def answer(request):
+        method = request.url.path.rsplit("/", 1)[-1]
+        if method == "getMe":
+            result = {"id": 7000, "username": "NovaBot"}
+        elif method == "getUpdates":
+            if json.loads(request.content)["offset"]:
+                await asyncio.Event().wait()
+            result = [{"update_id": 5, "message": tg_message(
+                chat={"id": 42, "type": "private"}, text=None,
+                photo=[{"file_id": "p", "file_size": 3}])}]
+        elif method == "getFile":
+            await asyncio.sleep(0.3)
+            result = {"file_path": "p.jpg"}
+        elif method == "p.jpg":
+            return httpx.Response(200, content=b"abc")
+        else:
+            if method == "sendMessage":
+                sent.append(json.loads(request.content)["text"])
+            result = {"message_id": 10}
+        return httpx.Response(200, json={"ok": True, "result": result})
+
+    async def scenario():
+        stop, state = asyncio.Event(), tmp_path / "telegram.json"
+        bot = telegram.Telegram({"telegram_token": "t"}, client=mock(answer), state=state)
+        agent = FakeAgentUntil()
+        bridge = base.Bridge(bot, agent, base.Status(tmp_path))
+        bridge._sleep = lambda seconds: asyncio.sleep(0)
+        running = asyncio.create_task(bridge.run(stop))
+        while not state.exists():
+            await asyncio.sleep(0.01)
+        bridge.take_no_more()
+        while bridge.busy:
+            await asyncio.sleep(0.01)
+        stop.set()
+        await asyncio.wait_for(running, 3)
+        return [segment["type"] for segment in agent.events[0]["segments"]]
+    assert run(asyncio.wait_for(scenario(), 10)) == ["image"] and sent == ["hey"]
+
+
+class FakeAgentUntil(FakeAgent):
+    async def run_outbox(self, deliver, stop=None):
+        await stop.wait()
+
+
+def test_only_irc_replies_over_the_connection_it_receives_on(tmp_path):
+    from persona_agent import direct
+
+    assert [kind for kind in direct.KINDS
+            if direct.platform_for(kind, {}, tmp_path).sends_in_session] == ["irc"]

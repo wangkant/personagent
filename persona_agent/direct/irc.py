@@ -149,6 +149,7 @@ def parse_channels(value: Any, chantypes: str = "#&") -> list[str]:
 
 class IRC(Platform):
     kind = "irc"
+    sends_in_session = True
     capabilities = ("outbox", "text_only")
 
     def __init__(self, values: dict, *, client=None, connect=None):

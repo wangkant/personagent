@@ -128,7 +128,7 @@ docker compose logs personagent      # 생성된 페이지 비밀번호를 표�
 Compose를 사용하지 않는 경우:
 
 ```
-docker run -d --name personagent --init --restart unless-stopped \
+docker run -d --name personagent --init --restart unless-stopped --stop-timeout 60 \
   -p 8090:8090 -v personagent-data:/data ghcr.io/wangkant/personagent
 ```
 
@@ -152,7 +152,7 @@ personagent는 많아야 하루에 한 번 pypi.org에서 새 버전이 있는�
 | pip | `python -m pip install -U personagent` |
 | 복제한 저장소 | `git pull`을 실행한 후 `python -m pip install -e .` |
 | Docker(Compose 사용) | `docker compose pull && docker compose up -d` |
-| Docker(Compose 미사용) | `docker pull ghcr.io/wangkant/personagent`, `docker rm -f personagent`를 차례로 실행한 후 이전과 같은 `docker run` 명령을 실행합니다. 볼륨은 유지됩니다. |
+| Docker(Compose 미사용) | `docker pull ghcr.io/wangkant/personagent`, `docker stop personagent && docker rm personagent`를 차례로 실행한 후 이전과 같은 `docker run` 명령을 실행합니다. 볼륨은 유지됩니다. |
 
 먼저 **설정 > 데이터**에서 백업을 저장하십시오. Docker에서는 `docker compose cp personagent:/data/backups .`로 백업을 컨테이너 밖에 복사할 수 있습니다. 업데이트하기 전에 personagent를 중지하고 완료한 후 다시 시작하십시오. Linux와 macOS에서 서비스로 실행 중이면 업데이트한 후 `personagent service restart`를 실행합니다.
 

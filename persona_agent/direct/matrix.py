@@ -319,6 +319,8 @@ class Matrix(Platform):
         # room id -> what it was given to do last: a slow picture or join holds up its own room only.
         self._busy: dict[str, asyncio.Task] = {}
         self._tasks: set[asyncio.Task] = set()
+        # Those of them that bring messages: a picture may take longer than HAND_OVER_S.
+        self._handing: set[asyncio.Task] = set()
         self._txn = 0
 
     # ------------------------------------------------------------ transport
@@ -518,15 +520,21 @@ class Matrix(Platform):
                 connected()
                 announced = True
             before = set(self._busy.values())
-            # The first sync is the backlog: rooms and invites are read, messages are not answered.
-            self._absorb(batch, on_event, deliver=not first)
-            new = set(self._busy.values()) - before
-            if new:
-                await asyncio.wait(new, timeout=HAND_OVER_S)
-            self.since = str(batch["next_batch"])
-            self._save()
+            with self.reading():
+                # The first sync is the backlog: rooms and invites are read, messages are not answered.
+                self._absorb(batch, on_event, deliver=not first)
+                new = set(self._busy.values()) - before
+                if new:
+                    await asyncio.wait(new, timeout=HAND_OVER_S)
+                self.since = str(batch["next_batch"])
+                self._save()
 
-    def _beside(self, room_id: str, work: Callable[..., Awaitable], *args) -> None:
+    def _hand_over(self, room_id: str, work: Callable[..., Awaitable], *args) -> None:
+        task = self._beside(room_id, work, *args)
+        self._handing.add(task)
+        task.add_done_callback(self._handing.discard)
+
+    def _beside(self, room_id: str, work: Callable[..., Awaitable], *args) -> asyncio.Task:
         """Do `work` beside the sync, after what the room is still busy with."""
         before = self._busy.get(room_id)
 
@@ -542,6 +550,7 @@ class Matrix(Platform):
         task = self._busy[room_id] = asyncio.create_task(turn())
         self._tasks.add(task)
         task.add_done_callback(done)
+        return task
 
     @staticmethod
     async def _try(work: Callable[..., Awaitable], *args) -> None:
@@ -580,14 +589,14 @@ class Matrix(Platform):
                         self._state_event(room_id, event)
             # A room just joined is limited too: what was said before the bot came is not a gap.
             if deliver and known and batch_timeline.get("limited"):
-                self._beside(room_id, self._fill_gap, room_id, batch_timeline.get("prev_batch"), self.since, on_event)
+                self._hand_over(room_id, self._fill_gap, room_id, batch_timeline.get("prev_batch"), self.since, on_event)
             for event in timeline:
                 if "state_key" in event:
                     self._state_event(room_id, event)
                     if deliver and event.get("type") == "m.room.tombstone" and event.get("sender") == self.owner:
                         self._follow(event)
                 elif deliver:
-                    self._beside(room_id, self._timeline_event, room_id, event, on_event)
+                    self._hand_over(room_id, self._timeline_event, room_id, event, on_event)
 
     def _state_event(self, room_id: str, event: dict) -> None:
         kind = event.get("type")

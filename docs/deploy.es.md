@@ -128,7 +128,7 @@ docker compose logs personagent      # muestra la contraseña generada para la p
 Sin Compose:
 
 ```
-docker run -d --name personagent --init --restart unless-stopped \
+docker run -d --name personagent --init --restart unless-stopped --stop-timeout 60 \
   -p 8090:8090 -v personagent-data:/data ghcr.io/wangkant/personagent
 ```
 
@@ -152,7 +152,7 @@ personagent consulta en pypi.org, como máximo una vez al día, si hay una versi
 | pip | `python -m pip install -U personagent` |
 | Un clon | `git pull` y después `python -m pip install -e .` |
 | Docker con Compose | `docker compose pull && docker compose up -d` |
-| Docker sin Compose | `docker pull ghcr.io/wangkant/personagent`, `docker rm -f personagent` y después `docker run` como antes; el volumen se conserva |
+| Docker sin Compose | `docker pull ghcr.io/wangkant/personagent`, `docker stop personagent && docker rm personagent` y después `docker run` como antes; el volumen se conserva |
 
 Guarde antes una copia de seguridad en **Ajustes > Datos**; en Docker, `docker compose cp personagent:/data/backups .` la saca del contenedor. Detenga personagent antes de actualizarlo e inícielo después; si es un servicio en Linux o macOS, ejecute `personagent service restart` después de la actualización.
 

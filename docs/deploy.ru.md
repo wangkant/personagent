@@ -128,7 +128,7 @@ docker compose logs personagent      # показывает созданный �
 Без Compose:
 
 ```
-docker run -d --name personagent --init --restart unless-stopped \
+docker run -d --name personagent --init --restart unless-stopped --stop-timeout 60 \
   -p 8090:8090 -v personagent-data:/data ghcr.io/wangkant/personagent
 ```
 
@@ -152,7 +152,7 @@ docker run -d --name personagent --init --restart unless-stopped \
 | pip | `python -m pip install -U personagent` |
 | Клон репозитория | `git pull`, затем `python -m pip install -e .` |
 | Docker с Compose | `docker compose pull && docker compose up -d` |
-| Docker без Compose | `docker pull ghcr.io/wangkant/personagent`, `docker rm -f personagent`, затем `docker run`, как раньше; том сохраняется |
+| Docker без Compose | `docker pull ghcr.io/wangkant/personagent`, `docker stop personagent && docker rm personagent`, затем `docker run`, как раньше; том сохраняется |
 
 Сначала создайте резервную копию в разделе **Настройки > Данные**; из Docker её копирует `docker compose cp personagent:/data/backups .`. Остановите personagent перед обновлением и запустите после него; для службы в Linux или macOS выполните после обновления `personagent service restart`.
 

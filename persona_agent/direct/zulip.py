@@ -186,7 +186,8 @@ class Zulip(Platform):
                     if pending:
                         connected()
                         pending = False
-                    await self._catch_up(on_event)
+                    with self.reading():
+                        await self._catch_up(on_event)
                 answer = await self.call("GET", "/events", timeout=self.longpoll_s + 15, params={
                     "queue_id": self.queue_id, "last_event_id": last})
             except QueueGone:
@@ -205,11 +206,12 @@ class Zulip(Platform):
                 connected()     # back after a drop
                 pending = False
             failures, lost = 0, 0
-            for item in answer.get("events") or []:
-                last = max(last, int(item.get("id", last)))
-                if item.get("type") == "message" and isinstance(item.get("message"), dict):
-                    await self._receive(item["message"], item.get("flags") or [], on_event)
-            self._save()
+            with self.reading():
+                for item in answer.get("events") or []:
+                    last = max(last, int(item.get("id", last)))
+                    if item.get("type") == "message" and isinstance(item.get("message"), dict):
+                        await self._receive(item["message"], item.get("flags") or [], on_event)
+                self._save()
 
     async def _receive(self, message: dict, flags: list, on_event) -> None:
         self.read_upto = max(self.read_upto, int(message.get("id") or 0))

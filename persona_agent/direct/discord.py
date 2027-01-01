@@ -195,7 +195,8 @@ class Discord(Platform):
                     await asyncio.sleep(1 + 4 * random.random())
                     return
                 elif op == 0:
-                    await self._dispatch(frame.get("t"), frame.get("d") or {}, on_event, connected)
+                    with self.reading():
+                        await self._dispatch(frame.get("t"), frame.get("d") or {}, on_event, connected)
         finally:
             if heartbeat is not None:
                 heartbeat.cancel()
