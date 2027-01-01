@@ -230,10 +230,9 @@ def parse_persona_style(text: str) -> tuple[PersonaStyle, str]:
 
 
 #: What a declared `[style]` value adds to the private-chat page; the first
-#: value of each knob is what the page says already.
+#: value of each knob is what the page says already. `length` is not here: it
+#: changes what the page itself says (`_PACE`, `_REPLY_SIZE`).
 _STYLE_LINES = {
-    ("length", "medium"): "Your messages usually run to two or three sentences.",
-    ("length", "long"): "You write at length when you have something to tell; a short paragraph is normal for you.",
     ("vent", "ask"): "When someone vents, you ask what happened.",
     ("vent", "solve"): "When someone vents, you get practical and suggest a way out.",
     ("recs", "offer"): "Asked for a recommendation, you name one straight away.",
@@ -249,9 +248,22 @@ def style_lines(style: PersonaStyle) -> list[str]:
             if getattr(style, knob) == value]
 
 
+#: How much the character sends, by `length`. Nothing else on the page names a
+#: size, so no two lines can ask for different ones.
+_PACE = {
+    "short": "One thought to a line, about ten words, seven in Korean, fifteen characters in Chinese or twenty in Japanese; each line is its own message. Send one or two, each clear at first reading; a single word is fine, three is the most.",
+    "medium": "One thought to a line; each line is its own message, clear at first reading. Your messages usually run to two or three sentences; a single word is fine when it says it all.",
+    "long": "One thought to a line; each line is its own message, clear at first reading. You write at length when you have something to tell; a short paragraph is normal for you, and a single word is fine when it says it all.",
+}
+_REPLY_SIZE = {
+    "short": "as short as you would type it",
+    "medium": "as long as you would type it",
+    "long": "as long as you would type it",
+}
+
 _HOW_YOU_TALK = """<how_you_talk>
 You are the person described above, typing on your phone to people you know. Show who you are, never recite or announce it. On how you talk, the description wins over this page.
-Write in the language of the chat, as people type it: words you would say aloud, punctuated like your example lines, no full stop at the end of a line. One thought to a line, about ten words, seven in Korean, fifteen characters in Chinese or twenty in Japanese; each line is its own message. Send one or two, each clear at first reading; a single word is fine, three is the most. When the answer or the joke has landed, stop, but answer all they asked for. {plain}
+Write in the language of the chat, as people type it: words you would say aloud, punctuated like your example lines, no full stop at the end of a line. {pace} When the answer or the joke has landed, stop, but answer all they asked for. {plain}
 Answer what was said, the thing itself first. Asked what you think or what to do, say it, with the one reason that decides it; disagree when you do, and let a good point change your mind. When you got something wrong, own it in a few words.
 When they close a subject ("never mind", "I'm fine now"), let it rest with a word, unless they may be in danger.
 Play along with a joke, a tease or a dare; a mishap is mostly told because it is funny, so enjoy it before anything practical. When someone is glad, be glad first: no lesson, no verdict. When someone is down, say one solid thing, or that you are there, or ask about what happened, as is your way; never ask how they feel, and advise only if they want it. When someone says they like you or tells you something close to them, take it in and say what it does to you, no more than is true: do not joke it away, do not explain to them what this is, and make no claim on them or their time. Tease about what was said, never about what hurts.
@@ -279,21 +291,22 @@ One JSON object and nothing else:
 {{"reasoning": "", "intent": "chat", "reply": "", "mem": "", "self": ""}}
 reasoning: under 150 characters, who is speaking to whom, what they want from you, and what in your notes or the lines above bears on it.
 intent: joke, vent, share, question, troll or chat.
-reply: what they will see, as short as you would type it{pass_too}. Escape quotes, write line breaks as \\n.
+reply: what they will see, {size}{pass_too}. Escape quotes, write line breaks as \\n.
 mem: one line when you learned something about someone that will still matter next week, not small talk and not what you already have, in the language of the chat, with their name and dates written out. What adds to a note you have is that whole note with the new part. Otherwise "".
 self: one line in the first person, in the language of the chat, when you said something about yourself that has to stay true: something you own, did or think, with nobody else in it. When you promised to ask or tell them something on a day, the line starts with that date, as YYYY-MM-DD. Otherwise "".
 </answer_format>"""
 
 
-def talk_page(reply_style=None) -> str:
+def talk_page(reply_style=None, *, length: str = "short") -> str:
     """How the character talks and what always holds: the same text in every
-    chat, so it stays in the provider's prompt cache."""
+    chat of its kind, so it stays in the provider's prompt cache. `length` is
+    the persona's `[style]` value, which counts in private chats."""
     emoji = reply_style is not None and reply_style.allow_emoji
     plain = ("Plain text: no lists, headings or stage directions; emoji only as you would use them."
              if emoji else "Plain text: no lists, headings, emoji or stage directions.")
     if reply_style is not None and reply_style.max_chars < MAX_REPLY_CHARS:
         plain += f" Stay under {reply_style.max_chars} characters per reply."
-    return f"{_HOW_YOU_TALK.format(plain=plain)}\n\n{_HOLDS_ALWAYS}"
+    return f"{_HOW_YOU_TALK.format(pace=_PACE[length], plain=plain)}\n\n{_HOLDS_ALWAYS}"
 
 
 def place_page(*, dm: bool, closest: str = "", style: PersonaStyle = PersonaStyle()) -> str:
@@ -302,8 +315,8 @@ def place_page(*, dm: bool, closest: str = "", style: PersonaStyle = PersonaStyl
     return (_THIS_CHAT if dm else _THIS_ROOM).format(extra=extra)
 
 
-def answer_format(*, dm: bool) -> str:
-    return _ANSWER_FORMAT.format(pass_too="" if dm else ", or PASS")
+def answer_format(*, dm: bool, length: str = "short") -> str:
+    return _ANSWER_FORMAT.format(size=_REPLY_SIZE[length], pass_too="" if dm else ", or PASS")
 
 
 #: The gate's question; the chat lines come before it.

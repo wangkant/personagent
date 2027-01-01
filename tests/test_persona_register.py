@@ -34,7 +34,8 @@ def _every_style() -> list[PersonaStyle]:
 
 
 def _assembled_dm_prompt(style: PersonaStyle) -> str:
-    return "\n\n".join((talk_page(), place_page(dm=True, style=style), answer_format(dm=True)))
+    return "\n\n".join((talk_page(length=style.length), place_page(dm=True, style=style),
+                         answer_format(dm=True, length=style.length)))
 
 
 async def _served_dm_prompts(tmp: Path) -> dict[str, str]:
@@ -127,3 +128,25 @@ def test_a_cards_emoji_opt_in_and_length_reach_the_prompt(tmp: Path) -> None:
     agent.reply_style = dataclasses.replace(agent.reply_style, max_chars=120)
     for text in prompts():
         check("a shorter limit is stated", "Stay under 120 characters" in text, text)
+
+
+def test_a_longer_length_is_the_only_size_the_private_page_names(tmp: Path) -> None:
+    """`length: long` was added beside "about ten words" and "as short as you
+    would type it", and replies stayed short."""
+    import dataclasses
+
+    agent = make_agent(tmp)
+    short = ("about ten words", "three is the most", "as short as you would type it")
+
+    def dm() -> str:
+        return agent._build_dm_prompt([{"role": "user", "content": "hi"}]).system
+    default, group = dm(), agent._build_group_prompt("g1", "called", "hi").system
+    for line in short:
+        check(f"the default still says {line!r}", line in default, default)
+    for length, own in (("medium", "two or three sentences"), ("long", "You write at length")):
+        agent.persona_style = dataclasses.replace(agent.persona_style, length=length)
+        text = dm()
+        check(f"{length}: states its own size", text.count(own) == 1, text)
+        check(f"{length}: and no other", not any(line in text for line in short), text)
+        check(f"{length}: a group reads the page as before",
+              agent._build_group_prompt("g1", "called", "hi").system == group)
