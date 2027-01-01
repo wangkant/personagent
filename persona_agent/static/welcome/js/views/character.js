@@ -8,7 +8,7 @@ import { address } from "../router.js";
 import { bind, bindChoice, change, loaded, loadSettings, mayLeave, place, setting, settingsForm } from "../settings.js";
 import { app, characterName } from "../store.js";
 import { title } from "./cast.js";
-import { changeCharacter, changePicture, lookedAt, pictureChosen, removePicture, renew } from "./character-change.js";
+import { changeCharacter, changePicture, pictureChosen, removePicture, renew } from "./character-change.js";
 import { enterMemory, memoryBody, pollMemory } from "./character-memory.js";
 import { more } from "./character-more.js";
 import { enterPersona, personaEdited, personaField, writeFromDescription } from "./character-persona.js";
@@ -101,7 +101,7 @@ export const character = {
   },
   pace: () => 5000,
   draw: () => ({
-    key: shown, title: t(`character.${shown}`), stand: true, colourOf: lookedAt(),
+    key: shown, title: t(`character.${shown}`),
     list: SECTIONS.map((id) => row({ key: id, href: address("character", id), name: t(`character.${id}`), current: id === shown })),
     ...bodies[shown](),
   }),

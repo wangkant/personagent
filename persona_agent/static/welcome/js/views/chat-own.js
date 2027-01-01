@@ -27,7 +27,6 @@ let count = 0;
 
 const listed = () => app.chats?.chats[0];
 export const typing = () => Boolean(sending || held.size || listed()?.answering);
-export const writing = () => Boolean(draft) && document.activeElement?.id === "write";
 export const pace = () => (typing() && !sending ? 1000 : 3000);
 export const firstDay = () => log.state === "ready" && !log.rows.length && !outbox.length;
 
@@ -196,7 +195,7 @@ export function foot() {
       pictures && button(icon("attach"), { kind: "icon", label: t("chats.attach"), onclick: () => chooseFiles(PICTURES.join(), attach, true) }),
       h("textarea.field", {
         id: "write", rows: 1, value: draft, placeholder: t("chats.write"), "aria-label": t("chats.write"), after: grow, onkeydown: keys,
-        oninput: (event) => setDraft(event.target.value), onfocus: redraw, onblur: redraw,
+        oninput: (event) => setDraft(event.target.value),
         ref: (node) => !touch.matches && document.activeElement === document.body && node.focus(),
         onpaste: (event) => {
           const found = picturesOf(event.clipboardData);

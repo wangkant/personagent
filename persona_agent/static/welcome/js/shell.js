@@ -1,15 +1,13 @@
-// The frame around every view: top bar, list, the open entry, details, the figure; on a phone one after the other.
+// The frame around every view: navigation, top bar, list, the open entry, details; on a phone one after the other.
 //
 // A view is {id, enter(rest), draw(), leave?(next), poll?(), pace?(), saves?}. draw() answers
 //   key      names what is open; another key starts at the top
 //   title, line, actions, items    head: name, one line, buttons, entries of the "More" menu
-//   list, body, foot, side         what stands in the columns
-//   mood, stand                    what the figure does, and whether it stands in full height
+//   list, body, foot, side         what stands in the columns; side is null until it is known, and empty for no column
 // or, without columns, {full, steps, foot}.
 import { post, signOut, windowDo } from "./api.js";
 import { ask, button, closeAll, copy, dismiss, link, more, panel, redrawDialog, run, tell } from "./controls.js";
 import { $, clear, draw, h } from "./dom.js";
-import { character, figure } from "./figure.js";
 import { names, t } from "./i18n.js";
 import { icon } from "./icons.js";
 import { address, at, entrySeen, jump } from "./router.js";
@@ -21,6 +19,7 @@ import { appName } from "./views/shared.js";
 const PLACES = ["chats", "people", "character", "apps", "settings"];
 let asideOpen = false;
 let asideFrom = null;
+let wide = true;
 const shown = { view: null, key: "", hash: "" };
 const scrolls = {};
 
@@ -79,13 +78,13 @@ function moreItems() {
 const fresh = () => (app.chats?.requests.length || 0) + (app.chats?.chats[0]?.new || 0);
 const place = (id) => {
   const count = id === at.view.id ? 0 : id === "chats" ? fresh() : id === "settings" ? app.state.attention : 0;
-  return h("a.place", { key: id, href: address(id), "aria-current": at.view.id === id ? "page" : undefined }, t(`${id}.title`), count > 0 && h("i", { "aria-label": t(id === "chats" ? "common.new_lines" : "state.attention", { n: count }) }, count));
+  return h("a.place", { key: id, href: address(id), "aria-current": at.view.id === id ? "page" : undefined }, icon(id), h("span", t(`${id}.title`)), count > 0 && h("i", { "aria-label": t(id === "chats" ? "common.new_lines" : "state.attention", { n: count }) }, count));
 };
 
 function top(view, content) {
   const { update } = app.state;
   return [
-    content.full ? content.steps : [h("nav", { "aria-label": t("common.navigation") }, PLACES.map(place)), h("strong.where", t(`${view.id}.title`))],
+    content.full ? content.steps : h("strong.where", t(`${view.id}.title`)),
     h("div.end", { key: "end" }, h("div.state", { role: "status" }, !content.full && stateLine()),
       more(moreItems(), { id: "more", dot: update && remembered.get("update-closed") !== update.version })),
   ];
@@ -135,27 +134,23 @@ function windowButtons() {
   return [one("minimize", "minimize"), app.frame.maximized ? one("restore", "restore") : one("maximize", "maximize"), one("close", "close")];
 }
 
-/* ---- Colour, title, classes ---- */
+/* ---- Title, classes ---- */
 
 function wear(classes) {
   const { frameless, maximized } = app.frame;
   for (const [name, on] of Object.entries({ framed: frameless, maximized: frameless && maximized, ...classes })) document.body.classList.toggle(name, Boolean(on));
 }
 function dress(content) {
-  const { state, catalog } = app;
-  const root = document.documentElement;
-  const whose = state.avatar === "own" ? character(state.character) : character(state.avatar);
-  const colour = (content.colourOf ? character(content.colourOf) : whose)?.ink || catalog.look.ink;
-  if (root.style.getPropertyValue("--voice") !== colour) root.style.setProperty("--voice", colour);
   const count = fresh();
   document.title = `${count ? `(${count}) ` : ""}${characterName() ? `${characterName()} - ` : ""}personagent`;
-  wear({ deep: at.rest.length > 0, full: content.full, lined: content.line, aside: asideOpen, stands: content.stand || content.mood === "wave" });
+  wear({ deep: at.rest.length > 0, full: content.full, aside: asideOpen, wide });
+  $("#tabs").setAttribute("aria-label", t("common.navigation"));
 }
 
 // Before the first view and after the end: one sentence, in a window that can be moved and closed.
 function drawBare(...inside) {
   document.title = "personagent";
-  for (const id of ["#top", "#tabs", "#list", "#head", "#foot", "#save", "#details", "#figure"]) draw($(id));
+  for (const id of ["#top", "#tabs", "#list", "#head", "#foot", "#save", "#details"]) draw($(id));
   document.body.className = "full";
   wear();
   draw($("#window"), windowButtons());
@@ -183,6 +178,8 @@ export function drawShell() {
   const { view } = at;
   const content = view.draw();
   const side = content.side || [];
+  // While it is read, the columns stay as they are.
+  if (content.side !== null) wide = !side.length;
   const list = $("#list");
   const body = $("#body");
   const moved = view !== shown.view || (content.key || "") !== shown.key;
@@ -206,7 +203,6 @@ export function drawShell() {
   draw($("#save"), view.saves && saveBar());
   settle();
   draw($("#details"), asideOpen && h("div.close", { key: "close" }, button(icon("close"), { kind: "icon", label: t("common.close"), onclick: closeAside })), side);
-  draw($("#figure"), figure(content.stand, content.mood));
   redrawDialog();
   if (view !== shown.view) list.scrollTop = scrolls[view.id] || 0;
   if (moved) {
@@ -241,5 +237,4 @@ export function listenForKeys() {
   });
   // The space beside the open details closes them.
   $("#middle").addEventListener("pointerdown", (event) => asideOpen && !event.target.closest("#details-open") && closeAside());
-  $("#body").addEventListener("scroll", () => $("#head").classList.toggle("lifted", $("#body").scrollTop > 0), { passive: true });
 }

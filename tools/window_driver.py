@@ -8,7 +8,7 @@ Windows only: it needs the WebView2 window `personagent start` opens there.
 
     def steps(d):
         d.configure()                      # a stand-in model, through the page itself
-        d.click("#top .place[href='#/people']")
+        d.click("#tabs .place[href='#/people']")
         d.check("the view People opens", d.view() == "people")
 
     raise SystemExit(run(pathlib.Path(r"D:/scratch/home"), steps, out=pathlib.Path(r"D:/scratch/out")))

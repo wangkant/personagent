@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/assets/personagent-cover.webp" alt="personagent e seus sete personagens, lado a lado" width="100%">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/persona_agent/static/app.png" alt="" width="88">
 </p>
 
-<h3 align="center">Um agente que se comporta como uma pessoa, em todas as plataformas que você usa.</h3>
+<h1 align="center">personagent</h1>
+
+<p align="center">Um agente que se comporta como uma pessoa, em todas as plataformas que você usa.</p>
 
 <p align="center">
   <a href="https://pypi.org/project/personagent/"><img src="https://img.shields.io/pypi/v/personagent?style=flat-square&label=PyPI&labelColor=24292f&color=0969da&cacheSeconds=3600" alt="PyPI"></a>
@@ -20,40 +22,15 @@ O personagent é gratuito e funciona no seu próprio computador, com o modelo de
 [**Instalação**](#instalação) | [Apps de mensagens](#apps-de-mensagens) | [Custos](#custos) | [Guia do usuário](https://github.com/wangkant/personagent/blob/main/docs/guide.pt-BR.md) | [Novidades](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md) (em inglês)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/talk.pt-BR.webp" alt="Uma conversa em grupo sobre os jogos de tabuleiro de sexta-feira. Léo não pode ir e não diz o motivo. Nova, o personagem, lembra que a quarta prova de direção de Léo é no sábado de manhã, recomenda que olhe o retrovisor e promete guardar a cadeira dele." width="920">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/page-chats.pt-BR.webp" alt="A página do personagent: as conversas de todos os apps à esquerda, uma conversa em grupo aberta no centro, com uma linha que diz por que o personagem não respondeu, e, à direita, um resumo e o que o personagem lembra da conversa" width="920">
 </p>
 
-## Ele sabe quando falar
+## Recursos
 
-Em um grupo, responde quando é chamado e entra na conversa quando tem algo a dizer. No restante do tempo, fica em silêncio, e o personagent mostra o motivo a você. Ninguém mais vê esse motivo.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/quiet.pt-BR.webp" alt="Dois momentos de uma conversa em grupo. Bia pergunta quem está com a chave reserva e Rafa responde; o personagem não diz nada, e uma linha informa: “Sem resposta: nada a acrescentar”. Depois, o grupo vota sobre uva-passa no arroz; Rafa vota não, e o personagem vota sim." width="920">
-</p>
-
-## Ele se lembra das pessoas
-
-O que contaram, há quanto tempo ele as conhece e o que ainda está por vir. Você pode ler, corrigir e remover o que ele lembra.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/memory.pt-BR.webp" alt="O que o personagem lembra de Helena, cada memória com sua data; entre elas, uma alergia a amendoim. Na conversa, por esse motivo, ele recomenda que o acarajé dela venha sem vatapá, que leva amendoim." width="920">
-</p>
-
-## Sete personagens, ou o seu
-
-Escolha um personagem pronto, descreva um em uma frase ou importe um cartão de personagem. Se alguém perguntar a sério se ele é uma IA, qualquer personagem responde que sim.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/cast.pt-BR.webp" alt="Os sete personagens prontos, cada um com um breve exemplo de como conversa: DeepSeek-chan, Claude-chan, GPT-chan, o ouvinte acolhedor, a amante dos livros, o gamer e a amiga de humor seco" width="920">
-</p>
-
-## Tudo em uma única página
-
-As conversas de todos os seus apps, os contatos, o personagem e as configurações ficam em uma única página no seu computador. O personagem é o mesmo em todos os apps e responde somente às conversas que você aprova.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/page-chats.pt-BR.webp" alt="A página do personagent: as conversas de todos os apps à esquerda, uma conversa em grupo aberta no centro, com uma linha que diz por que o personagem não respondeu, e o personagem à direita" width="920">
-</p>
+- **Ele sabe quando falar.** Em um grupo, responde quando é chamado e entra na conversa quando tem algo a dizer. No restante do tempo, fica em silêncio, e o personagent mostra o motivo a você. Ninguém mais vê esse motivo.
+- **Ele se lembra das pessoas.** O que contaram, há quanto tempo ele as conhece e o que ainda está por vir. Você pode ler, corrigir e remover o que ele lembra.
+- **Sete personagens, ou o seu.** Escolha um personagem pronto, descreva um em uma frase ou importe um cartão de personagem. Se alguém perguntar a sério se ele é uma IA, qualquer personagem responde que sim.
+- **Tudo em uma única página.** As conversas de todos os seus apps, os contatos, o personagem e as configurações ficam em uma única página no seu computador. O personagem é o mesmo em todos os apps e responde somente às conversas que você aprova.
 
 ## Instalação
 

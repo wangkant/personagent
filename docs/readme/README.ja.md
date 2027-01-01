@@ -1,8 +1,10 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/assets/personagent-cover.webp" alt="personagent のロゴと、並んで立つ 7 人のキャラクター" width="100%">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/persona_agent/static/app.png" alt="" width="88">
 </p>
 
-<h3 align="center">お使いのどのプラットフォームでも、人のようにふるまうエージェント</h3>
+<h1 align="center">personagent</h1>
+
+<p align="center">お使いのどのプラットフォームでも、人のようにふるまうエージェント</p>
 
 <p align="center">
   <a href="https://pypi.org/project/personagent/"><img src="https://img.shields.io/pypi/v/personagent?style=flat-square&label=PyPI&labelColor=24292f&color=0969da&cacheSeconds=3600" alt="PyPI"></a>
@@ -20,40 +22,15 @@ personagent は無料で、お使いのコンピューターで動作します�
 [**インストール**](#インストール) | [プラットフォーム](#プラットフォーム) | [費用](#費用) | [ユーザーガイド](https://github.com/wangkant/personagent/blob/main/docs/guide.ja.md) | [更新内容](https://github.com/wangkant/personagent/blob/main/CHANGELOG.md)（英語）
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/talk.ja.webp" alt="グループ「金曜ボドゲ会」のチャット。タクは理由を言わずに今週の欠席を伝える。キャラクターのノヴァは、土曜の朝に自動車教習所の 4 回目の卒業検定があることを覚えていて、ミラーを見るように言い、席は空けておくと約束する。" width="920">
+  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/page-chats.ja.webp" alt="personagent のページ。左にすべてのプラットフォームのチャット、中央に開いているグループチャットと、キャラクターが返信しなかった理由を示す行、右にこれまでの要約とキャラクターの記憶が表示されている。" width="920">
 </p>
 
-## 返信するかどうかを自分で判断
+## 機能
 
-グループでは、呼びかけられたときに返信し、話すことがあれば会話に加わります。それ以外のときは発言せず、personagent のページに理由を表示します。この表示は、ほかの参加者には見えません。
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/quiet.ja.webp" alt="グループチャットの 2 つの場面。合鍵の場所を尋ねる質問には別の人が答えたため、キャラクターは発言せず、「返信なし：返信不要と判断」と表示される。次に、酢豚にパイナップルを入れるかどうかの投票で、キャラクターは「あり」に投票する。" width="920">
-</p>
-
-## 相手のことを記憶
-
-相手が話したこと、知り合ってからの期間、これからの予定を覚えています。記憶した内容は、確認、訂正、削除ができます。
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/memory.ja.webp" alt="キャラクターがレナについて記憶している内容。項目ごとに日付があり、その 1 つはピーナッツアレルギー。チャットでは、パッタイを買おうとするレナに、ピーナッツを抜いてもらうように伝えている。" width="920">
-</p>
-
-## 7 人のキャラクターと、自分で作るキャラクター
-
-用意されたキャラクターを選ぶことも、短い説明から作成することも、キャラクターカードをインポートすることもできます。AI かどうかを真剣に尋ねられた場合、どのキャラクターも AI であると答えます。
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/cast.ja.webp" alt="用意された 7 人のキャラクターと、それぞれの話し方の例。DeepSeekちゃん、Claudeちゃん、GPTちゃん、温かな聞き手、読書家、ゲーム仲間、辛口の友人" width="920">
-</p>
-
-## すべてを 1 つのページで
-
-すべてのアプリのチャット、連絡先、キャラクター、設定を、お使いのコンピューターの 1 つのページで管理できます。キャラクターはどのアプリでも同じで、返信するのは、あなたが承認したチャットだけです。
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/wangkant/personagent/main/docs/pictures/page-chats.ja.webp" alt="personagent のページ。左にすべてのプラットフォームのチャット、中央に開いているグループチャットと、キャラクターが返信しなかった理由を示す行、右にキャラクターが表示されている。" width="920">
-</p>
+- **返信するかどうかを自分で判断**：グループでは、呼びかけられたときに返信し、話すことがあれば会話に加わります。それ以外のときは発言せず、personagent のページに理由を表示します。この表示は、ほかの参加者には見えません。
+- **相手のことを記憶**：相手が話したこと、知り合ってからの期間、これからの予定を覚えています。記憶した内容は、確認、訂正、削除ができます。
+- **7 人のキャラクターと、自分で作るキャラクター**：用意されたキャラクターを選ぶことも、短い説明から作成することも、キャラクターカードをインポートすることもできます。AI かどうかを真剣に尋ねられた場合、どのキャラクターも AI であると答えます。
+- **すべてを 1 つのページで**：すべてのアプリのチャット、連絡先、キャラクター、設定を、お使いのコンピューターの 1 つのページで管理できます。キャラクターはどのアプリでも同じで、返信するのは、あなたが承認したチャットだけです。
 
 ## インストール
 

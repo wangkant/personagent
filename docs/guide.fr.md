@@ -80,7 +80,7 @@ personagent tient en une seule page, affichée dans sa propre fenêtre ou dans v
 | **Messageries** | Connexion des messageries |
 | **Réglages** | Modèle, réponses, accès, général, données |
 
-![La vue Discussions : la liste des discussions avec une demande en tête, un groupe ouvert avec une ligne qui indique pourquoi le personnage n’a pas répondu, et le personnage à droite](pictures/page-chats.fr.webp)
+![La vue Discussions : la liste des discussions avec une demande en tête, un groupe ouvert avec une ligne qui indique pourquoi le personnage n’a pas répondu, et, à droite, un résumé et les souvenirs du personnage](pictures/page-chats.fr.webp)
 
 ## Le personnage
 
