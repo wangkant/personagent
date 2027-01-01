@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] — 2027-01-01
+
 ### Changed
 
 - **The page has one plain look for every character.** It no longer takes on a colour of the character's own: surfaces are grey, and a single blue marks what can be pressed, what is selected and what is new. The large figure of the character beside the chats is gone; its portrait and name remain. Navigation labels no longer break inside a word in the longer languages.
@@ -23,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrading
 
 - **A service installed with an earlier version** is still given only 45 seconds to stop. Run `personagent service install` again to give it the time a stop may now take.
-- **A container started with `docker run`** is given only 10 seconds to stop. Create it again with `--stop-timeout 60`, as [docs/deploy.md](docs/deploy.md) now shows, and remove it with `docker stop` and `docker rm` rather than `docker rm -f`. With Compose, add `stop_grace_period: 1m` to the service in your `compose.yaml`, or download the file again.
+- **A container started with `docker run`** is given only 10 seconds to stop. Create it again with `--stop-timeout 60`, as [the deployment guide](https://github.com/wangkant/personagent/blob/main/docs/deploy.md) now shows, and remove it with `docker stop` and `docker rm` rather than `docker rm -f`. With Compose, add `stop_grace_period: 1m` to the service in your `compose.yaml`, or download the file again.
 
 ## [1.7.0] — 2026-12-24
 
@@ -876,7 +878,8 @@ An unsupported character degraded to a missing glyph instead of silencing the re
 
 The first release: learning from real reactions, the JSON reply protocol, the whitelist reply validator, few-shot retrieval over read-only seeds and a learned `runtime/`, the platform-neutral gateway with an AstrBot forwarder, the sticker pipeline, opt-in proactive mode, a cheap gate model before the reply model, and the SSRF guard. 0.1.1 stopped a single positive signal from banking an example and let a rejection withdraw a learned one.
 
-[Unreleased]: https://github.com/wangkant/personagent/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/wangkant/personagent/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/wangkant/personagent/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/wangkant/personagent/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/wangkant/personagent/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/wangkant/personagent/compare/v1.4.4...v1.5.0

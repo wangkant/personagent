@@ -40,4 +40,4 @@ Read-only data ships with the package (paths.resolve_seed_lang_file); everything
 the agent learns at runtime goes to <home>/runtime/ (paths.ROOT is the home).
 """
 
-__version__ = "1.7.0"
+__version__ = "1.7.1"
