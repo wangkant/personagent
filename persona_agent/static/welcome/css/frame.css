@@ -141,6 +141,6 @@ body { --rail: 92px; }
   #tabs .place > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #tabs .place:last-child { margin: 0; }
   #tabs .place:is(:hover, [aria-current]) { background: none; }
-  .framed:not(.maximized) #tabs { top: auto; }
+  .framed:not(.maximized) #tabs { top: auto; box-shadow: none; }
   .row { padding: 10px; }
 }
