@@ -174,10 +174,9 @@ input::-ms-reveal { display: none; }
 #note .b-text, #note .b-icon { color: #fff; }
 #note .b-text:hover, #note .b-icon:hover { background: rgb(255 255 255 / .16); }
 #note :focus-visible { outline-color: #fff; }
-/* Beside the list it hangs under the head, whose buttons stay free. */
 /* On the line of the heading, where it covers nothing that can be used. */
 @media (min-width: 821px) { #note { top: 54px; } }
-@media (min-width: 821px) and (max-width: 1080px) { #note { left: calc(50% + 166px); max-width: min(36em, 100vw - 356px); } }
+@media (min-width: 821px) and (max-width: 1080px) { #note { left: calc(50% + 172px); max-width: min(36em, 100vw - 368px); } }
 @keyframes drop { from { opacity: 0; transform: translateY(-8px); } }
 @keyframes come { from { opacity: 0; transform: translateY(8px); } }
 

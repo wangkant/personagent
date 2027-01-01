@@ -143,7 +143,7 @@ function wear(classes) {
 function dress(content) {
   const count = fresh();
   document.title = `${count ? `(${count}) ` : ""}${characterName() ? `${characterName()} - ` : ""}personagent`;
-  wear({ deep: at.rest.length > 0, full: content.full, aside: asideOpen, wide });
+  wear({ deep: at.rest.length > 0, full: content.full, aside: asideOpen, wide: wide && !content.full });
   $("#tabs").setAttribute("aria-label", t("common.navigation"));
 }
 
