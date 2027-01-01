@@ -19,7 +19,8 @@ from . import langs
 LABEL = "com.github.wangkant.personagent"
 DOCS = "https://github.com/wangkant/personagent/blob/main/docs/deploy.md"
 LOG_NAME = "service.log"
-# Seconds a stop may take: the platforms, AstrBot and the character stop in turn.
+# Seconds a stop may take: the replies under way go out first (`Services.finish_replies`),
+# then the platforms, AstrBot and the character stop in turn.
 STOP_S = 60
 RESTART_S = 10
 # Where systemd looks for user units: the XDG base directory, not a personagent setting.
