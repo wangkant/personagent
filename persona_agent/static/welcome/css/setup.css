@@ -35,6 +35,11 @@
   .step { padding-top: 20px; }
   .chosen { margin-top: 20px; }
 }
+@media (max-width: 1080px) {
+  #top .stages { margin-left: -9px; }
+  #top .stages .place { padding: 0 9px; }
+  #top .stages .place[aria-current]::after { left: 9px; right: 9px; }
+}
 @media (max-width: 480px) {
   #top .stages { margin-left: -7px; }
   #top .stages .place { padding: 0 7px; }
