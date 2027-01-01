@@ -41,6 +41,7 @@
 "is set, but EMBEDDING_MODEL is blank, so retrieval ranks without embeddings and this has no effect": "이 값이 설정되어 있지만 EMBEDDING_MODEL이 비어 있어 임베딩 없이 검색 순위를 정하므로, 이 설정은 효과가 없습니다",
 "is on while ADMIN_IDS is empty, so no reaction on a chat platform teaches the character; only corrections in the page's own chat do. Add your accounts to ADMIN_IDS": "이 설정이 켜져 있지만 ADMIN_IDS가 비어 있어, 채팅 앱에서의 반응으로는 캐릭터가 학습하지 않습니다. 페이지의 채팅에서 한 교정만 반영됩니다. ADMIN_IDS에 본인 계정을 추가하십시오",
 "Stopped what an earlier personagent left running: {0}.": "이전에 실행한 personagent가 남긴 프로세스를 중지했습니다: {0}.",
+"Finishing the replies under way. Press Ctrl+C again to stop without them.": "진행 중인 답장을 마저 보내는 중입니다. 답장을 보내지 않고 중지하려면 Ctrl+C를 한 번 더 누르십시오.",
 "personagent is running ({0}). Press Ctrl+C to stop.": "personagent가 실행 중입니다({0}). 중지하려면 Ctrl+C를 누르십시오.",
 "{0} stopped; see runtime/desktop/{1}.log.": "{0} 프로세스가 중지되었습니다. runtime/desktop/{1}.log를 확인하십시오.",
 "Start personagent and its connected platforms together": "personagent와 연결된 채팅 앱을 함께 시작합니다",

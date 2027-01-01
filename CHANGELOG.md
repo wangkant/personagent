@@ -4,6 +4,21 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **The page is quieter.** The character's colour is used sparingly, and the navigation labels no longer break inside a word in the longer languages.
+- **The README is shorter,** in all ten languages.
+
+### Fixed
+
+- **`length: medium` and `length: long` in a `[style]` block work.** The page the model reads still asked for about ten words a line and very short replies. Without the setting, nothing changes. ([#7](https://github.com/wangkant/personagent/issues/7))
+- **Two `personagent chat` no longer overwrite each other's memory.** A second one with the same folder is refused and says so; `--home` gives it a folder of its own. ([#8](https://github.com/wangkant/personagent/issues/8))
+- **No late "what did you mean?"** once the character has answered the person after their complaint. ([#9](https://github.com/wangkant/personagent/issues/9))
+- **That question stays in the history of a private chat** after a restart. ([#10](https://github.com/wangkant/personagent/issues/10))
+- **Ctrl+C on `personagent up` no longer drops a reply being written.** On the platforms personagent connects itself, it takes no new message, sends the replies under way for up to 30 seconds and then stops; a second Ctrl+C stops without them. ([#11](https://github.com/wangkant/personagent/issues/11))
+
 ## [1.7.0] — 2026-12-24
 
 personagent now does one thing: a character that talks like a person in the chats you use. The page is new, the character remembers people and stands by what it has said, and what served other purposes is gone.

@@ -51,7 +51,7 @@ OUTBOX_QUEUE_MAX_S = 5.0
 OUTBOX_RUN_MAX_S = 45.0
 # Failing this long without a session: the page says the platform cannot be reached.
 UNREACHABLE_S = 120.0
-# The longest a restart for an added or removed platform waits for replies under way.
+# The longest a stop, or a restart for an added or removed platform, waits for replies under way.
 FINISH_S = 30.0
 # The same refusal this many times in a row: the page names it.
 DENIED_AFTER = 3
@@ -148,6 +148,10 @@ def status_path(home: Path) -> Path:
     return home / "runtime" / "desktop" / "direct-status.json"
 
 
+# In the file at `stop_path`: nothing starts again after this, so nothing new is answered.
+FOR_GOOD = "for good"
+
+
 def stop_path(home: Path) -> Path:
     """Asks the running process to finish its replies and end."""
     return home / "runtime" / "desktop" / "direct-stop"
@@ -242,6 +246,8 @@ class Platform:
     capabilities = ("outbox", "quote_text")
     # Whether the platform can still refuse once a session opens, after `check` passed.
     refuses_in_session = False
+    # Whether a reply goes out over the connection that receives.
+    sends_in_session = False
 
     def __init__(self, values: dict):
         self.values = values
@@ -376,6 +382,8 @@ class Bridge:
         self._denied = 0
         self._turns = asyncio.Semaphore(MAX_CONCURRENT_TURNS)
         self._tasks: set[asyncio.Task] = set()
+        # No message is taken any more; the replies under way still go out.
+        self._last_orders = asyncio.Event()
         # Chat -> the topic a call in it waits for an answer in, and when that is over.
         self._calls: dict[str, tuple[Any, asyncio.Event]] = {}
         self._sleep = asyncio.sleep
@@ -393,9 +401,16 @@ class Bridge:
         """Whether a message waits for its answer or something is going out."""
         return bool(self._tasks or self._queued)
 
+    def take_no_more(self) -> None:
+        """Leave what arrives from now on to the platform, which hands over at
+        the next start what it keeps."""
+        self._last_orders.set()
+
     async def on_event(self, event: dict, target: Any) -> None:
         if not event.get("sender_id") or event.get("sender_id") == self.platform.bot_id:
             return
+        if self._last_orders.is_set() and self.platform.sends_in_session:
+            return      # still receiving, only to keep the connection the replies need
         event = {"kind": "event", "platform": self.platform.kind, "bot_id": self.platform.bot_id,
                  "capabilities": list(self.platform.capabilities), "prefiltered": True, **event}
         if event.get("conversation_name"):
@@ -633,9 +648,15 @@ class Bridge:
         receiving = asyncio.create_task(self._receive(stop))
         outbox = asyncio.create_task(self.agent.run_outbox(self.deliver, stop=stop))
         stopping = asyncio.create_task(stop.wait())
+        last_orders = asyncio.create_task(self._last_orders.wait())
         try:
-            done, _ = await asyncio.wait({receiving, stopping}, return_when=asyncio.FIRST_COMPLETED)
-            if receiving in done:
+            done, _ = await asyncio.wait({receiving, stopping, last_orders},
+                                         return_when=asyncio.FIRST_COMPLETED)
+            if receiving not in done and last_orders in done:
+                if not self.platform.sends_in_session:
+                    receiving.cancel()
+                await stopping
+            elif receiving in done:
                 receiving.result()      # raises what ended it
         except Refused as exc:
             logger.error("%s: the platform refused the connection (%s)", kind, exc)
@@ -644,7 +665,7 @@ class Bridge:
             logger.exception("%s stopped", kind)
             self.status.set(kind, "error", type(exc).__name__)
         finally:
-            for task in (receiving, outbox, stopping, *self._tasks):
+            for task in (receiving, outbox, stopping, last_orders, *self._tasks):
                 if not task.done():
                     task.cancel()
             await self.platform.close()

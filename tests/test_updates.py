@@ -280,7 +280,7 @@ def test_start_and_up_name_the_home_the_new_version_must_open(tmp_path, monkeypa
         def start_agent(self):
             pass
 
-        start_direct = close = start_agent
+        start_direct = finish_replies = close = start_agent
 
         def running(self, name):
             if name == "agent":

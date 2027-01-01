@@ -41,6 +41,7 @@
 "is set, but EMBEDDING_MODEL is blank, so retrieval ranks without embeddings and this has no effect": "已設定，但 EMBEDDING_MODEL 為空，因此搜尋記憶時不會用到嵌入模型，此項設定沒有作用",
 "is on while ADMIN_IDS is empty, so no reaction on a chat platform teaches the character; only corrections in the page's own chat do. Add your accounts to ADMIN_IDS": "已開啟，但 ADMIN_IDS 為空，因此角色不會從聊天平台上的任何反應學習，只會從你在頁面聊天中的糾正學習。請在 ADMIN_IDS 中填寫你的帳號",
 "Stopped what an earlier personagent left running: {0}.": "已停止先前的 personagent 遺留的處理程序：{0}。",
+"Finishing the replies under way. Press Ctrl+C again to stop without them.": "正在送出尚未完成的回覆。再按一次 Ctrl+C 可放棄這些回覆並停止。",
 "personagent is running ({0}). Press Ctrl+C to stop.": "personagent 正在執行（{0}）。按 Ctrl+C 停止。",
 "{0} stopped; see runtime/desktop/{1}.log.": "{0} 已停止；請檢視 runtime/desktop/{1}.log。",
 "Start personagent and its connected platforms together": "一併啟動 personagent 和已連接的平台",

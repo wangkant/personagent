@@ -41,6 +41,7 @@
 "is set, but EMBEDDING_MODEL is blank, so retrieval ranks without embeddings and this has no effect": "が設定されていますが、EMBEDDING_MODEL が空なので、検索は埋め込みなしで順位付けし、この設定は効きません",
 "is on while ADMIN_IDS is empty, so no reaction on a chat platform teaches the character; only corrections in the page's own chat do. Add your accounts to ADMIN_IDS": "が有効ですが、ADMIN_IDS が空なので、チャットプラットフォーム上の反応からは学習しません。学習に使用されるのはページのチャットでの訂正だけです。ADMIN_IDS に自分のアカウントを追加してください",
 "Stopped what an earlier personagent left running: {0}.": "以前の personagent が残していたものを停止しました：{0}。",
+"Finishing the replies under way. Press Ctrl+C again to stop without them.": "途中の返信を送り終えています。返信を待たずに停止するには、もう一度 Ctrl+C を押してください。",
 "personagent is running ({0}). Press Ctrl+C to stop.": "personagent は実行中です（{0}）。Ctrl+C で停止します。",
 "{0} stopped; see runtime/desktop/{1}.log.": "{0} が停止しました。runtime/desktop/{1}.log を確認してください。",
 "Start personagent and its connected platforms together": "personagent と連携済みのプラットフォームを同時に起動します",

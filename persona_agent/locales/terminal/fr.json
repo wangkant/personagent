@@ -41,6 +41,7 @@
 "is set, but EMBEDDING_MODEL is blank, so retrieval ranks without embeddings and this has no effect": "est défini, mais EMBEDDING_MODEL est vide : la recherche classe sans embeddings, et ce réglage n'a donc aucun effet",
 "is on while ADMIN_IDS is empty, so no reaction on a chat platform teaches the character; only corrections in the page's own chat do. Add your accounts to ADMIN_IDS": "est activé alors que ADMIN_IDS est vide : aucune réaction sur une plateforme de discussion n'instruit le personnage ; seules comptent les corrections faites dans votre discussion de la page. Ajoutez vos comptes à ADMIN_IDS",
 "Stopped what an earlier personagent left running: {0}.": "Arrêt de ce qu'une instance précédente de personagent avait laissé en cours d'exécution : {0}.",
+"Finishing the replies under way. Press Ctrl+C again to stop without them.": "Envoi des réponses en cours. Appuyez de nouveau sur Ctrl+C pour arrêter sans les envoyer.",
 "personagent is running ({0}). Press Ctrl+C to stop.": "personagent est en cours d'exécution ({0}). Appuyez sur Ctrl+C pour l'arrêter.",
 "{0} stopped; see runtime/desktop/{1}.log.": "{0} s'est arrêté ; voir runtime/desktop/{1}.log.",
 "Start personagent and its connected platforms together": "Démarre personagent et ses plateformes connectées ensemble",

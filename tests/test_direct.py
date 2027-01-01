@@ -754,3 +754,65 @@ def test_sign_in_flows_take_the_form_values_only_where_they_need_them(monkeypatc
     assert seen == [("qq", "c", "s"), ("twitch", "c", "s", {"twitch_client_id": "x"})]
     assert direct.sign_in_for("weixin_oc")[1] is weixin.LoginFailed
     assert direct.sign_in_for("telegram") is None and direct.sign_in_for("matrix") is None
+
+
+# ---------------------------------------------------------------- stopping
+
+def _stopped_while_answering(tmp_path, *, in_session=False, last_orders=True):
+    """One message is being answered when the stop comes, and one more
+    arrives after it: what was sent, and whether it still received."""
+    sent, still = [], []
+
+    class Chatty(FakePlatform):
+        sends_in_session = in_session
+
+        async def run(self, on_event, connected):
+            connected()
+            await on_event({"sender_id": "42", "conversation_type": "dm", "text": "first"}, "42")
+            try:
+                await asyncio.sleep(0.15)
+                still.append(True)
+                await on_event({"sender_id": "42", "conversation_type": "dm", "text": "late"}, "42")
+                await asyncio.Event().wait()
+            finally:
+                still.append("ended")
+
+        async def send(self, target, items):
+            sent.extend(item["text"] for item in items)
+            return len(items)
+
+    class Slow:
+        async def send_event(self, event):
+            await asyncio.sleep(0.4)
+            return {"replies": [{"type": "text", "text": f"re: {event['text']}"}]}
+
+        async def run_outbox(self, deliver, stop=None):
+            await stop.wait()
+
+    async def scenario():
+        stop = asyncio.Event()
+        bridge = base.Bridge(Chatty(), Slow(), base.Status(tmp_path))
+        running = asyncio.create_task(bridge.run(stop))
+        await asyncio.sleep(0.05)
+        if last_orders:
+            bridge.take_no_more()
+            while bridge.busy:
+                await asyncio.sleep(0.02)
+        stop.set()
+        await asyncio.wait_for(running, 3)
+    run(scenario())
+    return sent, still
+
+
+def test_a_stop_sends_the_reply_under_way_and_takes_nothing_new(tmp_path):
+    assert _stopped_while_answering(tmp_path) == (["re: first"], ["ended"])
+    # IRC speaks over the connection it listens on, which has to stay open.
+    assert _stopped_while_answering(tmp_path, in_session=True) == (["re: first"], [True, "ended"])
+    assert _stopped_while_answering(tmp_path, last_orders=False) == ([], ["ended"])
+
+
+def test_only_irc_replies_over_the_connection_it_receives_on(tmp_path):
+    from persona_agent import direct
+
+    assert [kind for kind in direct.KINDS
+            if direct.platform_for(kind, {}, tmp_path).sends_in_session] == ["irc"]

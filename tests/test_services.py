@@ -565,3 +565,37 @@ def test_a_damaged_memory_file_refuses_the_start_with_two(tmp_path, monkeypatch,
     monkeypatch.setattr(svc, "_memory_problem", lambda home: "memory.json is damaged")
     check("exit code 2, which a service does not restart into", svc.main([]) == 2)
     check("with the sentence", "memory.json is damaged" in capsys.readouterr().err)
+
+
+def test_a_stop_waits_for_the_replies_under_way(tmp_path, monkeypatch, capsys):
+    from persona_agent.direct import base
+
+    monkeypatch.setattr(svc, "FINISH_NOTICE_S", 0.0)
+    monkeypatch.setenv("AGENT_LANG", "en")
+    (tmp_path / "runtime" / "desktop").mkdir(parents=True)
+
+    class Process:
+        """Ends `polls` looks after it was asked to."""
+        def __init__(self, polls):
+            self.polls = polls
+
+        def poll(self):
+            if base.stop_path(tmp_path).exists():
+                self.polls -= 1
+            return 0 if self.polls < 0 else None
+    services = Services(tmp_path)
+    services.processes["agent"] = Process(10 ** 9)
+    direct = services.processes["direct"] = Process(3)
+    services.finish_replies()
+    check("it was asked, for good", base.stop_path(tmp_path).read_text(encoding="utf-8") == base.FOR_GOOD)
+    check("and waited for", direct.poll() == 0)
+    check("said once", capsys.readouterr().out.count("Press Ctrl+C again") == 1)
+
+    direct = services.processes["direct"] = Process(10 ** 9)
+    services.finish_replies(lambda: True)
+    check("a second Ctrl+C does not wait", direct.poll() is None)
+    services.processes["agent"] = Process(-1)
+    base.stop_path(tmp_path).unlink()
+    services.processes["agent"].poll = lambda: 1
+    services.finish_replies()
+    check("nothing to wait for once the character is gone", not base.stop_path(tmp_path).exists())
