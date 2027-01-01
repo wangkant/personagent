@@ -395,6 +395,9 @@ class Learning:
         """Adjudicate a directed reaction: record it as evidence (always), then
         propose candidates, arm the retry and the elicitation ask, and roll
         back what a rejected reply taught. Audited."""
+        # Before the model is asked: a forget meanwhile takes the question back.
+        gen = self._memory_gen(
+            channels.dm_routing_key(str(reactor_uid)) if is_dm else conv_id)
         try:
             # Consistently dismissed teachers stop costing adjudicator calls.
             if not is_admin and self.teacher_stats.hard_block(reactor_uid):
@@ -579,7 +582,7 @@ class Learning:
                             conv_id, entry, adj.get("ask", ""),
                             reactor_uid, is_dm,
                             parent_evidence_id=reaction_ev["event_id"],
-                            chat_lang=chat_lang))
+                            chat_lang=chat_lang, gen=gen))
 
             # Teaching reputation: corrective acts only, never the admin. A
             # dismissed complaint about a reply to oneself is not teaching.
@@ -610,11 +613,13 @@ class Learning:
     async def _maybe_elicit(self, conv_id: str, entry: dict, ask: str,
                             reactor_uid: str, is_dm: bool,
                             parent_evidence_id: str = "",
-                            chat_lang: str = "") -> None:
-        """After a delay, unless the retry was accepted or the cooldown runs,
-        ask what they meant; their next message (even without an @) then
+                            chat_lang: str = "",
+                            gen: int | None = None) -> None:
+        """After a delay, unless they have been answered since or the cooldown
+        runs, ask what they meant; their next message (even without an @) then
         adjudicates against the original reply. An ask not in `chat_lang`,
-        the chat's language, is not sent."""
+        the chat's language, is not sent, nor is one about a chat in which
+        something was forgotten since `gen` (`_memory_gen`; None: since now)."""
         try:
             if not ask:
                 return
@@ -622,17 +627,25 @@ class Learning:
                 logger.info("[Agent] elicitation skipped: not in the chat's "
                             "language (%s): %s", chat_lang, ask[:60])
                 return
-            await asyncio.sleep(max(0.0, self.react_elicit_delay_s))
             uid = ""
             route_key = conv_id
             if is_dm:
                 uid = conv_id.split(":", 1)[1] if ":" in conv_id else reactor_uid
                 route_key = channels.dm_routing_key(uid)
+            if gen is None:
+                gen = self._memory_gen(route_key)
+            await asyncio.sleep(max(0.0, self.react_elicit_delay_s))
             # A turn in flight goes first: the ask follows its reply, and is
             # on record where the next turn reads it.
             while (line := self._pending_outbound.get(route_key)) is not None:
                 await line.wait()
-            if self._complaint_answered(parent_evidence_id):
+            # Any forget: the question may be about what it took.
+            if self._memory_gen(route_key) != gen:
+                return
+            # Answered since they complained: to ask now would go back to what
+            # the conversation has left behind.
+            if self.pending_reactions.replied_since(
+                    conv_id, reactor_uid, entry.get("match_seq")):
                 return
             now_mono = time.time()
             if now_mono - self._last_elicit_at[conv_id] < self.react_elicit_cooldown_s:
@@ -653,22 +666,29 @@ class Learning:
                         result = await self._send_background(
                             route_key, lambda: self._send_dm(uid, ask),
                             reason="follow_up")
-                    if result.success:
-                        self.dm_history.setdefault(uid, []).append(
-                            {"role": "assistant", "content": ask})
+                    if result.success and not self._forgotten(route_key, gen, uid):
+                        # An eviction while the question waited let go of the history.
+                        self._wake(route_key)
+                        self._commit_dm_history(uid, route_key, [
+                            *self.dm_history.get(uid, []),
+                            {"role": "assistant", "content": ask,
+                             "t": time.time(), "seq": self._next_seq(route_key)}])
                 else:
                     async with self.send_locks[conv_id]:
                         result = await self._send_background(
                             conv_id,
                             lambda: self._send_group(conv_id, ask, reactor_uid),
                             reason="follow_up")
-                    if result.success:
+                    if result.success and not self._forgotten(route_key, gen, reactor_uid):
                         self._append_buffer(conv_id, self.persona_name, ask)
                 if not result.success:
                     logger.warning("[Agent] elicitation delivery failed "
                                    "(conv=%s, partial=%s)", conv_id, result.partial)
                     if self._last_elicit_at[conv_id] == now_mono:
                         self._last_elicit_at[conv_id] = spent_before
+                    return
+                # A forget while it was sent took the replies awaiting a reaction too.
+                if self._memory_gen(route_key) != gen:
                     return
                 # Re-register the original reply for the rejector's answer,
                 # keeping its recipient; the ask's ids let a quote-reply find
@@ -685,16 +705,6 @@ class Learning:
         except Exception as e:
             logger.warning("[Agent] elicitation failed: %s: %s",
                            type(e).__name__, e)
-
-    def _complaint_answered(self, complaint_id: str) -> bool:
-        """Has the person accepted the retry that answers this complaint."""
-        if not complaint_id:
-            return False
-        return any(
-            e.get("kind") == evidence.KIND_RETRY_ACCEPTANCE
-            and e.get("parent_event_id") == complaint_id
-            and (e.get("adjudication") or {}).get("accept")
-            for e in self.evidence_log.all())
 
     # ---------------- The character decides (adoption.py) ----------------
 

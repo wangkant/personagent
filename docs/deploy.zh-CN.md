@@ -320,7 +320,7 @@ NapCat 直接向 `/v1/onebot` 发送事件的方式已弃用，在 1.x 中仍可
 | **从纠正中学习** | | |
 | `REACT_LEARN_ENABLED` | `true` | 根据对方的反应判断回复是否合适 |
 | `REACT_LEARN_ADMIN_ONLY` | `false` | 仅从你的纠正中学习 |
-| `REACT_ELICIT_ENABLED` | `true` | 回复被否定后，询问一次问题所在 |
+| `REACT_ELICIT_ENABLED` | `true` | 回复被否定且未再回应对方时，询问一次问题所在 |
 | `REACT_ELICIT_DELAY_S`、`REACT_ELICIT_COOLDOWN_S` | `120`、`3600` | 询问前的等待时间，以及两次询问的间隔 |
 | `REACT_TTL_S`、`REACT_MAX_PENDING` | `900`、`4` | 等待对方反应的时长，以及同时等待的回复数 |
 | `REACT_FIX_WINDOW_S` | `600` | 纠正后多长时间内的下一条回复视为改正后的回复 |

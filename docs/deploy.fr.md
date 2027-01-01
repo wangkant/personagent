@@ -318,7 +318,7 @@ Tous les réglages, avec leur valeur par défaut. Ceux dont le nom se termine pa
 | **Apprentissage par les corrections** | | |
 | `REACT_LEARN_ENABLED` | `true` | Lit les réactions à ses réponses |
 | `REACT_LEARN_ADMIN_ONLY` | `false` | Apprend uniquement de vous |
-| `REACT_ELICIT_ENABLED` | `true` | Après un rejet, demande une fois ce qui n’allait pas |
+| `REACT_ELICIT_ENABLED` | `true` | Après un rejet resté sans réponse, demande une fois ce qui n’allait pas |
 | `REACT_ELICIT_DELAY_S`, `REACT_ELICIT_COOLDOWN_S` | `120`, `3600` | Attente avant de poser la question, et entre deux questions |
 | `REACT_TTL_S`, `REACT_MAX_PENDING` | `900`, `4` | Durée pendant laquelle une réponse attend une réaction, et nombre de réponses en attente à la fois |
 | `REACT_FIX_WINDOW_S` | `600` | Durée après une correction pendant laquelle la réponse suivante compte comme la version améliorée |
