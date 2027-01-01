@@ -156,6 +156,7 @@
 "start over: clear this chat and what the trial learned": "重新開始：清除本聊天及試用中學到的內容",
 "leave": "結束",
 "No model key yet. Run {init} to choose a model and key.": "尚未設定模型金鑰。請執行 {init} 選擇模型並填寫金鑰。",
+"Another `personagent chat` is open with this folder, and two would overwrite what the other learns. Close that one first, or give this one its own folder with --home DIR.": "此資料夾已有一個 `personagent chat` 正在執行，同時執行兩個會互相覆寫學到的內容。請先關閉那一個，或以 --home DIR 為這次試用指定專用的資料夾。",
 "Goodbye.": "再見。",
 "(started over: this chat and what the trial learned have been cleared)": "（已重新開始：本聊天及試用中學到的內容均已清除）",
 "(no reply from {name} is waiting to be quoted)": "（目前沒有可引用的{name}的回覆）",

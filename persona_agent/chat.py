@@ -49,6 +49,7 @@ from persona_agent.llm import (ProviderError, UnreadableAnswer, _error_text, _st
 from persona_agent.memstore import MemoryFileDamaged
 from persona_agent.prompt import _FULL_MESSAGE_CHARS, BUFFERED_LINE_CHARS
 from persona_agent.settings import AgentSettings
+from persona_agent.storage import FileLock, LockUnavailable
 from persona_agent.textproc import (
     TextProcessing,
     _clean_prompt_source,
@@ -65,6 +66,10 @@ TRIAL_DIR = "trial"
 GROUP_ID = "trial"
 #: Messages before the trial considers joining in; the live default is 30.
 TRIAL_TRIGGER = 4
+#: Held while a trial is open: each keeps all it learned in memory and writes
+#: whole files, so a second one would undo the first. Beside the folder, which
+#: /reset deletes.
+TRIAL_LOCK = ".trial.lock"
 #: Your account in the trial.
 YOU_UID = "2001"
 #: Where the terminal keeps the traceback of an error it could not name, in the trial's folder.
@@ -108,6 +113,9 @@ _TEXT = {
                          "Correct it or move it elsewhere, then start again."),
         "state_damaged": ("The trial's own file {path} is damaged; the live bot is not "
                           "affected. Delete the folder {folder} to start the trial clean."),
+        "already_open": ("Another `personagent chat` is open with this folder, and two would "
+                         "overwrite what the other learns. Close that one first, or give this "
+                         "one its own folder with --home DIR."),
         "bye": "Goodbye.",
         "reset": "(started over: this chat and what the trial learned have been cleared)",
         "reset_ask": ("(/reset deletes what the trial has learned, in {path}, and it cannot be "
@@ -243,6 +251,8 @@ _TEXT = {
         "card_damaged": "回复风格文件 {path} 无法读取（{why}）。请修正该文件或将其移至别处，然后重新启动。",
         "state_damaged": ("试用自身的文件 {path} 已损坏；正式运行的角色不受影响。"
                           "删除文件夹 {folder} 即可让试用重新开始。"),
+        "already_open": ("此文件夹已有一个 `personagent chat` 正在运行，同时运行两个会互相覆盖学到的内容。"
+                         "请先关闭那一个，或使用 --home DIR 为本次试用指定单独的文件夹。"),
         "bye": "再见。",
         "reset": "（已重新开始：本聊天及试用中学到的内容均已清空）",
         "reset_ask": "（/reset 将删除 {path} 中试用学到的全部内容，且无法恢复；再次输入 /reset 即可执行）",
@@ -1622,6 +1632,21 @@ async def main(argv: list[str] | None = None, prog: str | None = None) -> int:
         # `init` alone opens the page; someone here chose the terminal.
         print(text_for(lang)["no_key"].format(init=hint("init --terminal", lang)))
         return 1
+    lock = FileLock(paths.runtime_dir() / TRIAL_LOCK, timeout=0.0)
+    try:
+        lock.acquire()
+    except LockUnavailable:
+        print(text_for(lang)["already_open"], file=sys.stderr)
+        return 1
+    try:
+        return await _converse(args, lang, speaks, trigger, live)
+    finally:
+        lock.release()
+
+
+async def _converse(args: argparse.Namespace, lang: str, speaks: str, trigger: int,
+                    live: AgentSettings) -> int:
+    """The session itself, from the banner to the goodbye."""
     trial_dir = paths.runtime_dir() / TRIAL_DIR
     resumed = _holds_something(trial_dir)
     agent, state = build_agent(speaks, trigger)

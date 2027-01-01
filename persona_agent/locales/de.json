@@ -154,6 +154,7 @@
 "start over: clear this chat and what the trial learned": "neu beginnen: diesen Chat und das im Test Gelernte löschen",
 "leave": "beenden",
 "No model key yet. Run {init} to choose a model and key.": "Es ist noch kein Modellschlüssel vorhanden. Führen Sie {init} aus, um Modell und Schlüssel zu wählen.",
+"Another `personagent chat` is open with this folder, and two would overwrite what the other learns. Close that one first, or give this one its own folder with --home DIR.": "Ein anderer `personagent chat` ist mit diesem Ordner geöffnet, und zwei würden gegenseitig überschreiben, was der andere lernt. Schließen Sie ihn zuerst oder geben Sie diesem mit --home DIR einen eigenen Ordner.",
 "Goodbye.": "Auf Wiedersehen.",
 "(started over: this chat and what the trial learned have been cleared)": "(neu begonnen: dieser Chat und das im Testlauf Gelernte wurden gelöscht)",
 "(no reply from {name} is waiting to be quoted)": "(keine Antwort von {name} zum Zitieren vorhanden)",

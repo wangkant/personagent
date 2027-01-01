@@ -230,6 +230,7 @@
 "start over: clear this chat and what the trial learned": "처음부터 시작: 이 채팅과 연습에서 학습한 내용 삭제",
 "leave": "나가기",
 "No model key yet. Run {init} to choose a model and key.": "아직 모델 키가 없습니다. {init} 명령을 실행해 모델과 키를 선택하십시오.",
+"Another `personagent chat` is open with this folder, and two would overwrite what the other learns. Close that one first, or give this one its own folder with --home DIR.": "이 폴더에서 다른 `personagent chat`이 열려 있습니다. 두 개를 함께 쓰면 배운 내용을 서로 덮어쓰게 됩니다. 먼저 그쪽을 닫거나, --home DIR로 별도의 폴더를 지정하십시오.",
 "Goodbye.": "종료합니다.",
 "(started over: this chat and what the trial learned have been cleared)": "(처음부터 시작합니다. 이 채팅과 연습에서 학습한 내용을 삭제했습니다)",
 "(no reply from {name} is waiting to be quoted)": "(인용할 {name}의 답장이 없습니다)",
