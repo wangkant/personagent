@@ -230,6 +230,7 @@
 "start over: clear this chat and what the trial learned": "最初からやり直す：このチャットと、試用で学習した内容を消去する",
 "leave": "終了",
 "No model key yet. Run {init} to choose a model and key.": "モデルのキーがまだありません。{init} を実行してモデルとキーを選択してください。",
+"Another `personagent chat` is open with this folder, and two would overwrite what the other learns. Close that one first, or give this one its own folder with --home DIR.": "このフォルダーでは別の `personagent chat` が開いています。2 つ同時に使うと、覚えた内容を互いに上書きしてしまいます。先にそちらを閉じるか、--home DIR でこちらに専用のフォルダーを指定してください。",
 "Goodbye.": "終了します。",
 "(started over: this chat and what the trial learned have been cleared)": "（最初からやり直します：このチャットと、試用で学習した内容を消去しました）",
 "(no reply from {name} is waiting to be quoted)": "（引用できる{name}の返信はありません）",

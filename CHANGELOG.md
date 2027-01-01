@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **`length: medium` and `length: long` in a `[style]` block work.** The page the model reads still asked for about ten words a line and very short replies. Without the setting, nothing changes. ([#7](https://github.com/wangkant/personagent/issues/7))
+- **Two `personagent chat` sessions no longer overwrite each other's memory.** A second session with the same folder is refused with an explanation, also after the memory has been cleared on the page; `--home` gives it a folder of its own. ([#8](https://github.com/wangkant/personagent/issues/8))
 
 ## [1.7.0] — 2026-12-24
 
