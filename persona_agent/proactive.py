@@ -114,6 +114,7 @@ class Proactive:
         """Ask the model for an opener and send it. True if the room read
         any of it."""
         gen = self._memory_gen(gid)
+        began = self.pending_reactions.now()
         try:
             reply, intent, mem = await self._within_turn_budget(
                 self._think(gid, mode="proactive"))
@@ -164,7 +165,7 @@ class Proactive:
             self.pending_reactions.record(
                 gid, reply=reply, ctx_lines=ctx_lines, mode="proactive",
                 intent=intent, target_uid=at_uid or "", target_name="",
-                mids=result.message_ids, ts=time.time())
+                mids=result.message_ids, ts=time.time(), began=began)
         logger.info("[Agent] proactive group message (%s): %r", gid, reply[:60])
         return True
 
