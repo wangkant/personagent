@@ -360,8 +360,8 @@ async def test_the_retry_sent_before_the_verdict_is_the_one_linked(tmp: Path) ->
           "fixes" not in matched(b, "42", quote="m3"))
 
 
-async def test_no_follow_up_ask_once_the_retry_was_accepted(tmp: Path) -> None:
-    async def run(a: Agent, accept: bool) -> list:
+async def test_no_follow_up_ask_once_they_were_answered(tmp: Path) -> None:
+    async def run(a: Agent, *, reply_to: str = "", accept: bool = False) -> list:
         sent: list = []
 
         async def fake_send_group(group_id, text, at_user_id=""):
@@ -371,17 +371,25 @@ async def test_no_follow_up_ask_once_the_retry_was_accepted(tmp: Path) -> None:
         a.react_elicit_enabled = True
         a.react_elicit_delay_s = 0.2
         await complain(a, REJECTION)
-        send(a, RETRY, "42")
+        if reply_to:
+            send(a, RETRY, reply_to)
         if accept:
             await adjudicate(a, matched(a, "42"), THANKS)
         await asyncio.sleep(0.5)
         return sent
 
-    sent = await run(make_agent(tmp / "control"), accept=False)
+    sent = await run(make_agent(tmp / "control"))
     check("j: control, an unanswered rejection is followed up",
           sent == [REJECTION["ask"]], str(sent))
+    sent = await run(make_agent(tmp / "other"), reply_to="7")
+    check("j: a reply to somebody else does not answer them",
+          sent == [REJECTION["ask"]], str(sent))
+    a = make_agent(tmp / "answered")
+    sent = await run(a, reply_to="42")
+    check("j: a newer reply to them leaves nothing to ask", sent == [], str(sent))
+    check("j: and the cooldown is unspent", a._last_elicit_at.get(CONV, 0) == 0)
     a = make_agent(tmp / "accepted")
-    sent = await run(a, accept=True)
+    sent = await run(a, reply_to="42", accept=True)
     check("j: no stale ask after the retry was accepted", sent == [], str(sent))
     check("j: and the old reply is not re-registered for the rejector",
           a.pending_reactions.match(CONV, sender_uid="42", now=time.time()) is None)

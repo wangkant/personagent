@@ -320,7 +320,7 @@ Todas as configurações, com o valor padrão. As que terminam em `_S` são em s
 | **Aprender com correções** | | |
 | `REACT_LEARN_ENABLED` | `true` | Lê as reações às respostas do personagem |
 | `REACT_LEARN_ADMIN_ONLY` | `false` | Aprende somente com você |
-| `REACT_ELICIT_ENABLED` | `true` | Após uma rejeição, pergunta uma vez o que estava errado |
+| `REACT_ELICIT_ENABLED` | `true` | Após uma rejeição que ficou sem resposta, pergunta uma vez o que estava errado |
 | `REACT_ELICIT_DELAY_S`, `REACT_ELICIT_COOLDOWN_S` | `120`, `3600` | Espera antes de perguntar e intervalo entre duas perguntas |
 | `REACT_TTL_S`, `REACT_MAX_PENDING` | `900`, `4` | Por quanto tempo uma resposta aguarda uma reação e quantas aguardam ao mesmo tempo |
 | `REACT_FIX_WINDOW_S` | `600` | Por quanto tempo após uma correção a próxima resposta conta como a versão melhorada |

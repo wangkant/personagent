@@ -611,8 +611,8 @@ class Learning:
                             reactor_uid: str, is_dm: bool,
                             parent_evidence_id: str = "",
                             chat_lang: str = "") -> None:
-        """After a delay, unless the retry was accepted or the cooldown runs,
-        ask what they meant; their next message (even without an @) then
+        """After a delay, unless they have been answered since or the cooldown
+        runs, ask what they meant; their next message (even without an @) then
         adjudicates against the original reply. An ask not in `chat_lang`,
         the chat's language, is not sent."""
         try:
@@ -632,7 +632,10 @@ class Learning:
             # on record where the next turn reads it.
             while (line := self._pending_outbound.get(route_key)) is not None:
                 await line.wait()
-            if self._complaint_answered(parent_evidence_id):
+            # Answered since they complained: to ask now would go back to what
+            # the conversation has left behind.
+            if self.pending_reactions.replied_since(
+                    conv_id, reactor_uid, entry.get("match_seq")):
                 return
             now_mono = time.time()
             if now_mono - self._last_elicit_at[conv_id] < self.react_elicit_cooldown_s:
@@ -648,14 +651,19 @@ class Learning:
             # A turn of its own: what arrives while it is sent waits behind it.
             gate = self._begin_turn(route_key)
             try:
+                gen = self._memory_gen(route_key)
                 if is_dm:
                     async with self._dm_sending(route_key):
                         result = await self._send_background(
                             route_key, lambda: self._send_dm(uid, ask),
                             reason="follow_up")
+                    if self._forgotten(route_key, gen, uid):
+                        return
                     if result.success:
-                        self.dm_history.setdefault(uid, []).append(
-                            {"role": "assistant", "content": ask})
+                        self._commit_dm_history(uid, route_key, [
+                            *self.dm_history.get(uid, []),
+                            {"role": "assistant", "content": ask,
+                             "t": time.time(), "seq": self._next_seq(route_key)}])
                 else:
                     async with self.send_locks[conv_id]:
                         result = await self._send_background(
@@ -685,16 +693,6 @@ class Learning:
         except Exception as e:
             logger.warning("[Agent] elicitation failed: %s: %s",
                            type(e).__name__, e)
-
-    def _complaint_answered(self, complaint_id: str) -> bool:
-        """Has the person accepted the retry that answers this complaint."""
-        if not complaint_id:
-            return False
-        return any(
-            e.get("kind") == evidence.KIND_RETRY_ACCEPTANCE
-            and e.get("parent_event_id") == complaint_id
-            and (e.get("adjudication") or {}).get("accept")
-            for e in self.evidence_log.all())
 
     # ---------------- The character decides (adoption.py) ----------------
 

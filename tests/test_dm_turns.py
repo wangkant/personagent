@@ -250,6 +250,31 @@ async def test_a_follow_up_question_waits_for_the_turn_and_stays_on_record(
     check("nothing stays held", PKEY not in agent._pending_outbound)
 
 
+async def test_a_follow_up_question_survives_a_restart(tmp: Path) -> None:
+    """It was appended without a time or number and never marked for saving,
+    so a restart before the next turn lost it."""
+    agent = make_agent(tmp)
+    agent.react_elicit_delay_s = 0.0
+    sent = _collect_dms(agent)
+    _hang_the_first_call(agent)[1].set()
+    await agent.handle_onebot(_dm("question one", "d0"))
+    agent._maybe_flush_recent(force=True)
+    await agent._maybe_elicit(
+        "dm:42", {"reply": "answer 1", "ctx_lines": [], "mode": "called"},
+        "wait, what did you mean?", "42", True)
+    check("the question went out", sent[-1] == ("42", "wait, what did you mean?"), repr(sent))
+    rows = agent.dm_history["42"]
+    check("it has a time and the next number",
+          rows[-1]["t"] > 0 and rows[-1]["seq"] == rows[-2]["seq"] + 1, repr(rows))
+    await agent.aclose()
+    again = make_agent(tmp)
+    check("the next run reads it",
+          _said(again.dm_history.get("42", [])) == [
+              _user("question one"), _bot("answer 1"), _bot("wait, what did you mean?")],
+          repr(again.dm_history))
+    await again.aclose()
+
+
 async def test_a_dm_that_cannot_be_read_gives_its_place_back(
         tmp: Path, monkeypatch) -> None:
     agent = make_agent(tmp)

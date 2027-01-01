@@ -318,7 +318,7 @@ NapCat 專案已於 2026 年 11 月終止，無法再下載；下列步驟適用
 | **從糾正中學習** | | |
 | `REACT_LEARN_ENABLED` | `true` | 讀取對方對回覆的反應 |
 | `REACT_LEARN_ADMIN_ONLY` | `false` | 僅從你的糾正中學習 |
-| `REACT_ELICIT_ENABLED` | `true` | 回覆遭到否定後，詢問一次原因 |
+| `REACT_ELICIT_ENABLED` | `true` | 回覆遭到否定且未再回應對方時，詢問一次原因 |
 | `REACT_ELICIT_DELAY_S`、`REACT_ELICIT_COOLDOWN_S` | `120`、`3600` | 詢問前的等待時間，以及兩次詢問之間的間隔 |
 | `REACT_TTL_S`、`REACT_MAX_PENDING` | `900`、`4` | 一則回覆等待反應的時間，以及同時等待反應的回覆數 |
 | `REACT_FIX_WINDOW_S` | `600` | 收到糾正後，下一則回覆視為改進版本的時限 |

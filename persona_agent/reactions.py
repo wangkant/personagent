@@ -237,6 +237,11 @@ class PendingReplies:
         while len(self._last_reply_to) > self.max_conversations:
             self._last_reply_to.pop(next(iter(self._last_reply_to)))
 
+    def replied_since(self, conv_id: str, uid: str, seq: int | None) -> bool:
+        """Has `uid` been sent a reply after the one numbered `seq`."""
+        return (isinstance(seq, int)
+                and self._last_reply_to.get(conv_id, {}).get(str(uid), 0) > seq)
+
     @staticmethod
     def _fix_of(bad: dict) -> dict:
         """What a retry carries about the reply it may be fixing. `target_uid`
@@ -321,7 +326,7 @@ class PendingReplies:
                 if queued.get("target_uid") == complainant
                 and not queued.get("elicited_uid") and "fixes" not in queued
                 and int(queued.get("seq") or 0) > after), None)
-            replied = self._last_reply_to.get(conv_id, {}).get(complainant, 0) > after
+            replied = self.replied_since(conv_id, complainant, after)
             if retry is not None or replied:
                 if not slots:
                     self._awaiting_fix.pop(conv_id, None)

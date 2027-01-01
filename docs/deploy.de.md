@@ -328,7 +328,7 @@ Die Tabelle nennt alle Einstellungen mit ihrem Standardwert. Endet ein Name auf 
 | **Lernen aus Korrekturen** | | |
 | `REACT_LEARN_ENABLED` | `true` | Liest Reaktionen auf ihre Antworten |
 | `REACT_LEARN_ADMIN_ONLY` | `false` | Lernt nur von Ihnen |
-| `REACT_ELICIT_ENABLED` | `true` | Fragt nach einer Zurückweisung einmal, was falsch war |
+| `REACT_ELICIT_ENABLED` | `true` | Fragt nach einer Zurückweisung, auf die keine Antwort folgte, einmal, was falsch war |
 | `REACT_ELICIT_DELAY_S`, `REACT_ELICIT_COOLDOWN_S` | `120`, `3600` | Wartezeit vor der Frage und zwischen zwei Fragen |
 | `REACT_TTL_S`, `REACT_MAX_PENDING` | `900`, `4` | Wie lange eine Antwort auf eine Reaktion wartet und wie viele Antworten gleichzeitig warten |
 | `REACT_FIX_WINDOW_S` | `600` | Wie lange nach einer Korrektur die nächste Antwort als die verbesserte gilt |
